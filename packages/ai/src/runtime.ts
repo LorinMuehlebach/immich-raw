@@ -43,7 +43,11 @@ export class Runtime {
   /** Bytes still to download for these models. */
   async missingBytes(ids: ModelId[]): Promise<number> {
     let n = 0;
-    for (const id of new Set(ids)) if (!(await cacheHas('models', MODELS[id].url))) n += MODELS[id].bytes;
+    for (const id of new Set(ids)) {
+      const m = MODELS[id];
+      if (!(await cacheHas('models', m.url))) n += m.bytes;
+      if (m.data && !(await cacheHas('models', m.data.url))) n += m.data.bytes;
+    }
     return n;
   }
 
@@ -60,29 +64,42 @@ export class Runtime {
 
   private async download(id: ModelId): Promise<Uint8Array> {
     const m = MODELS[id];
-    const cached = await cacheGet<ArrayBuffer>('models', m.url);
-    if (cached && cached.byteLength === m.bytes) return new Uint8Array(cached);
-    const res = await fetch(m.url, { mode: 'cors', credentials: 'omit' });
-    if (!res.ok || !res.body) throw new Error(`The ${m.label} could not be downloaded (HTTP ${res.status}).`);
-    const buf = new Uint8Array(m.bytes);
+    return this.fetchFile(m.label, m.url, m.bytes);
+  }
+
+  /** The model's external weights (ONNX external data), from the cache or downloaded. */
+  private externalData(id: ModelId): Promise<{ path: string; data: Uint8Array }[]> {
+    const d = MODELS[id].data;
+    if (!d) return Promise.resolve([]);
+    const path = decodeURIComponent(d.url.slice(d.url.lastIndexOf('/') + 1));
+    return this.fetchFile(MODELS[id].label, d.url, d.bytes).then((data) => [{ path, data }]);
+  }
+
+  /** A file of known size, from the browser's cache or downloaded with progress (then cached). */
+  private async fetchFile(label: string, url: string, bytes: number): Promise<Uint8Array> {
+    const cached = await cacheGet<ArrayBuffer>('models', url);
+    if (cached && cached.byteLength === bytes) return new Uint8Array(cached);
+    const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    if (!res.ok || !res.body) throw new Error(`The ${label} could not be downloaded (HTTP ${res.status}).`);
+    const buf = new Uint8Array(bytes);
     const reader = res.body.getReader();
     let loaded = 0;
     let last = 0;
-    this.progress({ kind: 'download', label: m.label, loaded: 0, total: m.bytes });
+    this.progress({ kind: 'download', label, loaded: 0, total: bytes });
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (loaded + value.length > buf.length) throw new Error(`The ${m.label} download is larger than expected.`);
+      if (loaded + value.length > buf.length) throw new Error(`The ${label} download is larger than expected.`);
       buf.set(value, loaded);
       loaded += value.length;
       if (performance.now() - last > 200) {
         last = performance.now();
-        this.progress({ kind: 'download', label: m.label, loaded, total: m.bytes });
+        this.progress({ kind: 'download', label, loaded, total: bytes });
       }
     }
-    if (loaded !== m.bytes) throw new Error(`The ${m.label} download was incomplete.`);
-    this.progress({ kind: 'download', label: m.label, loaded, total: m.bytes });
-    await cachePut('models', m.url, buf.buffer, buf.length);
+    if (loaded !== bytes) throw new Error(`The ${label} download was incomplete.`);
+    this.progress({ kind: 'download', label, loaded, total: bytes });
+    await cachePut('models', url, buf.buffer, buf.length);
     return buf;
   }
 
@@ -120,6 +137,7 @@ export class Runtime {
   private async createSession(id: ModelId, gpu: boolean): Promise<OrtModule.InferenceSession> {
     const ort = await this.loadOrt();
     const bytes = await this.model(id);
+    const externalData = await this.externalData(id);
     this.progress({ kind: 'detect', label: `Loading the ${MODELS[id].label}…` });
     console.info(`AI masks: ${MODELS[id].label} on ${gpu ? 'WebGPU' : `the CPU (${ort.env.wasm.numThreads} thread${ort.env.wasm.numThreads === 1 ? '' : 's'})`}`);
     return ort.InferenceSession.create(bytes, {
@@ -130,6 +148,7 @@ export class Runtime {
       enableCpuMemArena: false,
       // Errors only (it warns about every op it keeps on the CPU next to WebGPU).
       logSeverityLevel: 3,
+      ...(externalData.length ? { externalData } : {}),
     });
   }
 

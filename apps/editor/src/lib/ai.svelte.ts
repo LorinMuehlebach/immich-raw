@@ -26,7 +26,7 @@ export const aiClient = new AiClient({
 });
 
 /** Size of all models together (shown when asking). */
-export const ALL_MODEL_BYTES = Object.values(MODELS).reduce((n, m) => n + m.bytes, 0);
+export const ALL_MODEL_BYTES = Object.values(MODELS).reduce((n, m) => n + m.bytes + (m.data?.bytes ?? 0), 0);
 /** Longer side of an AI map (like a brush map). */
 const RASTER_SIDE = 2048;
 /** Longer side of the image the models look at. */

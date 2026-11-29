@@ -2,7 +2,7 @@
 // was here, and the preview patch. Running it is Editor.upscalePhoto / Editor.upscalePreview.
 import type { BackendInfo, UpscaleScale, UpscaleStyle } from '@immich-raw/ai';
 import { aiClient } from '../ai.svelte.ts';
-import { DEFAULT_UPSCALE, maxOutputPixels, priorRate, type UpscaleFormat, type UpscaleSettings } from './upscale.ts';
+import { DEFAULT_UPSCALE, maxOutputPixels, normalizeScale, priorRate, type UpscaleFormat, type UpscaleSettings } from './upscale.ts';
 
 const SETTINGS_KEY = 'raw-editor.upscale';
 
@@ -12,9 +12,10 @@ export const PATCH = 128;
 function loadSettings(): UpscaleSettings {
   try {
     const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<UpscaleSettings> | null;
+    const style = v?.style === 'natural' || v?.style === 'denoise' ? v.style : DEFAULT_UPSCALE.style;
     return {
-      style: v?.style === 'natural' ? 'natural' : DEFAULT_UPSCALE.style,
-      scale: v?.scale === 4 ? 4 : DEFAULT_UPSCALE.scale,
+      style,
+      scale: normalizeScale(style, v?.scale ?? DEFAULT_UPSCALE.scale),
       format: v?.format === 'tiff' ? 'tiff' : DEFAULT_UPSCALE.format,
     };
   } catch {
@@ -44,7 +45,9 @@ export class UpscaleState {
   warm = new Set<UpscaleStyle>();
 
   set(patch: Partial<{ style: UpscaleStyle; scale: UpscaleScale; format: UpscaleFormat }>): void {
-    this.settings = { ...this.settings, ...patch };
+    const next = { ...this.settings, ...patch };
+    // Denoise keeps the size (1x); going back to an upscaler brings back 2x.
+    this.settings = { ...next, scale: normalizeScale(next.style, next.scale) };
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings));
     } catch {

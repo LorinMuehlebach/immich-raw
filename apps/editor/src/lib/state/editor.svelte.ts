@@ -145,7 +145,7 @@ import { aiClient, aiConsent, imageToMask } from '../ai.svelte.ts';
 import { CANCELLED, tileSide, upscaler, type Progress, type UpscaleScale, type UpscaleStyle, type UpscaleTask } from '@immich-raw/ai';
 import { saveUpscaled, type UpscaleSaveStep } from '../immich/save-upscaled.ts';
 import { PATCH, UpscaleState } from './upscale.svelte.ts';
-import { UPSCALE_QUALITY, checkUpscale, formatDuration, upscaledDownloadName, type UpscaleCheck } from './upscale.ts';
+import { UPSCALE_QUALITY, checkUpscale, formatDuration, runLabel, upscaledDownloadName, type UpscaleCheck } from './upscale.ts';
 import { FUJI_DECLINED, fujiLooks } from '../fuji-looks.svelte.ts';
 import { creativeLuts, type LutEntry } from '../luts.svelte.ts';
 import { photoDefaults, type PhotoDefaults } from '../photo-defaults.ts';
@@ -2810,7 +2810,7 @@ export class Editor {
       task?.cancel();
     };
     const show = (label: string, fraction = 0) =>
-      (this.saving = { label: `AI Upscale ${s.scale}×: ${label}`, fraction, cancel: cancellable ? cancel : undefined });
+      (this.saving = { label: `${runLabel(s)}: ${label}`, fraction, cancel: cancellable ? cancel : undefined });
     try {
       show('Preparing');
       const backend = await this.upscale.loadBackend();
@@ -2845,19 +2845,19 @@ export class Editor {
           info: { scale: s.scale, style: s.style, recipeHash: await recipeHash(recipe), copyId: this.copyId },
           onProgress: (st, f) => show(UPSCALE_SAVE_LABEL[st], f),
         });
-        this.notice = `Saved the ${s.scale}× copy to Immich (${file.width} × ${file.height}), stacked with the RAW.`;
+        this.notice = `Saved the ${s.style === 'denoise' ? 'denoised' : `${s.scale}×`} copy to Immich (${file.width} × ${file.height}), stacked with the RAW.`;
       }
       this.error = null;
       return true;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (cancelled || msg === CANCELLED) {
-        this.notice = 'AI Upscale cancelled.';
+        this.notice = `${runLabel(s)} cancelled.`;
         return false;
       }
       console.error(e);
       this.notice = null;
-      this.error = `AI Upscale failed: ${msg}`;
+      this.error = `${runLabel(s)} failed: ${msg}`;
       return false;
     } finally {
       this.saving = null;

@@ -48,6 +48,7 @@ needed (after asking) and keep them in the browser. They are not part of immich-
 | IS-Net (DIS), general use, int8 | Subject, Background, Objects (box) | MIT (int8 conversion); IS-Net Apache-2.0 | https://huggingface.co/xrds/isnet-general-onnx-int8, https://github.com/xuebinqin/DIS |
 | UperNet + ConvNeXt-Tiny, ADE20K | Sky, Landscape, where people are | MIT | https://huggingface.co/JElvis/upernet-convnext-tiny-ade-onnx (export of openmmlab/upernet-convnext-tiny) |
 | SlimSAM-77 (Segment Anything), int8 | Objects (clicked) | Apache-2.0 | https://huggingface.co/Xenova/slimsam-77-uniform |
+| SCUNet, color real (PSNR) | AI Denoise | Apache-2.0 | https://huggingface.co/Heliosoph/scunet-onnx (ONNX export of https://github.com/cszn/SCUNet) |
 | Depth Anything V2 Small, int8 | Depth Range | Apache-2.0 | https://huggingface.co/onnx-community/depth-anything-v2-small (ONNX export of https://huggingface.co/depth-anything/Depth-Anything-V2-Small) |
 | MediaPipe Selfie Multiclass 256 x 256 | People: hair, skin, clothes | Apache-2.0 | https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter |
 | MediaPipe Face Landmarker | People: eyes, brows, lips, teeth | Apache-2.0 | https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker |

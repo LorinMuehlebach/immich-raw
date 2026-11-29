@@ -64,7 +64,7 @@ function nearest(img: RgbaImage, s: number): RgbaImage {
   return { width: W, height: H, data };
 }
 
-const u = (nativeScale: 2 | 4, pad: number, band: number): Upscaler => ({ model: 'upscaleSharp', nativeScale, fixedSide: null, pad, band });
+const u = (nativeScale: 1 | 2 | 4, pad: number, band: number): Upscaler => ({ model: 'upscaleSharp', nativeScale, fixedSide: null, pad, band });
 
 describe('planTiles', () => {
   it('covers the image exactly once, row by row', () => {
@@ -115,6 +115,8 @@ describe('halvePlanar', () => {
 
 describe('upscaleImage', () => {
   it.each([
+    [1, 1, 0],
+    [1, 1, 3],
     [2, 2, 0],
     [4, 4, 0],
     [2, 4, 0],
@@ -170,5 +172,16 @@ describe('upscaleImage', () => {
 
   it('rejects a tile size a fixed-size model does not take', async () => {
     await expect(upscaleImage(noise(8, 8), upscaler('natural', 2), 2, 256, fakeModel(2))).rejects.toThrow('512');
+  });
+});
+
+describe('Denoise', () => {
+  it('runs the denoise model at the same size', () => {
+    expect(upscaler('denoise', 1)).toMatchObject({ model: 'denoise', nativeScale: 1 });
+    expect(upscaler('denoise', 2).nativeScale).toBe(1);
+  });
+
+  it('refuses to enlarge with it', async () => {
+    await expect(upscaleImage(noise(8, 8), upscaler('denoise', 1), 2, 32, fakeModel(1))).rejects.toThrow('up to 1x');
   });
 });

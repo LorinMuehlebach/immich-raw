@@ -14,7 +14,8 @@ export type ModelId =
   | 'upscaleSharp'
   | 'upscaleNatural2'
   | 'upscaleNatural4'
-  | 'depth';
+  | 'depth'
+  | 'denoise';
 
 export interface ModelInfo {
   id: ModelId;
@@ -23,6 +24,8 @@ export interface ModelInfo {
   url: string;
   bytes: number;
   licence: string;
+  /** Weights kept in a file of their own (ONNX external data), next to the graph under its file name. */
+  data?: { url: string; bytes: number };
 }
 
 const HF = 'https://huggingface.co';
@@ -107,10 +110,21 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     bytes: 27258801,
     licence: 'Apache-2.0',
   },
+  // AI Denoise. SCUNet "color real PSNR" (blind real-photo denoising), fp32; any input size in
+  // multiples of 8, sRGB 0..1 in and out. The weights are external data.
+  denoise: {
+    id: 'denoise',
+    label: 'denoise model',
+    url: `${HF}/Heliosoph/scunet-onnx/resolve/6d11417ee2fbcc73783c502a238ac115097754fe/scunet_color_real_psnr.onnx`,
+    bytes: 3798678,
+    licence: 'Apache-2.0',
+    data: { url: `${HF}/Heliosoph/scunet-onnx/resolve/6d11417ee2fbcc73783c502a238ac115097754fe/scunet_color_real_psnr.onnx.data`, bytes: 73138176 },
+  },
 };
 
-export type UpscaleStyle = 'sharp' | 'natural';
-export type UpscaleScale = 2 | 4;
+/** Sharp and Natural enlarge; Denoise keeps the size (scale 1). */
+export type UpscaleStyle = 'sharp' | 'natural' | 'denoise';
+export type UpscaleScale = 1 | 2 | 4;
 
 /** How a model is run for one AI Upscale setting. */
 export interface Upscaler {
@@ -130,6 +144,7 @@ export interface Upscaler {
  * 24 px; RealPLKSR differs by a few levels from tile to tile whatever the pad, so its tiles blend.
  */
 export function upscaler(style: UpscaleStyle, scale: UpscaleScale): Upscaler {
+  if (style === 'denoise') return { model: 'denoise', nativeScale: 1, fixedSide: null, pad: 16, band: 8 };
   if (style === 'sharp') return { model: 'upscaleSharp', nativeScale: 4, fixedSide: null, pad: 24, band: 8 };
   return scale === 2
     ? { model: 'upscaleNatural2', nativeScale: 2, fixedSide: 512, pad: 32, band: 16 }

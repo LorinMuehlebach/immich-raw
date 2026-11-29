@@ -10,7 +10,7 @@ import { sha1Base64, uploadAsset } from './upload.ts';
 export type UpscaleSaveStep = 'upload' | 'metadata' | 'stack';
 
 const STEP_LABELS: Record<UpscaleSaveStep, string> = {
-  upload: 'uploading the upscaled JPEG',
+  upload: 'uploading the JPEG',
   metadata: 'copying date, location, albums and tags',
   stack: 'stacking it with the RAW',
 };
@@ -32,8 +32,12 @@ export interface SaveUpscaledOptions {
   onProgress?: (step: UpscaleSaveStep, fraction: number) => void;
 }
 
-/** `rawName` 'DSC01234.ARW', 2 -> 'DSC01234.upscaled-2x.edit.jpg'. */
+/** `rawName` 'DSC01234.ARW', 2 -> 'DSC01234.upscaled-2x.edit.jpg'; 1 (Denoise) -> 'DSC01234.denoised.edit.jpg'. */
 export function upscaledFilename(rawName: string, scale: number): string {
+  if (scale === 1) {
+    const d = rawName.lastIndexOf('.');
+    return `${d > 0 ? rawName.slice(0, d) : rawName}.denoised.edit.jpg`;
+  }
   const dot = rawName.lastIndexOf('.');
   return `${dot > 0 ? rawName.slice(0, dot) : rawName}.upscaled-${scale}x.edit.jpg`;
 }

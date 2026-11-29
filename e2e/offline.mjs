@@ -118,6 +118,53 @@ export async function syntheticDng(width, height, rgb, meta = {}) {
   return Buffer.from(dng);
 }
 
+/**
+ * A DNG of the landscape in docs/images/masks/ai-landscape.jpg (the photo inside the screenshot,
+ * 1000 x 670), decoded in `browser`. `noise` adds shot and read noise in linear light (0 = none;
+ * 1 is about ISO 3200 a stop under).
+ */
+export async function landscapeDng(browser, noise = 0) {
+  const { readFileSync } = await import('node:fs');
+  const scratch = await browser.newPage();
+  const jpeg = readFileSync(join(repo, 'docs/images/masks/ai-landscape.jpg')).toString('base64');
+  const W = 1000;
+  const H = 670;
+  const px = await scratch.evaluate(
+    async ([b64, w, h]) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+      const c = new OffscreenCanvas(w, h);
+      const g = c.getContext('2d');
+      g.drawImage(bmp, 254, 139, 1002, 671, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data;
+      let s = '';
+      for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000));
+      return btoa(s);
+    },
+    [jpeg, W, H],
+  );
+  await scratch.close();
+  const rgba = Buffer.from(px, 'base64');
+  const lin = (v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  let seed = 7;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  const raw = await syntheticDng(W, H, (x, y) => {
+    const i = (y * W + x) * 4;
+    return [0, 1, 2].map((c) => {
+      const l = lin(rgba[i + c]) * 0.8;
+      return noise ? l + gauss() * noise * Math.sqrt(0.00064 * l + 1.6e-5) : l;
+    });
+  });
+  return { raw, width: W, height: H };
+}
+
 /** Reports checks; `failed()` is how many went wrong. */
 export function checker() {
   let failed = 0;

@@ -2,43 +2,13 @@
 // first time, ~27 MB), on a DNG made from the landscape in docs/images/masks/ai-landscape.jpg,
 // against a mocked Immich API.
 // Usage: node e2e/probe-depth.mjs [mask-screenshot.png] [lens-blur-screenshot.png]   (needs `npx playwright-core install chromium` once)
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { checker, launch, mockImmich, openEditor, repo, startEditor, syntheticDng } from './offline.mjs';
+import { checker, landscapeDng, launch, mockImmich, openEditor, startEditor } from './offline.mjs';
 
 const editor = await startEditor();
 const browser = await launch();
 const { check, failed } = checker();
 try {
-  // The photo inside the screenshot (x 254-1256, y 139-810 of 1600 x 1000), as 1000 x 670 linear RGB.
-  const scratch = await browser.newPage();
-  const jpeg = readFileSync(join(repo, 'docs/images/masks/ai-landscape.jpg')).toString('base64');
-  const W = 1000;
-  const H = 670;
-  const px = await scratch.evaluate(
-    async ([b64, w, h]) => {
-      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
-      const c = new OffscreenCanvas(w, h);
-      const g = c.getContext('2d');
-      g.drawImage(bmp, 254, 139, 1002, 671, 0, 0, w, h);
-      const d = g.getImageData(0, 0, w, h).data;
-      let s = '';
-      for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000));
-      return btoa(s);
-    },
-    [jpeg, W, H],
-  );
-  await scratch.close();
-  const rgba = Buffer.from(px, 'base64');
-  const lin = (v) => {
-    const c = v / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const raw = await syntheticDng(W, H, (x, y) => {
-    const i = (y * W + x) * 4;
-    return [lin(rgba[i]) * 0.8, lin(rgba[i + 1]) * 0.8, lin(rgba[i + 2]) * 0.8];
-  });
+  const { raw } = await landscapeDng(browser);
 
   const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
   page.on('pageerror', (e) => console.error('page error:', e.message));
