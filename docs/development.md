@@ -17,6 +17,10 @@ The [try-it demo](../deploy/demo/README.md) is the same instance from the publis
 photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checkout instead.
 
 - `npm test`: unit tests (vitest); `npm run check`: type checks.
+- `node e2e/probe-versions.mjs`: renders the recipes every edit version saved
+  (`packages/recipe/src/fixtures/versions/`) with the current WebGL2 pipeline in headless Chromium
+  and compares them with that version's golden pixels. Run it after any change to rendering; see
+  "Edit versions" in [CLAUDE.md](../CLAUDE.md). Needs `npx playwright-core install chromium` once.
 - `node e2e/smoke.mjs <out-dir>`: end-to-end test (open, edit, save, export, reopen, re-save).
 - `node e2e/probe-ai-masks.mjs <out-dir> <asset-id>`: the AI masks on one photo, then an export
   (needs internet for the models).
