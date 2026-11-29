@@ -17,6 +17,12 @@ The [try-it demo](../deploy/demo/README.md) is the same instance from the publis
 photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checkout instead.
 
 - `npm test`: unit tests (vitest); `npm run check`: type checks.
+- `node e2e/probe-pipeline.mjs`: renders synthetic images with the WebGL2 pipeline in headless
+  Chromium, without Immich (creative LUT, DNG lens shading). Needs `npx playwright-core install
+  chromium` once; it runs on software WebGL (SwiftShader).
+- `node e2e/probe-editor-offline.mjs [screenshot.png]`: the editor on a small synthetic DNG with a
+  mocked Immich API (lens shading from a GainMap, creative LUT, preset Amount, Copy image).
+- `node e2e/probe-geotag.mjs [screenshot.png]`: the geotag page with a mocked Immich API.
 - `node e2e/smoke.mjs <out-dir>`: end-to-end test (open, edit, save, export, reopen, re-save).
 - `node e2e/probe-ai-masks.mjs <out-dir> <asset-id>`: the AI masks on one photo, then an export
   (needs internet for the models).
