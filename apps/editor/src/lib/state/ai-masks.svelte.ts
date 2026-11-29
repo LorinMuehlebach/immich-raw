@@ -1,8 +1,8 @@
 // The open photo's AI masks: computes the map of every AI component in the background, hands
 // finished maps to the renderer, and tells the Masking panel how each one is doing. Maps are
 // kept by what they select, so undo, redo and switching masks don't recompute anything.
-import { specKey, type AiSpec, type PersonInfo, type Progress } from '@immich-raw/ai';
-import type { AiMaskMap, Renderer } from '@immich-raw/pipeline';
+import { DEPTH_MAP_SPEC, specKey, type AiSpec, type PersonInfo, type Progress } from '@immich-raw/ai';
+import { lensBlurOn, type AiMaskMap, type Renderer } from '@immich-raw/pipeline';
 import { AI_TARGET_LABELS, aiComponents, type AiComponent, type Recipe } from '@immich-raw/recipe';
 import { aiClient, aiConsent, componentSpec, preparePhoto, rasterOut, type AiPhoto } from '../ai.svelte.ts';
 
@@ -27,6 +27,7 @@ const NOT_FOUND: Partial<Record<AiComponent['target'], string>> = {
   people: 'No people found.',
   landscape: 'Nothing of this kind found.',
   object: 'No object found there.',
+  depth: 'Nothing at these depths.',
 };
 
 export class AiMasks {
@@ -57,6 +58,7 @@ export class AiMasks {
     this.failed.clear();
     this.bound = '';
     this.status = {};
+    this.depth = null;
     this.people = null;
     this.peopleError = null;
   }
@@ -75,10 +77,37 @@ export class AiMasks {
     return this.photo;
   }
 
+  /** Lens Blur's depth map: null while Lens Blur is off. */
+  depth = $state<AiStatus | null>(null);
+
+  /** Lens Blur: binds the photo's depth map, or starts finding it. */
+  private syncDepth(recipe: Recipe, r: Renderer): void {
+    if (!lensBlurOn(recipe)) {
+      if (this.depth) this.depth = null;
+      return;
+    }
+    const photo = this.current();
+    if (!photo) return;
+    const key = specKey(DEPTH_MAP_SPEC);
+    const raster = this.rasters.get(key);
+    let status: AiStatus;
+    if (raster) {
+      r.setDepthMap(raster);
+      status = { state: 'ready' };
+    } else if (this.failed.has(key)) {
+      status = { state: 'failed', message: this.failed.get(key)! };
+    } else {
+      status = { state: 'working' };
+      this.start(key, DEPTH_MAP_SPEC, photo, r);
+    }
+    if (JSON.stringify(status) !== JSON.stringify($state.snapshot(this.depth))) this.depth = status;
+  }
+
   /** Called before every render: binds the ready maps and starts the missing ones. */
   sync(recipe: Recipe): void {
     const r = this.host.renderer();
     if (!r) return;
+    this.syncDepth(recipe, r);
     const comps = aiComponents(recipe.masks);
     if (!comps.length) {
       if (this.bound) r.setAiMasks(new Map());
@@ -152,6 +181,7 @@ export class AiMasks {
       const comps = aiComponents(recipe.masks);
       const bad = comps.find((c) => this.status[c.id]?.state === 'failed');
       if (bad) throw new Error(`${AI_TARGET_LABELS[bad.target]} mask: ${this.status[bad.id]!.message}`);
+      if (this.depth?.state === 'failed') throw new Error(`Lens Blur: ${this.depth.message}`);
       if (!this.jobs.size) return;
       await Promise.allSettled([...this.jobs.values()]);
     }

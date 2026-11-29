@@ -367,6 +367,48 @@ Lightroom's XMP codes for AI masks are not documented by Adobe. The ones used (M
 2 sky, 3 + MaskSubCategoryID for a part of everyone, 0 + 50001-50008 for landscape categories) come
 from a Lightroom Classic plugin that recorded them from real catalogs (Automaat/lightroom-mcp).
 
+### Depth Range: depth model (2026-11-29)
+
+`spikes/depth/run.mjs` runs Depth Anything V2 Small (ONNX, int8, 27 MB, Apache-2.0,
+`onnx-community/depth-anything-v2-small` at revision 4472b736) with onnxruntime-web 1.31.1 on WASM,
+4 threads, in headless Chromium on a Linux dev container (no GPU), on the landscape of
+`docs/images/masks/ai-landscape.jpg` cropped to the photo (1000 x 670).
+
+| Input (long side, multiples of 14) | Run | Session start |
+|---|---|---|
+| 518 x 350 | 1.5 s | 2.1 s |
+| 770 x 518 | 2.7 s | 1.9 s |
+| 1036 x 700 | 5.6 s | 2.5 s |
+
+- The output is relative inverse depth (larger = nearer) at the input size, on no fixed scale:
+  sky 0, the far bank and the ferry in the middle, the near bank highest. Masts, the pier and a bush
+  in front come out with clean outlines; 770 px is clearly sharper than 518 px around the masts.
+- **Decision:** 770 px long side. The map is spread between its 1st and 99th percentile and turned
+  into 0 (near) .. 255 (far) per photo, cached like the other analyses; a Depth Range then selects a
+  band of it and follows the photo's edges with the guided filter, without hardening the fade.
+- `e2e/probe-depth.mjs` checks the mask in the editor with this model.
+
+### AI Denoise: model (2026-11-29)
+
+`spikes/denoise/run.mjs` runs SCUNet "color_real_psnr" (blind real-photo denoising, Apache-2.0;
+ONNX export `Heliosoph/scunet-onnx` at revision 6d11417e: 3.8 MB graph + 73 MB weights as
+external data) with onnxruntime-web 1.31.1 on WASM, 4 threads, headless Chromium, no GPU. Input: the
+landscape of `docs/images/masks/ai-landscape.jpg` at 768 x 512 with shot and read noise added in
+linear light (about ISO 3200 one stop under), in 256 px tiles with a 16 px overlap.
+
+| | Result |
+|---|---|
+| PSNR against the clean image | noisy 34.4 dB, denoised 39.1 dB |
+| Per 256 x 256 tile | 2.4 s (12 tiles: 28 s) |
+| Session start | 1.3 s |
+
+- Sky and water come out clean; masts, railings and lettering stay sharp, without the smearing of
+  strong classic noise reduction.
+- On the CPU a 24 MP photo is about 480 tiles, close to 20 minutes; it needs WebGPU (as AI Upscale
+  does) to be practical for whole photos.
+- The model is trained on display-referred (sRGB) photos, so it fits best on a rendered image
+  (like AI Upscale), less naturally on the linear RAW data before the develop settings.
+
 ### AI Upscale: model choice (2026-11-12)
 
 Two permissive super-resolution models with ONNX exports were compared:

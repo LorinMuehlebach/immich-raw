@@ -34,6 +34,8 @@ import {
   getPath,
   isEdgeSet,
   newAiComponent,
+  depthRange,
+  depthSmooth,
   newComponent,
   newMask,
   setPath,
@@ -707,7 +709,7 @@ export class MaskEditor {
   }
 
   /** Changes what an AI part selects (People parts and who, Landscape categories). */
-  setAiComponent(maskId: string, compId: string, patch: { parts?: PersonPart[]; classes?: LandscapeClass[]; who?: number }): void {
+  setAiComponent(maskId: string, compId: string, patch: { parts?: PersonPart[]; classes?: LandscapeClass[]; who?: number; range?: [number, number]; smooth?: number }, commit = true): void {
     const found = this.part(maskId, compId);
     if (!found || found.c.kind !== 'ai' || this.guard()) return;
     const { m, c } = found;
@@ -721,7 +723,10 @@ export class MaskEditor {
       next.classes = patch.classes;
     }
     if (patch.who !== undefined) next.person = this.host.personPoint(patch.who);
-    this.updateComponent(maskId, compId, next, true, `${m.name}: ${aiLabel({ ...c, ...next })}`);
+    if (patch.range) next.range = depthRange(patch.range);
+    if (patch.smooth !== undefined) next.smooth = depthSmooth(patch.smooth);
+    const label = patch.smooth !== undefined ? `${m.name}: Depth Smoothness ${next.smooth}` : `${m.name}: ${aiLabel({ ...c, ...next })}`;
+    this.updateComponent(maskId, compId, next, commit, label);
   }
 
   removeColorSample(index: number): void {

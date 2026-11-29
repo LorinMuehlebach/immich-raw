@@ -16,6 +16,27 @@ export interface Analysis {
   people?: PeopleMaps;
   /** The object found for this component's box or points. */
   object?: ByteMap;
+  /** How far each pixel is: 0 nearest .. 255 farthest (analyzeDepth). */
+  depth?: ByteMap;
+}
+
+/**
+ * Depth Range: 1 inside the range (0..100, near to far), fading to 0 over `smooth` % of the
+ * depth scale on each side (at most a quarter of it).
+ */
+export function depthBand(far: Float32Array, range: [number, number], smooth: number): Float32Array {
+  const lo = range[0] / 100;
+  const hi = range[1] / 100;
+  const s = Math.max(0.002, (smooth / 100) * 0.25);
+  const out = new Float32Array(far.length);
+  for (let i = 0; i < far.length; i++) {
+    const d = far[i]!;
+    // Open ends: nothing is nearer than 0 or farther than 100.
+    const inLo = lo <= 0 ? 1 : smoothstep(lo - s, lo, d);
+    const inHi = hi >= 1 ? 1 : 1 - smoothstep(hi, hi + s, d);
+    out[i] = inLo * inHi;
+  }
+  return out;
 }
 
 const smoothstep = (a: number, b: number, x: number) => {
@@ -240,6 +261,8 @@ export function coarseMap(spec: AiSpec, a: Analysis): Float32Array {
     }
     case 'people':
       return peopleMap(spec, a, w, h);
+    case 'depth':
+      return spec.raw ? up(a.depth, w, h) : depthBand(up(a.depth, w, h), spec.range ?? [0, 30], spec.smooth ?? 25);
   }
 }
 
@@ -254,6 +277,11 @@ export function refine(map: Float32Array, guide: Float32Array, w: number, h: num
   const frac = spec.target === 'sky' || spec.target === 'landscape' ? 0.006 : spec.target === 'people' ? 0.002 : 0.003;
   const r = Math.max(2, Math.round(frac * diag));
   const q = guidedFilter(guide, map, w, h, r, 1e-3);
+  // A depth range fades on purpose (its Smoothness): its edges snap to the photo, it stays soft.
+  if (spec.target === 'depth') {
+    for (let i = 0; i < q.length; i++) q[i] = Math.min(1, Math.max(0, q[i]!));
+    return q;
+  }
   for (let i = 0; i < q.length; i++) q[i] = smoothstep(0.3, 0.7, q[i]!);
   return q;
 }
@@ -271,7 +299,8 @@ export function composeRaster(spec: AiSpec, a: Analysis, out: { width: number; h
   const fine = refine(coarse, guide, w, h, spec);
   let n = 0;
   for (let i = 0; i < fine.length; i++) if (fine[i]! > 0.5) n++;
-  const empty = n < MIN_AREA * fine.length;
+  // A depth map is never "not found", even where everything is near.
+  const empty = !spec.raw && n < MIN_AREA * fine.length;
   const data = empty ? new Uint8Array(out.width * out.height) : resampleToSource(fine, w, h, out.sToT, out.width, out.height);
   return { width: out.width, height: out.height, data, empty };
 }

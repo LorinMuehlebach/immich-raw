@@ -120,11 +120,11 @@ export interface ColorComponent extends ComponentBase {
 }
 
 /** What an AI component selects (Lightroom's Select Subject, Sky, Background, People, Landscape, Objects). */
-export type AiTarget = 'subject' | 'sky' | 'background' | 'people' | 'landscape' | 'object';
+export type AiTarget = 'subject' | 'sky' | 'background' | 'people' | 'landscape' | 'object' | 'depth';
 export type PersonPart = 'person' | 'faceSkin' | 'bodySkin' | 'hair' | 'facialHair' | 'eyebrows' | 'eyeSclera' | 'iris' | 'lips' | 'teeth' | 'clothes';
 export type LandscapeClass = 'sky' | 'water' | 'vegetation' | 'mountains' | 'architecture' | 'naturalGround' | 'artificialGround' | 'snow';
 
-export const AI_TARGETS: AiTarget[] = ['subject', 'sky', 'background', 'people', 'landscape', 'object'];
+export const AI_TARGETS: AiTarget[] = ['subject', 'sky', 'background', 'people', 'landscape', 'object', 'depth'];
 export const AI_TARGET_LABELS: Record<AiTarget, string> = {
   subject: 'Subject',
   sky: 'Sky',
@@ -132,7 +132,12 @@ export const AI_TARGET_LABELS: Record<AiTarget, string> = {
   people: 'People',
   landscape: 'Landscape',
   object: 'Object',
+  depth: 'Depth Range',
 };
+
+/** Depth Range: 0 = the nearest part of the photo, 100 = the farthest. */
+export const DEPTH_DEFAULT_RANGE: [number, number] = [0, 30];
+export const DEPTH_DEFAULT_SMOOTH = 25;
 /** Lightroom's People parts, in its order. */
 export const PERSON_PART_LABELS: Record<PersonPart, string> = {
   person: 'Entire Person',
@@ -178,6 +183,10 @@ export interface AiComponent extends ComponentBase {
   box?: [number, number, number, number];
   /** Object: points brushed over it, flat [x, y, ...]. */
   points?: number[];
+  /** Depth Range: the depths selected, 0 (nearest) .. 100 (farthest), lo <= hi. */
+  range?: [number, number];
+  /** Depth Range: how softly the selection fades out beyond the range, 0..100. */
+  smooth?: number;
 }
 
 export type MaskComponent = LinearComponent | RadialComponent | LuminanceComponent | BrushComponent | PolygonComponent | ColorComponent | AiComponent;
@@ -289,7 +298,7 @@ export const COMPONENT_LABELS: Record<ComponentKind, string> = {
 };
 
 /** Name of an AI component, as Lightroom names it: "Subject", "People – Face Skin", "Landscape – Sky + Water". */
-export function aiLabel(c: Pick<AiComponent, 'target' | 'parts' | 'classes' | 'person'>): string {
+export function aiLabel(c: Pick<AiComponent, 'target' | 'parts' | 'classes' | 'person' | 'range'>): string {
   const base = AI_TARGET_LABELS[c.target];
   const list = (names: string[], all: number) => (names.length === all ? '' : names.length > 2 ? `${names.slice(0, 2).join(' + ')} + …` : names.join(' + '));
   if (c.target === 'people') {
@@ -302,6 +311,7 @@ export function aiLabel(c: Pick<AiComponent, 'target' | 'parts' | 'classes' | 'p
     const what = list((c.classes ?? []).map((k) => LANDSCAPE_LABELS[k]), LANDSCAPE_CLASSES.length);
     return what ? `${base} – ${what}` : base;
   }
+  if (c.target === 'depth' && c.range) return `${base} ${Math.round(c.range[0])}–${Math.round(c.range[1])}`;
   return base;
 }
 
@@ -352,13 +362,17 @@ export function newComponent(kind: ComponentKind, mode: MaskMode = 'add'): MaskC
 }
 
 /** A new AI component (the editor fills in parts, classes or the object prompt). */
-export function newAiComponent(target: AiTarget, mode: MaskMode = 'add', extra: Partial<Pick<AiComponent, 'parts' | 'person' | 'classes' | 'box' | 'points'>> = {}): AiComponent {
+export function newAiComponent(target: AiTarget, mode: MaskMode = 'add', extra: Partial<Pick<AiComponent, 'parts' | 'person' | 'classes' | 'box' | 'points' | 'range' | 'smooth'>> = {}): AiComponent {
   const c: AiComponent = { id: shortId(), mode, invert: false, kind: 'ai', target };
   if (target === 'people') {
     c.parts = extra.parts?.length ? [...extra.parts] : ['person'];
     c.person = extra.person ?? null;
   }
   if (target === 'landscape') c.classes = extra.classes?.length ? [...extra.classes] : ['sky'];
+  if (target === 'depth') {
+    c.range = depthRange(extra.range);
+    c.smooth = depthSmooth(extra.smooth);
+  }
   if (target === 'object') {
     if (extra.box) c.box = [...extra.box];
     if (extra.points?.length) c.points = [...extra.points];
@@ -514,8 +528,23 @@ function normalizeAi(input: Record<string, unknown>, base: Pick<AiComponent, 'id
     if (pts.length) c.points = pts;
     // An object needs something to point at it.
     if (!c.box && !c.points) return null;
+  } else if (target === 'depth') {
+    c.range = depthRange(input.range);
+    c.smooth = depthSmooth(input.smooth);
   }
   return c;
+}
+
+/** A Depth Range's range from anything: two numbers 0..100 in order, whole steps of 0.5. */
+export function depthRange(v: unknown): [number, number] {
+  if (!Array.isArray(v) || v.length !== 2 || !v.every((x) => typeof x === 'number' && Number.isFinite(x))) return [...DEPTH_DEFAULT_RANGE];
+  const q = (x: number) => Math.round(Math.min(100, Math.max(0, x)) * 2) / 2;
+  const [a, b] = (v as number[]).map(q) as [number, number];
+  return [Math.min(a, b), Math.max(a, b)];
+}
+
+export function depthSmooth(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(100, Math.max(0, v))) : DEPTH_DEFAULT_SMOOTH;
 }
 
 /** Valid masks from stored JSON: unknown fields dropped, numbers clamped, limits enforced. */

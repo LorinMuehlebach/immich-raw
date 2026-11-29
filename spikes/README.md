@@ -32,3 +32,22 @@ docker compose -f e2e/docker-compose.immich.yml up -d            # IMMICH_HELMET
 node spikes/immich-api/check.mjs <raw-file> <jpeg-file> <out-dir> [label]
 docker compose -f e2e/docker-compose.immich.yml stop             # pause; `down -v` deletes it and its data
 ```
+
+## depth
+
+Depth Anything V2 Small in the browser (ONNX Runtime Web, WASM): timings, output size and a
+greyscale PNG of the depth map ([results](../docs/spike-results.md#depth-range-depth-model-2026-11-29)).
+
+```sh
+node spikes/depth/run.mjs docs/images/masks/ai-landscape.jpg depth.png 770 0.16,0.14,0.785,0.81
+```
+
+## denoise
+
+SCUNet (real-photo denoising) in the browser (ONNX Runtime Web, WASM): timings, PSNR on a noisy copy
+of a docs screenshot, and the noisy and denoised PNGs
+([results](../docs/spike-results.md#ai-denoise-model-2026-11-29)).
+
+```sh
+node spikes/denoise/run.mjs /tmp/dn 3200 256
+```

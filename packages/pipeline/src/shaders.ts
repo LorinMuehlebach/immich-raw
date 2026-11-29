@@ -435,6 +435,55 @@ void main() {
   o = vec4(lin, log2(max(dot(lin, LUMA), 1e-7)));
 }`;
 
+/**
+ * Lens Blur on the linear image: each pixel gathers a disc (or hexagon) as wide as its blur,
+ * which grows with its distance from the in-focus depths. A sample only counts as far as its
+ * own blur reaches, so sharp things don't smear into a blurred background. Blur radii stay
+ * below the export tiles' apron.
+ */
+export const FS_LENS_BLUR = /* glsl */ `#version 300 es
+precision highp float;
+${COMMON}
+uniform sampler2D uTex;      // the linear image: rgb, log2 luminance
+uniform sampler2D uDepth;    // 0 near .. 1 far over the decoded image
+uniform vec2 uFocus;         // in-focus depths, 0..1
+uniform float uMaxR;         // strongest blur radius, pixels of this target
+uniform int uHex;            // 1: hexagonal highlights
+uniform int uSamples;
+out vec4 o;
+
+float cocAt(vec2 frag) {
+  vec2 p = lensPoint(geomMap((uTileOrigin + frag) / uFramePx));
+  float d = texture(uDepth, clamp(p, 0.0, 1.0)).r;
+  float off = max(max(uFocus.x - d, d - uFocus.y), 0.0);
+  // Full blur 0.4 of the depth scale away from the in-focus depths.
+  return uMaxR * min(1.0, off / 0.4);
+}
+
+void main() {
+  ivec2 size = textureSize(uTex, 0);
+  vec2 frag = gl_FragCoord.xy;
+  vec4 c0 = texelFetch(uTex, ivec2(frag), 0);
+  float r0 = cocAt(frag);
+  if (r0 < 0.5) { o = c0; return; }
+  vec3 acc = c0.rgb;
+  float wsum = 1.0;
+  for (int i = 1; i < 128; i++) {
+    if (i >= uSamples) break;
+    float a = float(i) * 2.39996323; // golden angle
+    float rr = sqrt(float(i) / float(uSamples)) * r0;
+    // Hexagon: the radius shrinks to cos(30°) between its corners.
+    if (uHex == 1) rr *= 0.8660254 / cos(mod(a, 1.04719755) - 0.52359878);
+    vec2 off = rr * vec2(cos(a), sin(a));
+    ivec2 q = clamp(ivec2(frag + off), ivec2(0), size - 1);
+    float w = clamp(cocAt(vec2(q) + 0.5) - length(off) + 1.0, 0.0, 1.0);
+    acc += texelFetch(uTex, q, 0).rgb * w;
+    wsum += w;
+  }
+  vec3 c = acc / wsum;
+  o = vec4(c, log2(max(dot(c, LUMA), 1e-7)));
+}`;
+
 /** Low-resolution (L, L²) for the guided filter. */
 export const FS_ANALYSIS = /* glsl */ `#version 300 es
 precision highp float;

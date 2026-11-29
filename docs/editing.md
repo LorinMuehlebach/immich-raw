@@ -120,6 +120,17 @@ Post-crop vignetting (three styles) and grain.
 
 ![A post-crop vignette and grain](images/editing/effects.jpg)
 
+**Lens Blur (AI)** blurs what lies in front of or behind the depths you keep sharp, like a lens
+with a shallow depth of field:
+- **Focus Near** and **Far** choose the depths that stay sharp (0 is the nearest part of the photo,
+  100 the farthest); the blur grows with the distance from them.
+- **Blur Amount** sets the strongest blur, about 1 % of the photo's diagonal at 100.
+- **Bokeh:** round or hexagonal out-of-focus highlights.
+- The depth comes from the same AI model as the [Depth Range](masks.md#ai-masks) mask (27 MB,
+  downloaded once, after asking). It runs in the browser.
+- Sharp things don't smear into a blurred background; a blurred foreground doesn't spread over a
+  sharp subject behind it either, so its edges stay crisp.
+
 ## Crop and straighten
 
 R opens the crop tool: aspect presets (X swaps the orientation), the angle, and rotating by 90°

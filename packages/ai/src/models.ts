@@ -13,7 +13,8 @@ export type ModelId =
   | 'faceLandmarks'
   | 'upscaleSharp'
   | 'upscaleNatural2'
-  | 'upscaleNatural4';
+  | 'upscaleNatural4'
+  | 'depth';
 
 export interface ModelInfo {
   id: ModelId;
@@ -97,6 +98,15 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     bytes: 29711010,
     licence: 'MIT',
   },
+  // Depth Anything V2 Small (ONNX, int8): relative depth for Depth Range masks. Any input size
+  // in multiples of 14; see analyzeDepth.
+  depth: {
+    id: 'depth',
+    label: 'depth model',
+    url: `${HF}/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx`,
+    bytes: 27258801,
+    licence: 'Apache-2.0',
+  },
 };
 
 export type UpscaleStyle = 'sharp' | 'natural';
@@ -148,6 +158,8 @@ export function modelsFor(spec: Pick<AiSpec, 'target' | 'box'>): ModelId[] {
     case 'object':
       // A box: the subject model looks inside it. Brushed points: Segment Anything.
       return spec.box ? ['subject'] : ['objectEncoder', 'objectDecoder'];
+    case 'depth':
+      return ['depth'];
   }
 }
 

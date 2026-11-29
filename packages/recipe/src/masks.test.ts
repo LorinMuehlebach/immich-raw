@@ -182,3 +182,16 @@ describe('masks', () => {
     expect(brushCount([m!])).toBe(2);
   });
 });
+
+describe('Depth Range components', () => {
+  it('get a default range and keep a stored one, in order', () => {
+    const c = newAiComponent('depth');
+    expect(c.range).toEqual([0, 30]);
+    expect(c.smooth).toBe(25);
+    const m = newMask('Depth', c);
+    const stored = JSON.parse(JSON.stringify([{ ...m, components: [{ ...c, range: [80, 40.3], smooth: 140 }] }]));
+    const back = normalizeMasks(stored)[0]!.components[0]!;
+    expect(back).toMatchObject({ kind: 'ai', target: 'depth', range: [40.5, 80], smooth: 100 });
+    expect(aiLabel({ target: 'depth', range: [40.5, 80] })).toBe('Depth Range 41–80');
+  });
+});

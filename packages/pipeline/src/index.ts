@@ -17,6 +17,7 @@ export {
   type SourceImage,
   type ViewMode,
   type ZoomView,
+  lensBlurOn,
 } from './renderer.ts';
 export { encodeJpeg } from './export/encode.ts';
 export { fitLongEdge, resizeImage } from './export/resize.ts';

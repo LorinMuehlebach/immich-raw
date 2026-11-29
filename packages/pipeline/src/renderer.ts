@@ -105,7 +105,7 @@ interface ChainTargets {
 }
 
 type Programs = Record<
-  'prepare' | 'linear' | 'analysis' | 'box' | 'coef' | 'blurL' | 'tone' | 'blur' | 'finish' | 'present' | 'thumb',
+  'prepare' | 'linear' | 'lensBlur' | 'analysis' | 'box' | 'coef' | 'blurL' | 'tone' | 'blur' | 'finish' | 'present' | 'thumb',
   Program
 >;
 
@@ -213,6 +213,7 @@ export class Renderer {
     this.p = {
       prepare: c.program(S.FS_PREPARE),
       linear: c.program(S.FS_LINEAR),
+      lensBlur: c.program(S.FS_LENS_BLUR),
       analysis: c.program(S.FS_ANALYSIS),
       box: c.program(S.FS_BOX),
       coef: c.program(S.FS_GUIDED_COEF),
@@ -248,6 +249,7 @@ export class Renderer {
     const gl = this.gl;
     this.camera = camera;
     this.cpuSource = img;
+    this.setDepthMap(null);
     this.brushKey = NO_KEY;
     this.aiMaps = new Map();
     this.aiKey = NO_KEY;
@@ -895,7 +897,21 @@ export class Renderer {
     // Noise reduction on the linear image. blurA/blurB are free until the sharpening blur,
     // so they serve as its scratch targets and hold the result for the tone pass.
     const nr = nrPlan(recipe.detail, scale, recipe.basic.exposure, camera.iso);
-    const lin = nr ? this.denoiser.run(nr, T.lin, T.blurA, T.blurB) : T.lin;
+    let lin = nr ? this.denoiser.run(nr, T.lin, T.blurA, T.blurB) : T.lin;
+    if (lensBlurOn(recipe) && this.depthTex) {
+      // Into whichever scratch target doesn't hold the image now; free until the sharpening blur.
+      const dst = lin === T.blurA ? T.blurB : T.blurA;
+      const lb = recipe.lensBlur!;
+      // About 1 % of the diagonal at Amount 100; kept inside the export tiles' apron.
+      const maxR = Math.min((lb.amount / 100) * 0.01 * Math.hypot(framePx[0], framePx[1]), (APRON - 2) * scale);
+      this.ctx.draw(
+        this.p.lensBlur,
+        dst,
+        { uTex: lin.tex, uDepth: this.depthTex },
+        { ...u, uFocus: [lb.focus[0] / 100, lb.focus[1] / 100], uMaxR: maxR, uHex: lb.bokeh === 'hexagon' ? 1 : 0, uSamples: outPx ? 96 : 48 },
+      );
+      lin = dst;
+    }
 
     const b = recipe.basic;
     const useBlurL = b.clarity !== 0 || b.texture !== 0 || uses.detail;

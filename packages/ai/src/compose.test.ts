@@ -99,3 +99,46 @@ describe('compose', () => {
     expect([some.data[0], some.data[7]]).toEqual([0, 255]);
   });
 });
+
+describe('Depth Range', () => {
+  it('selects the range, fading over the smoothness, with open ends', async () => {
+    const { depthBand } = await import('./compose.ts');
+    const far = Float32Array.from([0, 0.2, 0.3, 0.4, 0.5, 0.8, 1]);
+    const near = depthBand(far, [0, 30], 0);
+    expect(Array.from(near).map((v) => Math.round(v))).toEqual([1, 1, 1, 0, 0, 0, 0]);
+    const soft = depthBand(far, [0, 30], 40);
+    // 10 % of the scale beyond 30: half way at 35, gone at 40.
+    expect(soft[3]).toBe(0);
+    expect(depthBand(Float32Array.from([0.35]), [0, 30], 40)[0]).toBeCloseTo(0.5, 5);
+    const mid = depthBand(far, [30, 60], 0);
+    expect(Array.from(mid).map((v) => Math.round(v))).toEqual([0, 0, 1, 1, 1, 0, 0]);
+    expect(Array.from(depthBand(far, [0, 100], 50))).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+
+  it('turns the depth analysis into a soft mask that follows the range', () => {
+    const w = 64;
+    const h = 32;
+    const image: RgbaImage = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(128) };
+    // Near at the bottom, far at the top.
+    const depth = { width: w, height: h, data: Uint8Array.from({ length: w * h }, (_, i) => Math.round((1 - Math.floor(i / w) / (h - 1)) * 255)) };
+    const a: Analysis = { image, depth };
+    const coarse = coarseMap({ target: 'depth', range: [0, 30], smooth: 10 }, a);
+    expect(coarse[(h - 1) * w]).toBe(1);
+    expect(coarse[0]).toBe(0);
+    const fine = refine(coarse, new Float32Array(w * h).fill(0.5), w, h, { target: 'depth' });
+    expect(fine.every((v) => v >= 0 && v <= 1)).toBe(true);
+  });
+});
+
+describe('depthBytes', () => {
+  it('spreads inverse depth from near (0) to far (255) between percentiles', async () => {
+    const { depthBytes } = await import('./analyze.ts');
+    const inv = Float32Array.from({ length: 101 }, (_, i) => i);
+    const m = depthBytes(inv, 101, 1);
+    expect(m.data[100]).toBe(0);
+    expect(m.data[0]).toBe(255);
+    expect(m.data[50]).toBeGreaterThan(120);
+    expect(m.data[50]).toBeLessThan(135);
+    expect(Array.from(depthBytes(new Float32Array(4).fill(3), 2, 2).data)).toEqual([255, 255, 255, 255]);
+  });
+});

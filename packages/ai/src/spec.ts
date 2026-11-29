@@ -16,6 +16,10 @@ export function specFor(c: AiComponent, toImage: (mx: number, my: number) => [nu
     s.person = c.person ? toImage(c.person.x, c.person.y).map(r3) as [number, number] : null;
   }
   if (c.target === 'landscape') s.classes = [...(c.classes ?? [])];
+  if (c.target === 'depth') {
+    s.range = [...(c.range ?? [0, 30])] as [number, number];
+    s.smooth = c.smooth ?? 25;
+  }
   if (c.target === 'object') {
     if (c.box) {
       const a = toImage(c.box[0], c.box[1]);
@@ -32,7 +36,11 @@ export function specFor(c: AiComponent, toImage: (mx: number, my: number) => [nu
 }
 
 /** Same key = same map. */
-export const specKey = (s: AiSpec): string => JSON.stringify([s.target, s.parts ?? null, s.classes ?? null, s.person ?? null, s.box ?? null, s.points ?? null]);
+export const specKey = (s: AiSpec): string =>
+  JSON.stringify([s.target, s.parts ?? null, s.classes ?? null, s.person ?? null, s.box ?? null, s.points ?? null, ...(s.target === 'depth' ? [s.range ?? null, s.smooth ?? null, s.raw ?? false] : [])]);
+
+/** What Lens Blur asks the worker for: the photo's depth map, edges following the photo. */
+export const DEPTH_MAP_SPEC: AiSpec = { target: 'depth', raw: true };
 
 /** Key of an object prompt (box or points). */
 export const objectKey = (s: AiSpec): string => JSON.stringify(s.box ?? s.points ?? null);

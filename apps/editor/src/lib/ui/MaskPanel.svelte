@@ -60,7 +60,7 @@
   const MODE_LABEL: Record<MaskMode, string> = { add: 'Add', subtract: 'Subtract', intersect: 'Intersect' };
   const KINDS: (ComponentKind | 'lasso')[] = ['brush', 'polygon', 'lasso', 'linear', 'radial', 'color', 'luminance'];
   const kindLabel = (k: ComponentKind | 'lasso') => (k === 'lasso' ? 'Lasso' : COMPONENT_LABELS[k]);
-  const AI_TARGETS: AiTarget[] = ['subject', 'sky', 'background', 'people', 'landscape', 'object'];
+  const AI_TARGETS: AiTarget[] = ['subject', 'sky', 'background', 'people', 'landscape', 'object', 'depth'];
   const AI_TITLE: Record<AiTarget, string> = {
     subject: 'Select Subject: the main subject of the photo (AI)',
     sky: 'Select Sky (AI)',
@@ -68,7 +68,11 @@
     people: 'People: whole people or parts such as skin, hair, eyes or lips (AI)',
     landscape: 'Landscape: sky, water, vegetation, mountains, buildings, ground or snow (AI)',
     object: 'Objects: drag a box around something on the photo, or click it (AI)',
+    depth: 'Depth Range: what is near, far or in between, from the depth the AI sees in the photo (AI)',
   };
+  const DEPTH_NEAR: ParamSpec = { path: 'range.0', label: 'Near', min: 0, max: 100, default: 0, step: 0.5, decimals: 0, signed: false };
+  const DEPTH_FAR: ParamSpec = { path: 'range.1', label: 'Far', min: 0, max: 100, default: 30, step: 0.5, decimals: 0, signed: false };
+  const DEPTH_SMOOTH: ParamSpec = { path: 'smooth', label: 'Smoothness', min: 0, max: 100, default: 25, step: 1, decimals: 0, signed: false };
   /** Menu label of an AI target (People and Landscape open their choices). */
   const aiMenuLabel = (t: AiTarget) => `${AI_TARGET_LABELS[t]}${t === 'people' || t === 'landscape' ? '…' : ''} (AI)`;
   const AI_STATE_TEXT: Record<string, string> = { working: 'working…', empty: 'not found', failed: 'failed' };
@@ -484,6 +488,20 @@
               >
             {/each}
           </div>
+        {:else if comp.target === 'depth'}
+          {@const range = comp.range ?? [0, 30]}
+          {@const setRange = (lo: number, hi: number, commit: boolean) => editor.masking.setAiComponent(sel.id, comp.id, { range: [Math.min(lo, hi), Math.max(lo, hi)] }, commit)}
+          <Slider spec={DEPTH_NEAR} value={range[0]} onchange={(v) => setRange(v, Math.max(v, range[1]), false)} oncommit={() => editor.commit()} onreset={() => setRange(0, range[1], true)} disabled={editor.readOnly} />
+          <Slider spec={DEPTH_FAR} value={range[1]} onchange={(v) => setRange(Math.min(v, range[0]), v, false)} oncommit={() => editor.commit()} onreset={() => setRange(range[0], 30, true)} disabled={editor.readOnly} />
+          <Slider
+            spec={DEPTH_SMOOTH}
+            value={comp.smooth ?? 25}
+            onchange={(v) => editor.masking.setAiComponent(sel.id, comp.id, { smooth: v }, false)}
+            oncommit={() => editor.commit()}
+            onreset={() => editor.masking.setAiComponent(sel.id, comp.id, { smooth: 25 })}
+            disabled={editor.readOnly}
+          />
+          <p class="note">0 is the nearest part of the photo, 100 the farthest, as the AI judges depth from the picture.</p>
         {:else if comp.target === 'object'}
           <p class="note">{comp.box ? 'The object found inside the box you drew.' : 'Shift+click the photo to add more points on the object.'}</p>
         {:else}
