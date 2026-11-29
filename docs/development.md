@@ -56,6 +56,7 @@ Project layout:
   - `xmp`: Lightroom import/export;
   - `lens`: Lensfun profiles, DNG lens data, CA measurement;
   - `dng`: DNG writer;
+  - `geo`: GPS tracks (GPX, KML, TCX) and matching them to capture times;
   - `inject`: the Immich button.
 - `services/culler/`: the optional culler (Python).
 - `deploy/`: Dockerfile, reverse-proxy snippets and the try-it demo.

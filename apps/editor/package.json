@@ -10,6 +10,7 @@
   "dependencies": {
     "@immich-raw/ai": "*",
     "@immich-raw/decoder": "*",
+    "@immich-raw/geo": "*",
     "@immich-raw/inject": "*",
     "@immich-raw/lens": "*",
     "@immich-raw/pipeline": "*",

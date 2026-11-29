@@ -1,14 +1,15 @@
 // Adds an "Edit RAW" icon button to Immich's asset viewer toolbar, a "Compare stack" button there
 // for photos in a culler stack (opens the editor's stack window), and to the toolbar shown while
 // photos are selected an "Export" button (the editor's export page) and, with two or more photos
-// and the culler installed, an "Auto-stack" button (the editor's auto-stack page).
+// and the culler installed, an "Auto-stack" button (the editor's auto-stack page), and a
+// "Geotag" button (the editor's geotag page: positions from GPS tracks).
 // Loaded into Immich's page by the reverse proxy (/immich-raw/inject.js) or as a userscript.
 import { createCullerCheck } from './culler.ts';
-import { HANDOFF_PREFIX, cullPageUrl, exportPageUrl, newHandoffKey, staleHandoffKeys, type SelectionHandoff } from './handoff.ts';
+import { HANDOFF_PREFIX, cullPageUrl, exportPageUrl, geotagPageUrl, newHandoffKey, staleHandoffKeys, type SelectionHandoff } from './handoff.ts';
 import { createEditTargetResolver, type EditTarget } from './raw.ts';
 import { editorUrl, isExcludedPath, isInstalledApp, pageContext, parseViewerRoute, stackPageUrl, type ViewerRoute } from './routes.ts';
 import { captureSelectedIds, installDownloadCatcher, selectedCount, selectionBar, visibleSelectedIds } from './selection.ts';
-import { ACTIONS_SELECTOR, BUTTON_ATTR, CULL_BUTTON_ATTR, EXPORT_BUTTON_ATTR, STACK_BUTTON_ATTR } from './selectors.ts';
+import { ACTIONS_SELECTOR, BUTTON_ATTR, CULL_BUTTON_ATTR, EXPORT_BUTTON_ATTR, GEOTAG_BUTTON_ATTR, STACK_BUTTON_ATTR } from './selectors.ts';
 import { createCullerStackResolver } from './stack.ts';
 
 // The userscript build declares this at the top of the file so users can change it.
@@ -36,6 +37,10 @@ const EXPORT_ICON_PATH =
 // Material Design Icons "star-box-multiple-outline" (Apache-2.0): a stack of photos, the best starred.
 const CULL_ICON_PATH =
   'M4 6V20H18V22H3C2.4 22 2 21.6 2 21V6H4M12.1 10.6L10.2 8.8L12.8 8.4L14 6L15.2 8.4L17.8 8.8L15.9 10.7L16.3 13.3L14 12L11.6 13.2L12.1 10.6M8 2H20C21.11 2 22 2.9 22 4V16C22 17.11 21.11 18 20 18H8C6.9 18 6 17.11 6 16V4C6 2.9 6.9 2 8 2M8 4V16H20V4H8Z';
+
+// Material Design Icons "map-marker" (Apache-2.0).
+const GEOTAG_ICON_PATH =
+  'M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z';
 
 /** A round icon button styled like `ref` (one of Immich's own). */
 function iconButton(ref: Element | null | undefined, label: string, iconPath: string): HTMLButtonElement {
@@ -151,7 +156,17 @@ const createCullButton = (group: Element) =>
     cullPageUrl,
   );
 
-/** Opens `url` on click; Ctrl/Shift/middle click opens it in a new tab. */
+const createGeotagButton = (group: Element) =>
+  selectionButton(
+    group,
+    GEOTAG_BUTTON_ATTR,
+    'Geotag with immich-raw',
+    'Geotag with immich-raw: positions for the selected photos from GPS tracks (GPX, KML, TCX)',
+    GEOTAG_ICON_PATH,
+    geotagPageUrl,
+  );
+
+/** Opens `url` on click; Ctrl/Shift/middle click opens it in a new tab (not in Immich's installed app). */
 function linkTo(button: HTMLButtonElement, url: string): void {
   button.dataset.href = url;
   const open = (newTab: boolean) => (newTab && !isInstalledApp(window) ? window.open(url, '_blank', 'noopener') : location.assign(url));
@@ -211,6 +226,12 @@ function install() {
     const inGroup = (b: HTMLElement) => !!group && b.parentElement === group;
     removeButtons(EXPORT_BUTTON_ATTR, inGroup);
     if (group && !group.querySelector(`[${EXPORT_BUTTON_ATTR}]`)) group.prepend(createExportButton(group));
+    removeButtons(GEOTAG_BUTTON_ATTR, inGroup);
+    if (group && !group.querySelector(`[${GEOTAG_BUTTON_ATTR}]`)) {
+      const exportButton = group.querySelector(`[${EXPORT_BUTTON_ATTR}]`);
+      if (exportButton) exportButton.after(createGeotagButton(group));
+      else group.prepend(createGeotagButton(group));
+    }
 
     // Auto-stack: two photos or more, and only where the culler works for this user (asked in
     // the background; a changed answer updates the toolbar).

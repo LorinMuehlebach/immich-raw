@@ -37,6 +37,8 @@ Each feature has a guide with screenshots.
 - **[Stacking and best pick](docs/stacking.md)** (optional culler): bursts and re-takes stacked
   with the best shot in front, the others tagged with why they lost, exposure brackets kept whole
   and close calls marked; from the editor or from Immich's selection.
+- **[Geotagging](docs/geotag.md):** positions for photos selected in Immich from GPS tracks (GPX,
+  KML, TCX), with the camera's time zone and clock taken into account.
 - **[Convert to DNG](docs/dng.md):** replace a RAW with a lossless or a much smaller lossy DNG.
 - **[Phones and tablets](docs/mobile.md):** a touch layout.
 
