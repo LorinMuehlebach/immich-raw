@@ -6,7 +6,7 @@
 import { createCullerCheck } from './culler.ts';
 import { HANDOFF_PREFIX, cullPageUrl, exportPageUrl, newHandoffKey, staleHandoffKeys, type SelectionHandoff } from './handoff.ts';
 import { createEditTargetResolver, type EditTarget } from './raw.ts';
-import { editorUrl, isExcludedPath, pageContext, parseViewerRoute, stackPageUrl, type ViewerRoute } from './routes.ts';
+import { editorUrl, isExcludedPath, isInstalledApp, pageContext, parseViewerRoute, stackPageUrl, type ViewerRoute } from './routes.ts';
 import { captureSelectedIds, installDownloadCatcher, selectedCount, selectionBar, visibleSelectedIds } from './selection.ts';
 import { ACTIONS_SELECTOR, BUTTON_ATTR, CULL_BUTTON_ATTR, EXPORT_BUTTON_ATTR, STACK_BUTTON_ATTR } from './selectors.ts';
 import { createCullerStackResolver } from './stack.ts';
@@ -77,7 +77,10 @@ function iconButton(ref: Element | null | undefined, label: string, iconPath: st
 
 type PageUrl = (base: string, key: string) => string;
 
-/** Hands the selected photos to an editor page (`pageUrl` of the handoff key), in a new tab. */
+/**
+ * Hands the selected photos to an editor page (`pageUrl` of the handoff key), in a new tab, or in
+ * this one with Shift or in Immich's installed app (see isInstalledApp).
+ */
 async function handOffSelection(bar: Element, sameTab: boolean, pageUrl: PageUrl): Promise<void> {
   const expected = selectedCount(bar) ?? 0;
   let ids = visibleSelectedIds();
@@ -104,7 +107,7 @@ async function handOffSelection(bar: Element, sameTab: boolean, pageUrl: PageUrl
     return;
   }
   const url = pageUrl(EDITOR_BASE, key);
-  if (sameTab) location.assign(url);
+  if (sameTab || isInstalledApp(window)) location.assign(url);
   else window.open(url, '_blank');
 }
 
@@ -151,7 +154,7 @@ const createCullButton = (group: Element) =>
 /** Opens `url` on click; Ctrl/Shift/middle click opens it in a new tab. */
 function linkTo(button: HTMLButtonElement, url: string): void {
   button.dataset.href = url;
-  const open = (newTab: boolean) => (newTab ? window.open(url, '_blank', 'noopener') : location.assign(url));
+  const open = (newTab: boolean) => (newTab && !isInstalledApp(window) ? window.open(url, '_blank', 'noopener') : location.assign(url));
   button.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();

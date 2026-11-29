@@ -20,6 +20,8 @@ A second container, the culler, is optional in both.
 
   AI Upscale also needs HTTPS (or `localhost`) for whole photos. Browsers give a web page the
   graphics card (WebGPU) only there; on plain HTTP it runs on one CPU thread and handles only crops.
+
+  Installing Immich as an app from the browser needs HTTPS as well ([In Immich's app](mobile.md#in-immichs-app)).
 - **A browser with WebGL2:** tested in Chrome and Edge. Large RAWs (45–60 megapixels) need about
   2 GB of memory in the browser tab. An AI Upscale result needs about 4 bytes per pixel more, up to
   800 MB at its 200 MP limit; 2× of a 45 MP photo worked in Edge on a 32 GB laptop.

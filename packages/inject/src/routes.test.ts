@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editorUrl, isExcludedPath, isSafeReturnPath, pageContext, parseViewerRoute, stackPageUrl } from './routes.ts';
+import { editorUrl, isExcludedPath, isInstalledApp, isSafeReturnPath, pageContext, parseViewerRoute, stackPageUrl } from './routes.ts';
 
 const A = '06d70775-6b65-4af4-8cfc-60a93afa9c3d';
 const B = 'a95b288d-caf0-49ac-a428-a47db8e05d4a';
@@ -102,5 +102,24 @@ describe('pageContext', () => {
     expect(isExcludedPath('/share/abc')).toBe(true);
     expect(isExcludedPath('/trash')).toBe(true);
     expect(isExcludedPath('/photos')).toBe(false);
+  });
+});
+
+describe('isInstalledApp', () => {
+  const media = (modes: string[]) => (q: string) => ({ matches: modes.some((m) => q === `(display-mode: ${m})`) });
+
+  it('is false in a browser tab', () => {
+    expect(isInstalledApp({ matchMedia: media(['browser']), navigator: {} })).toBe(false);
+    expect(isInstalledApp({})).toBe(false);
+  });
+
+  it('is true for the display modes of an installed app', () => {
+    for (const m of ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay']) {
+      expect(isInstalledApp({ matchMedia: media([m]) })).toBe(true);
+    }
+  });
+
+  it("is true on iOS's home screen (navigator.standalone)", () => {
+    expect(isInstalledApp({ matchMedia: media([]), navigator: { standalone: true } })).toBe(true);
   });
 });

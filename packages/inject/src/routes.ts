@@ -63,3 +63,21 @@ export function stackPageUrl(base: string, assetId: string, context: string, ret
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}${params.toString()}`;
 }
+
+/** What `isInstalledApp` reads: the page's `matchMedia` and Safari's `navigator.standalone`. */
+export interface AppWindowLike {
+  matchMedia?: (query: string) => { matches: boolean };
+  navigator?: object;
+}
+
+/**
+ * Immich runs as an installed app (added to the home screen, or installed from the browser).
+ * A new tab there leaves the app: on iOS for Safari, whose storage the app doesn't share, so a
+ * handoff written to localStorage would be lost. Pages then open in the app's own window.
+ */
+export function isInstalledApp(win: AppWindowLike): boolean {
+  if ((win.navigator as { standalone?: unknown } | undefined)?.standalone === true) return true;
+  if (typeof win.matchMedia !== 'function') return false;
+  // Called on `win`: a detached window.matchMedia throws "Illegal invocation".
+  return ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].some((mode) => win.matchMedia!(`(display-mode: ${mode})`).matches);
+}
