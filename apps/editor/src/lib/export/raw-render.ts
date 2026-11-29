@@ -9,6 +9,7 @@ import type { Recipe } from '@immich-raw/recipe';
 import type { AssetResponseDto } from '@immich/sdk';
 import { prepareAiMasks } from '../ai.svelte.ts';
 import { fujiLooks } from '../fuji-looks.svelte.ts';
+import { creativeLuts } from '../luts.svelte.ts';
 import { photoDefaults } from '../photo-defaults.ts';
 import { downloadOriginal } from '../immich/download.ts';
 import { dngLensFor, lensQueryFor, loadLensDb, pickLensProfile } from '../lens-profile.ts';
@@ -44,6 +45,7 @@ export class RawRenderer {
     const camera = cameraInfo(session.meta);
     // Never asks: the kept looks, or a download only if the user agreed to one before.
     const looks = await fujiLooks.quiet();
+    const luts = await creativeLuts.load();
     const defaults = () => photoDefaults({ make: session.meta.make, sim, looksReady: !!looks }).recipe;
     const recipe = typeof saved === 'function' ? saved(defaults()) : (saved ?? defaults());
     const dngLens = dngLensFor(asset.originalFileName, bytes, camera);
@@ -58,6 +60,7 @@ export class RawRenderer {
       const r = (this.renderer ??= new Renderer(document.createElement('canvas')));
       r.setSource(session.half, camera);
       r.setProfileLooks(looks ?? {});
+      r.setCreativeLuts(luts);
       r.setLens({ profile, ca });
       onStep('render', 0);
       // AI masks are computed from this photo (the models run once per photo and are cached).

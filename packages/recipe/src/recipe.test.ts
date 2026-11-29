@@ -127,3 +127,49 @@ describe('profiles', () => {
     expect(normalizeRecipe({ profileAmount: 140 }).profileAmount).toBe(140);
   });
 });
+
+describe('creative LUT', () => {
+  const id = 'a'.repeat(64);
+
+  it('is absent by default and keeps older recipes hashing as before', async () => {
+    const r = defaultRecipe();
+    expect(r.lut).toBeUndefined();
+    expect(canonicalJson(r)).not.toContain('lut');
+    expect(isDefaultRecipe(r)).toBe(true);
+  });
+
+  it('is kept when valid, clamped and trimmed', () => {
+    expect(normalizeRecipe({ lut: { id, name: '  Teal & Orange.cube ', amount: 140 } }).lut).toEqual({ id, name: 'Teal & Orange.cube', amount: 100 });
+    expect(normalizeRecipe({ lut: { id, amount: 40 } }).lut).toEqual({ id, name: 'LUT', amount: 40 });
+    expect(normalizeRecipe({ lut: { id } }).lut?.amount).toBe(100);
+  });
+
+  it('is dropped without a proper id', () => {
+    expect(normalizeRecipe({ lut: { id: 'x', name: 'a' } }).lut).toBeUndefined();
+    expect(normalizeRecipe({ lut: null }).lut).toBeUndefined();
+    expect(normalizeRecipe({ lut: { id: id.toUpperCase() } }).lut).toBeUndefined();
+  });
+
+  it('makes a recipe not default', () => {
+    expect(isDefaultRecipe(normalizeRecipe({ lut: { id } }))).toBe(false);
+  });
+});
+
+describe('Lens Blur', () => {
+  it('is off by default and normalised when stored', async () => {
+    const { normalizeLensBlur } = await import('./recipe.ts');
+    expect(defaultRecipe().lensBlur).toBeUndefined();
+    expect(normalizeRecipe({ lensBlur: { amount: 150, focus: [60, 20.2], bokeh: 'star' } }).lensBlur).toEqual({ amount: 100, focus: [20, 60], bokeh: 'circle' });
+    expect(normalizeLensBlur({ bokeh: 'hexagon' })).toEqual({ amount: 50, focus: [0, 20], bokeh: 'hexagon' });
+    expect(normalizeLensBlur(null)).toBeUndefined();
+  });
+
+  it('is reset with the Effects group', async () => {
+    const { applyPatch, pickGroups } = await import('./groups.ts');
+    const r = defaultRecipe();
+    r.lensBlur = { amount: 80, focus: [10, 30], bokeh: 'circle' };
+    expect('lensBlur' in applyPatch(r, pickGroups(defaultRecipe(), ['effects']))).toBe(false);
+    const withBlur = pickGroups({ ...defaultRecipe(), lensBlur: { amount: 80, focus: [10, 30], bokeh: 'hexagon' } }, ['effects']);
+    expect(applyPatch(defaultRecipe(), withBlur).lensBlur).toEqual({ amount: 80, focus: [10, 30], bokeh: 'hexagon' });
+  });
+});

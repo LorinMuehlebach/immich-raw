@@ -554,6 +554,10 @@ uniform float uSCurve;
 uniform int uFilmLut;         // 1: display-space 3D LUT after the tone curve
 uniform float uFilmLutAmount;
 uniform highp sampler3D uFilmLutTex; // display sRGB -> sRGB, red along x
+// Creative LUT (recipe.lut): the user's .cube, after the profile and before Color Grading.
+uniform int uUserLut;         // 1: apply it
+uniform float uUserLutAmount; // 0..1
+uniform highp sampler3D uUserLutTex; // display sRGB -> sRGB, red along x
 out vec4 o;
 
 const float TAU = 6.2831853;
@@ -922,6 +926,12 @@ void main() {
     vec3 film = textureLod(uFilmLutTex, clamp(enc, 0.0, 1.0) * ((m - 1.0) / m) + 0.5 / m, 0.0).rgb;
     enc = mix(enc, film, uFilmLutAmount);
   }
+  if (uUserLut == 1) {
+    // Like the film looks: an sRGB table, so colours outside sRGB come into it.
+    float m = float(textureSize(uUserLutTex, 0).x);
+    vec3 look = textureLod(uUserLutTex, clamp(enc, 0.0, 1.0) * ((m - 1.0) / m) + 0.5 / m, 0.0).rgb;
+    enc = mix(enc, look, uUserLutAmount);
+  }
   if (uGrading == 1) enc = colorGrade(enc);
   if (lD.z != 0.0 || lD.w != 0.0) enc = localColor(enc, lD.zw);
   if (uCurve == 1) enc = vec3(lutX(enc.r, 0), lutX(enc.g, 1), lutX(enc.b, 2));
@@ -936,6 +946,11 @@ void main() {
     float m = float(textureSize(uFilmLutTex, 0).x);
     vec3 film = textureLod(uFilmLutTex, enc * ((m - 1.0) / m) + 0.5 / m, 0.0).rgb;
     enc = clamp(mix(enc, film, uFilmLutAmount), 0.0, 1.0);
+  }
+  if (uUserLut == 1) {
+    float m = float(textureSize(uUserLutTex, 0).x);
+    vec3 look = textureLod(uUserLutTex, enc * ((m - 1.0) / m) + 0.5 / m, 0.0).rgb;
+    enc = clamp(mix(enc, look, uUserLutAmount), 0.0, 1.0);
   }
   if (uGrading == 1) enc = colorGrade(enc);
   if (lD.z != 0.0 || lD.w != 0.0) enc = localColor(enc, lD.zw);

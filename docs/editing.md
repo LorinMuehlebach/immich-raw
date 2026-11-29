@@ -40,6 +40,19 @@ The looks are DNG profile tables (hue, saturation and value changes plus a tone 
 after the editor's own camera colour, so very saturated colours can differ a little from
 Lightroom's camera-matching profiles.
 
+### Creative LUTs
+
+**LUT**, under Profile, puts a 3D LUT (a `.cube` file) on top of any profile, with a **LUT Amount**
+slider (0 to 100 %). **Import .cube…** at the end of its list adds files to this browser's LUT
+library, and the last one goes on the photo; ✕ removes the chosen LUT from the library.
+- The LUT works on the photo in sRGB, after the profile and before Color Grading, the way LUTs
+  made for photo editors (and for video in Rec. 709) expect. Colours outside sRGB come into it.
+- 3D LUTs from 2 to 128 points with the usual 0 to 1 range work; 1D LUTs and other ranges don't.
+- The library stays in the browser. An edit names its LUT by the table inside the file, so in
+  another browser the photo shows without it, with a note, until the same file is imported there.
+- It is copied, pasted and kept in presets with the profile. A preset or paste that has the profile
+  but no LUT takes the photo's LUT off.
+
 ## Tone Curve
 
 Parametric and point curves, RGB and per channel.

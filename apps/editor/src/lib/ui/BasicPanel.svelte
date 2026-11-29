@@ -1,7 +1,8 @@
 <script lang="ts">
   import { AUTO_PARAM_SPECS, FUJI_LOOKS_SOURCE, sliderToTemp, tempToSlider } from '@immich-raw/pipeline';
-  import { PARAMS, PROFILE_GROUPS, PROFILES, profileInfo, type ParamSpec, type ProfileId } from '@immich-raw/recipe';
+  import { LUT_AMOUNT, PARAMS, PROFILE_GROUPS, PROFILES, profileInfo, type ParamSpec, type ProfileId } from '@immich-raw/recipe';
   import { fujiLooks } from '../fuji-looks.svelte.ts';
+  import { creativeLuts } from '../luts.svelte.ts';
   import { ALT_VIEW, Editor, editor } from '../state/editor.svelte.ts';
   import Section from './Section.svelte';
   import Slider from './Slider.svelte';
@@ -22,6 +23,35 @@
 
   const profile = $derived(profileInfo(editor.recipe.profile));
   const looksHere = $derived(fujiLooks.status === 'ready');
+
+  const IMPORT = '__import';
+  let lutInput = $state<HTMLInputElement>();
+  const lut = $derived(editor.recipe.lut);
+  // Only once the library is read (version > 0), so it doesn't flash while loading.
+  const lutMissing = $derived(!!lut && creativeLuts.version > 0 && !creativeLuts.list.some((l) => l.id === lut.id));
+
+  function pickLut(e: Event & { currentTarget: HTMLSelectElement }) {
+    const el = e.currentTarget;
+    const v = el.value;
+    el.value = editor.recipe.lut?.id ?? '';
+    if (v === IMPORT) {
+      lutInput?.click();
+      return;
+    }
+    const entry = creativeLuts.list.find((l) => l.id === v);
+    if (v === '' || entry) editor.setCreativeLut(entry ?? null);
+  }
+
+  function onLutFiles(e: Event & { currentTarget: HTMLInputElement }) {
+    const files = [...(e.currentTarget.files ?? [])];
+    e.currentTarget.value = '';
+    if (files.length) void editor.importCreativeLuts(files);
+  }
+
+  function removeLut() {
+    if (!lut || !confirm(`Remove the LUT "${lut.name}" from this browser? Edits that use it then show without it until it is imported again.`)) return;
+    void editor.removeCreativeLut(lut.id);
+  }
 
   function pickProfile(e: Event & { currentTarget: HTMLSelectElement }) {
     const el = e.currentTarget;
@@ -71,6 +101,35 @@
       Community film look by <a href={FUJI_LOOKS_SOURCE.repo} target="_blank" rel="noreferrer">{FUJI_LOOKS_SOURCE.author}</a>,
       <a href={FUJI_LOOKS_SOURCE.licenceUrl} target="_blank" rel="noreferrer">{FUJI_LOOKS_SOURCE.licence}</a>.
     </p>
+  {/if}
+
+  <div class="line">
+    <span class="lbl" title="A creative LUT (.cube) on top of the profile">LUT</span>
+    <select value={lut?.id ?? ''} onchange={pickLut} disabled={editor.readOnly} aria-label="Creative LUT">
+      <option value="">None</option>
+      {#if lut && lutMissing}<option value={lut.id}>{lut.name} (not here)</option>{/if}
+      {#each creativeLuts.list as l (l.id)}
+        <option value={l.id}>{l.name}</option>
+      {/each}
+      <option value={IMPORT}>Import .cube…</option>
+    </select>
+    {#if lut && !lutMissing}
+      <button class="small" onclick={removeLut} disabled={editor.readOnly} title="Remove this LUT from this browser's library" aria-label="Remove the LUT from this browser">✕</button>
+    {/if}
+    <input bind:this={lutInput} type="file" accept=".cube" multiple hidden onchange={onLutFiles} />
+  </div>
+  {#if lut}
+    <Slider
+      spec={LUT_AMOUNT}
+      value={editor.value(LUT_AMOUNT)}
+      onchange={set(LUT_AMOUNT)}
+      oncommit={() => editor.commit()}
+      onreset={() => editor.resetParam(LUT_AMOUNT)}
+      disabled={editor.readOnly}
+    />
+  {/if}
+  {#if lutMissing}
+    <p class="note">This LUT isn't in this browser, so the photo shows without it. Import the same .cube file to use it again.</p>
   {/if}
 
   <div class="group">

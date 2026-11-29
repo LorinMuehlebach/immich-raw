@@ -49,7 +49,34 @@ describe('groups', () => {
     r.profile = 'vivid';
     r.profileAmount = 150;
     const patch = pickGroups(r, ['profile']);
-    expect(patch).toEqual({ profile: 'vivid', profileAmount: 150 });
+    expect(patch).toEqual({ profile: 'vivid', profileAmount: 150, lut: null });
     expect(applyPatch(defaultRecipe(), patch).profileAmount).toBe(150);
+  });
+});
+
+describe('creative LUT in groups', () => {
+  const lut = { id: 'b'.repeat(64), name: 'Film.cube', amount: 60 };
+
+  it('travels with the profile group', () => {
+    const r = defaultRecipe();
+    r.lut = { ...lut };
+    const patch = pickGroups(r, ['profile']);
+    expect(patch.lut).toEqual(lut);
+    const target = applyPatch(defaultRecipe(), patch);
+    expect(target.lut).toEqual(lut);
+  });
+
+  it('a profile patch without a LUT takes the LUT off', () => {
+    const patch = pickGroups(defaultRecipe(), ['profile']);
+    expect(patch.lut).toBeNull();
+    const target = defaultRecipe();
+    target.lut = { ...lut };
+    expect('lut' in applyPatch(target, patch)).toBe(false);
+  });
+
+  it('a patch without the profile group leaves the LUT alone', () => {
+    const target = defaultRecipe();
+    target.lut = { ...lut };
+    expect(applyPatch(target, pickGroups(defaultRecipe(), ['tone'])).lut).toEqual(lut);
   });
 });

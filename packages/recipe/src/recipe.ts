@@ -2,7 +2,7 @@
 // Immich under RECIPE_KEY; the rendered JPEG carries RENDER_KEY pointing back to it.
 import { sha256 } from '@noble/hashes/sha2.js';
 import { normalizeMasks, type Mask } from './masks.ts';
-import { ALL_PARAMS, PARAMS, clampParam, getPath, setPath, type Band, type Wheel } from './params.ts';
+import { ALL_PARAMS, LENS_BLUR_AMOUNT, LUT_AMOUNT, PARAMS, clampParam, getPath, setPath, type Band, type Wheel } from './params.ts';
 import { isProfileId, type ProfileId } from './profiles.ts';
 
 export const RECIPE_SCHEMA = 1;
@@ -223,6 +223,55 @@ export interface RenderRef {
   renderedAt: string;
 }
 
+/**
+ * A creative LUT: a .cube file the user imported, applied in display sRGB after the profile and
+ * before Color Grading. The file itself stays in the browser it was imported in (the editor's LUT
+ * library); the recipe names it by the SHA-256 of its table, so the same table imported again,
+ * on another computer too, is found again.
+ */
+export interface CreativeLut {
+  /** SHA-256 (hex) of the table: LUT_3D_SIZE and every value, as float32 little-endian. */
+  id: string;
+  /** Its name when it was picked (the file name), shown when the table isn't here. */
+  name: string;
+  /** 0..100 %. */
+  amount: number;
+}
+
+export const LUT_NAME_MAX = 120;
+
+/** A valid creative LUT from stored JSON, or undefined. */
+export function normalizeCreativeLut(input: unknown): CreativeLut | undefined {
+  if (!isObject(input) || typeof input.id !== 'string' || !/^[0-9a-f]{64}$/.test(input.id)) return undefined;
+  const name = typeof input.name === 'string' && input.name.trim() ? input.name.trim().slice(0, LUT_NAME_MAX) : 'LUT';
+  return { id: input.id, name, amount: clampParam(LUT_AMOUNT, typeof input.amount === 'number' ? input.amount : LUT_AMOUNT.default) };
+}
+
+/**
+ * Lens Blur (Lightroom's): blur that grows with the distance from the in-focus depths, from the
+ * depth the AI sees in the photo (the Depth Range model).
+ */
+export interface LensBlur {
+  /** 0..100: the strongest blur, at most about 1 % of the photo's diagonal. */
+  amount: number;
+  /** In-focus depths, 0 (nearest) .. 100 (farthest), lo <= hi. */
+  focus: [number, number];
+  /** Shape of out-of-focus highlights. */
+  bokeh: 'circle' | 'hexagon';
+}
+
+export const LENS_BLUR_DEFAULT: LensBlur = { amount: 50, focus: [0, 20], bokeh: 'circle' };
+
+/** A valid Lens Blur from stored JSON, or undefined (off). */
+export function normalizeLensBlur(input: unknown): LensBlur | undefined {
+  if (!isObject(input)) return undefined;
+  const amount = clampParam(LENS_BLUR_AMOUNT, typeof input.amount === 'number' ? input.amount : LENS_BLUR_DEFAULT.amount);
+  const f = Array.isArray(input.focus) && input.focus.length === 2 && input.focus.every((v) => typeof v === 'number' && Number.isFinite(v)) ? (input.focus as number[]) : LENS_BLUR_DEFAULT.focus;
+  const q = (v: number) => Math.round(Math.min(100, Math.max(0, v)) * 2) / 2;
+  const [a, b] = [q(f[0]!), q(f[1]!)];
+  return { amount, focus: [Math.min(a, b), Math.max(a, b)], bokeh: input.bokeh === 'hexagon' ? 'hexagon' : 'circle' };
+}
+
 export interface PendingSave {
   recipeHash: string;
   checksum?: string;
@@ -236,6 +285,10 @@ export interface Recipe {
   profile: ProfileId;
   /** Profile Amount in % (0..200): how strongly a look-based profile applies. */
   profileAmount: number;
+  /** A creative LUT on top of the profile; absent when none (older recipes hash as before). */
+  lut?: CreativeLut;
+  /** Lens Blur; absent when off. */
+  lensBlur?: LensBlur;
   wb: WhiteBalance;
   basic: BasicParams;
   toneCurve: ToneCurveParams;
@@ -314,6 +367,10 @@ export function normalizeRecipe(input: unknown): Recipe {
   }
 
   if (isProfileId(src.profile)) r.profile = src.profile;
+  const lut = normalizeCreativeLut(src.lut);
+  if (lut) r.lut = lut;
+  const blur = normalizeLensBlur(src.lensBlur);
+  if (blur) r.lensBlur = blur;
   const wb = isObject(src.wb) ? src.wb : {};
   if (wb.mode === 'custom' || wb.mode === 'asShot') r.wb.mode = wb.mode;
 

@@ -3,7 +3,7 @@
 // and share one cached analysis per recipe/frame, so they match.
 import { canonicalJson, defaultRecipe, isMaskRefined, isPartRefined, type BrushComponent, type PolygonComponent, type ProfileId, type Recipe } from '@immich-raw/recipe';
 import { BrushRasterizer, packBrushAtlas, packMaskAtlas, type MaskMap } from './brush.ts';
-import { cubeTexels, hueSatTexels, profileExposureEv, profileUniforms, profileWhitePoint, resolveProfile, toGlMat3, type ProfileLooks, type ProfileRender } from './color/index.ts';
+import { cubeTexels, hueSatTexels, type CubeLut, profileExposureEv, profileUniforms, profileWhitePoint, resolveProfile, toGlMat3, type ProfileLooks, type ProfileRender } from './color/index.ts';
 import { OUTPUT_SPACE_INFO, SRGB8, type OutputColor } from './color/output-spaces.ts';
 import type { Pixels } from './export/pixels.ts';
 import { buildCurveLut, isCurveNeutral, LUT_SIZE } from './curves.ts';
@@ -165,6 +165,15 @@ export class Renderer {
   private looks: ProfileLooks = {};
   /** Uploaded profile textures by profile (look table, tone curve, film LUT). */
   private profileTex = new Map<ProfileId, { look?: WebGLTexture; curve?: WebGLTexture; film?: WebGLTexture }>();
+  /** Depth map of the loaded photo (0 near .. 255 far over the decoded image) for Lens Blur. */
+  private depthTex: WebGLTexture | null = null;
+  private depthVersion = '';
+  /** Lens shading texture (DNG GainMap) of the loaded photo, if it has one. */
+  private shadeTex: WebGLTexture | null = null;
+  /** The creative LUTs this browser has, by id (recipe.lut); see setCreativeLuts. */
+  private creativeLuts: ReadonlyMap<string, CubeLut> = new Map();
+  /** Uploaded creative LUT textures, by id. */
+  private creativeLutTex = new Map<string, WebGLTexture>();
   /** The photo's own starting settings (e.g. its in-camera film look): what "before" shows. */
   private photoDefaults: Recipe | null = null;
   /** Zoom source cache: a region of a source image uploaded as RGBA16F. */
@@ -299,6 +308,66 @@ export class Renderer {
     this.looks = looks;
     this.freeProfileTextures();
     this.analysisCache = null;
+  }
+
+  /**
+   * The creative LUTs that can render, by id. Textures of LUTs no longer in the map are freed;
+   * the others stay uploaded.
+   */
+  setCreativeLuts(luts: ReadonlyMap<string, CubeLut>): void {
+    this.creativeLuts = luts;
+    for (const [id, tex] of this.creativeLutTex) {
+      if (luts.get(id) === undefined) {
+        this.gl.deleteTexture(tex);
+        this.creativeLutTex.delete(id);
+      }
+    }
+  }
+
+  /**
+   * The photo's depth map for Lens Blur (from the AI worker: 0 near .. 255 far over the decoded
+   * image), or null. `version` changes whenever the map does.
+   */
+  setDepthMap(map: { width: number; height: number; data: Uint8Array; version: string } | null): void {
+    if ((map?.version ?? '') === this.depthVersion) return;
+    const gl = this.gl;
+    if (this.depthTex) gl.deleteTexture(this.depthTex);
+    this.depthTex = null;
+    this.depthVersion = map?.version ?? '';
+    if (!map) return;
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, map.width, map.height, 0, gl.RED, gl.UNSIGNED_BYTE, map.data);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.depthTex = tex;
+  }
+
+  /** The recipe has Lens Blur but no depth map is loaded, so it renders without it. */
+  depthMissing(recipe: Recipe): boolean {
+    return lensBlurOn(recipe) && !this.depthTex;
+  }
+
+  /** The recipe names a creative LUT that isn't in this browser, so it renders without it. */
+  creativeLutMissing(recipe: Recipe): boolean {
+    return !!recipe.lut && !this.creativeLuts.has(recipe.lut.id);
+  }
+
+  private creativeLutTexture(recipe: Recipe): WebGLTexture | null {
+    const id = recipe.lut?.id;
+    if (!id) return null;
+    const cube = this.creativeLuts.get(id);
+    if (!cube) return null;
+    let tex = this.creativeLutTex.get(id);
+    if (!tex) {
+      tex = this.ctx.texture3d(cube.size, cube.size, cube.size, cubeTexels(cube));
+      this.creativeLutTex.set(id, tex);
+    }
+    return tex;
   }
 
   /** What renders for the recipe's profile (Color when a downloaded look is missing). */
@@ -809,6 +878,8 @@ export class Renderer {
     const lut = this.curveLut(recipe);
     const prof = this.profileFor(recipe);
     const pt = this.profileTextures(prof);
+    const userLut = this.creativeLutTexture(recipe);
+    const userLutAmount = (recipe.lut?.amount ?? 0) / 100;
     this.ctx.draw(
       tone,
       T.dev,
@@ -822,12 +893,15 @@ export class Renderer {
         uLookTable: pt.look ?? this.dummy3d,
         uProfileCurveTex: pt.curve ?? this.dummy,
         uFilmLutTex: pt.film ?? this.dummy3d,
+        uUserLutTex: userLut ?? this.dummy3d,
       },
       {
         ...u,
         ...lookUniforms(recipe),
         ...defringeUniforms(recipe),
         ...profileUniforms(prof, recipe.profileAmount),
+        uUserLut: userLut && userLutAmount > 0 ? 1 : 0,
+        uUserLutAmount: userLutAmount,
         uUseBlurL: useBlurL ? 1 : 0,
         uCurve: lut ? 1 : 0,
         uDetailBands: [b.clarity / 100, b.texture / 100],
@@ -1278,7 +1352,20 @@ export class Renderer {
     this.proxy = null;
     this.analysisCache = null;
     this.freeProfileTextures();
+    for (const tex of this.creativeLutTex.values()) this.gl.deleteTexture(tex);
+    this.creativeLutTex.clear();
+    if (this.shadeTex) this.gl.deleteTexture(this.shadeTex);
+    this.shadeTex = null;
+    this.ctx.setShared('uShadeTex', null);
+    if (this.depthTex) this.gl.deleteTexture(this.depthTex);
+    this.depthTex = null;
+    this.depthVersion = '';
   }
+}
+
+/** Lens Blur does something. */
+export function lensBlurOn(recipe: Recipe): boolean {
+  return !!recipe.lensBlur && recipe.lensBlur.amount > 0;
 }
 
 /** Default settings (or the photo's own starting settings) with the current crop: what "before" shows. */

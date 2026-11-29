@@ -71,6 +71,8 @@ import {
   DEFAULT_GROUPS,
   GRADING_PARAMS,
   HISTORY_KEY,
+  LUT_AMOUNT,
+  LENS_BLUR_DEFAULT,
   MIXER_PARAMS,
   PARAMS,
   WHEEL_LABELS,
@@ -141,6 +143,7 @@ import { saveUpscaled, type UpscaleSaveStep } from '../immich/save-upscaled.ts';
 import { PATCH, UpscaleState } from './upscale.svelte.ts';
 import { UPSCALE_QUALITY, checkUpscale, formatDuration, upscaledDownloadName, type UpscaleCheck } from './upscale.ts';
 import { FUJI_DECLINED, fujiLooks } from '../fuji-looks.svelte.ts';
+import { creativeLuts, type LutEntry } from '../luts.svelte.ts';
 import { photoDefaults, type PhotoDefaults } from '../photo-defaults.ts';
 import { OPEN_LABELS, beginStep, endStep, newOpenSteps, type OpenStep, type OpenStepId } from './open-progress.ts';
 import {
@@ -297,6 +300,7 @@ function historyLabel(spec: ParamSpec, value: number): string {
 
 const CLIPBOARD_KEY = 'raw-editor.clipboard';
 const COLOR_FALLBACK = "The Fujifilm film look isn't downloaded in this browser, so it was rendered with Color.";
+const LUT_FALLBACK = "The edit's creative LUT isn't in this browser, so it was rendered without it.";
 const PREVIOUS_KEY = 'raw-editor.previous';
 const AUTO_PARAMS_KEY = 'raw-editor.autoParams';
 const EXPORT_KEY = 'raw-editor.export';
@@ -813,6 +817,7 @@ export class Editor {
       if (draft && !draft.patch && draft.base !== savedShows(stored)) this.draftConflict = { at: draft.updatedAt };
       // Film looks kept in this browser (never downloads here).
       const looksP = fujiLooks.load();
+      const lutsP = creativeLuts.load();
       if (stored) {
         this.recipe = draft ? withDraft(stored, draft) : stored;
         this.savedJson = editableJson(stored);
@@ -893,6 +898,7 @@ export class Editor {
         this.renderer = renderer;
         this.renderer.setSource(session.half, this.camera);
         this.renderer.setProfileLooks(looks ?? {});
+        this.renderer.setCreativeLuts(await lutsP);
         this.renderer.setPhotoDefaults(this.defaults.recipe);
         this.ai.reset();
         this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft);
@@ -1626,6 +1632,76 @@ export class Editor {
   resetParam(spec: ParamSpec): void {
     if (spec === PARAMS.temp || spec === PARAMS.tint) return this.setWbMode('asShot');
     this.setParam(spec, spec.default, true);
+  }
+
+  /** Lens Blur on (with its defaults) or off. */
+  setLensBlurOn(on: boolean): void {
+    if (this.readOnlyGuard() || on === !!this.recipe.lensBlur) return;
+    if (on) this.recipe.lensBlur = structuredClone(LENS_BLUR_DEFAULT);
+    else delete this.recipe.lensBlur;
+    this.changed(true, on ? 'Lens Blur: On' : 'Lens Blur: Off');
+  }
+
+  /** Lens Blur's in-focus depths (0 near .. 100 far), kept in order. */
+  setLensBlurFocus(lo: number, hi: number, commit = false): void {
+    const lb = this.recipe.lensBlur;
+    if (!lb || this.readOnlyGuard()) return;
+    const q = (v: number) => Math.round(Math.min(100, Math.max(0, v)) * 2) / 2;
+    lb.focus = [q(Math.min(lo, hi)), q(Math.max(lo, hi))];
+    this.changed(commit, `Lens Blur: Focus ${Math.round(lb.focus[0])}–${Math.round(lb.focus[1])}`);
+  }
+
+  setLensBlurBokeh(bokeh: 'circle' | 'hexagon'): void {
+    const lb = this.recipe.lensBlur;
+    if (!lb || this.readOnlyGuard() || lb.bokeh === bokeh) return;
+    lb.bokeh = bokeh;
+    this.changed(true, `Lens Blur: ${bokeh === 'hexagon' ? 'Hexagon' : 'Circle'}`);
+  }
+
+  /** Puts a creative LUT from this browser's library on the photo, or takes it off (null). */
+  setCreativeLut(entry: LutEntry | null): void {
+    if (this.readOnlyGuard()) return;
+    if (!entry) {
+      if (!this.recipe.lut) return;
+      delete this.recipe.lut;
+      this.changed(true, 'Creative LUT: None');
+      return;
+    }
+    if (this.recipe.lut?.id === entry.id) return;
+    this.recipe.lut = { id: entry.id, name: entry.name, amount: this.recipe.lut?.amount ?? LUT_AMOUNT.default };
+    this.changed(true, `Creative LUT: ${entry.name}`);
+  }
+
+  /** Imports .cube files into the library; the last one goes on the photo. */
+  async importCreativeLuts(files: Iterable<File>): Promise<void> {
+    let last: LutEntry | null = null;
+    const problems: string[] = [];
+    for (const f of files) {
+      try {
+        last = await creativeLuts.importFile(f);
+      } catch (e) {
+        problems.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    this.creativeLutsChanged();
+    if (last && !this.readOnly) this.setCreativeLut(last);
+    if (problems.length) this.notice = problems.join(' ');
+  }
+
+  /** Removes a LUT from this browser's library (the photo keeps naming it). */
+  async removeCreativeLut(id: string): Promise<void> {
+    try {
+      await creativeLuts.remove(id);
+    } catch (e) {
+      this.notice = `The LUT could not be removed: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    this.creativeLutsChanged();
+  }
+
+  /** The library changed: render with what it has now. */
+  private creativeLutsChanged(): void {
+    this.renderer?.setCreativeLuts(creativeLuts.map);
+    this.requestRender();
   }
 
   async setProfile(id: ProfileId): Promise<void> {
@@ -2371,7 +2447,7 @@ export class Editor {
       const settings = $state.snapshot(this.exportSettings.save) as SaveSettings;
       // Tags, rating or favourite may have changed in Immich since the editor opened.
       const raw = await getAssetInfo({ id: asset.id }).catch(() => asset);
-      const { recipe, file, fallback } = await this.renderExport(raw, session, renderer, preset, step, true);
+      const { recipe, file, fallback, lutMissing } = await this.renderExport(raw, session, renderer, preset, step, true);
       const copy = this.currentCopy();
       const warnings: string[] = [];
       const saved = await saveRender({
@@ -2399,7 +2475,7 @@ export class Editor {
       this.requestRender();
       storageSet(PREVIOUS_KEY, pickGroups(saved, DEFAULT_GROUPS));
       this.hasPrevious = true;
-      this.notice = [savedNotice(this.asset.stack?.primaryAssetId, asset.id, this.savedRenderId, copy ? `Saved ${copy.name}` : 'Saved'), ...warnings, fallback ? COLOR_FALLBACK : '']
+      this.notice = [savedNotice(this.asset.stack?.primaryAssetId, asset.id, this.savedRenderId, copy ? `Saved ${copy.name}` : 'Saved'), ...warnings, fallback ? COLOR_FALLBACK : '', lutMissing ? LUT_FALLBACK : '']
         .filter(Boolean)
         .join(' ');
       this.requestRender();
@@ -2422,10 +2498,10 @@ export class Editor {
     preset: ExportPreset,
     step: (s: RenderStep, fraction?: number) => void,
     forImmich = false,
-  ): Promise<{ recipe: Recipe; file: ExportFile; fallback: boolean }> {
-    const { recipe, image, fallback } = await this.renderFull(session, renderer, step, outputColor(preset, forImmich));
+  ): Promise<{ recipe: Recipe; file: ExportFile; fallback: boolean; lutMissing: boolean }> {
+    const { recipe, image, fallback, lutMissing } = await this.renderFull(session, renderer, step, outputColor(preset, forImmich));
     const file = await this.finish(image, asset, preset, step, forImmich);
-    return { recipe, file, fallback };
+    return { recipe, file, fallback, lutMissing };
   }
 
   /**
@@ -2438,7 +2514,7 @@ export class Editor {
     renderer: Renderer,
     step: (s: RenderStep, fraction?: number) => void,
     out: OutputColor = SRGB8,
-  ): Promise<{ recipe: Recipe; image: Pixels; fallback: boolean }> {
+  ): Promise<{ recipe: Recipe; image: Pixels; fallback: boolean; lutMissing: boolean }> {
     step('decode');
     this.startFullDecode();
     const full = await session.full();
@@ -2449,13 +2525,14 @@ export class Editor {
       if (looks) this.looksArrived(looks);
     }
     const fallback = renderer.profileMissing(recipe);
+    const lutMissing = renderer.creativeLutMissing(recipe);
     // AI masks are computed in the background: the export needs every one of them.
     await this.ai.ready(recipe);
     recipe.app = APP_ID;
     recipe.decoder = { name: session.decoder.name, version: session.decoder.version, demosaic: session.decoder.demosaic };
     step('render');
     const image = await renderer.exportPixels(recipe, full, out, (done, total) => step('render', done / total));
-    return { recipe, image, fallback };
+    return { recipe, image, fallback, lutMissing };
   }
 
   /** A rendered image made into the file `preset` describes. */
