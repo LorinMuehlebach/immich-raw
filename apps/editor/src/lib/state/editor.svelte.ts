@@ -73,6 +73,8 @@ import {
   HISTORY_KEY,
   LUT_AMOUNT,
   LENS_BLUR_DEFAULT,
+  PRESET_AMOUNT,
+  blendRecipes,
   MIXER_PARAMS,
   PARAMS,
   WHEEL_LABELS,
@@ -447,6 +449,11 @@ export class Editor {
   /** The recipe right after the last full Auto, so new Auto settings can re-apply it in place. */
   private autoApplied = $state<string | null>(null);
   private autoSamples: { key: string; samples: Float32Array } | null = null;
+  /**
+   * The preset applied last: the recipe before and after it, and what the photo shows now
+   * (`shows`, editableJson). Its Amount slider stays while the photo still shows that.
+   */
+  private presetApplied = $state.raw<{ name: string; before: Recipe; after: Recipe; amount: number; shows: string } | null>(null);
   // Lens corrections: the Lensfun database, the DNG's own correction, the measured CA.
   private lensDb: LensfunDb | null = null;
   private lensQuery: LensQuery | null = null;
@@ -691,6 +698,7 @@ export class Editor {
     this.tatDrag = null;
     this.autoApplied = null;
     this.autoSamples = null;
+    this.presetApplied = null;
     this.defaults = { recipe: defaultRecipe(), wanted: null, simLabel: null };
     this.fujiSim = null;
     this.storedEdit = false;
@@ -1775,6 +1783,42 @@ export class Editor {
     const next = normalizeRecipe(applyPatch($state.snapshot(this.recipe) as Recipe, plain));
     Object.assign(this.recipe, editable(next));
     this.changed(true, label);
+  }
+
+  /** Applies a preset; its Amount can then be turned down until something else changes. */
+  applyPreset(patch: SettingsPatch, name: string): void {
+    if (this.readOnlyGuard()) return;
+    const before = $state.snapshot(this.recipe) as Recipe;
+    this.applyPatch(patch, `Preset: ${name}`);
+    const after = $state.snapshot(this.recipe) as Recipe;
+    this.presetApplied = { name, before, after, amount: PRESET_AMOUNT.default, shows: editableJson(after) };
+  }
+
+  /** The preset applied last, while the photo still shows it at its Amount (for the slider). */
+  get presetAmount(): { name: string; amount: number } | null {
+    const p = this.presetApplied;
+    return p && p.shows === editableJson(this.recipe) ? { name: p.name, amount: p.amount } : null;
+  }
+
+  /** Moves the Amount of the preset applied last (live; commit with commitPresetAmount). */
+  setPresetAmount(value: number): void {
+    const p = this.presetApplied;
+    if (!p || this.readOnlyGuard() || p.shows !== editableJson($state.snapshot(this.recipe) as Recipe)) return;
+    const amount = clampParam(PRESET_AMOUNT, Math.round(value));
+    const next = blendRecipes(p.before, p.after, amount / 100);
+    Object.assign(this.recipe, editable(next));
+    // Raw state: replaced, not changed in place (the recipes inside stay plain for structuredClone).
+    this.presetApplied = { ...p, amount, shows: editableJson(next) };
+    this.requestRender();
+  }
+
+  /** The Amount slider was let go: the preset's history step now has this Amount. */
+  commitPresetAmount(): void {
+    const p = this.presetApplied;
+    if (!p) return;
+    const label = p.amount === 100 ? `Preset: ${p.name}` : `Preset: ${p.name} (${p.amount} %)`;
+    this.history.amend($state.snapshot(this.recipe) as Recipe, label);
+    this.syncHistory();
   }
 
   /** Live preview of a patch (preset hover); null ends the preview. */

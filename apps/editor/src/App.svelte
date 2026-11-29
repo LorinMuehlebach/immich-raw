@@ -689,7 +689,10 @@
     <PresetsPanel
       store={presetStore}
       getCurrent={() => $state.snapshot(editor.recipe) as Recipe}
-      onApply={(patch, name) => editor.applyPatch(patch, `Preset: ${name}`)}
+      onApply={(patch, name) => editor.applyPreset(patch, name)}
+      amount={editor.presetAmount}
+      onAmount={(v) => editor.setPresetAmount(v)}
+      onAmountCommit={() => editor.commitPresetAmount()}
       onPreview={(patch) => editor.previewPatch(patch)}
       parseXmp={(text, filename) => editor.parseXmpPreset(text, filename)}
       disabled={editor.readOnly}
