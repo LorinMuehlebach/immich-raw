@@ -2,7 +2,7 @@
   // Export: downloads the edit at Low (web), Medium (screen) or High (print), exports a whole
   // album, and chooses which preset Save uses for the copy in Immich. Settings stay in this browser.
   import { editor } from '../state/editor.svelte.ts';
-  import { EXPORT_PRESET_IDS, PRESET_LABELS, formatShort, presetSummary, sizeShort, type ExportPresetId } from '../state/export-settings.ts';
+  import { COPY_SHARE_PRESET, EXPORT_PRESET_IDS, PRESET_LABELS, formatShort, presetSummary, sizeShort, type ExportPresetId } from '../state/export-settings.ts';
   import Section from './Section.svelte';
 
   const settings = $derived(editor.exportSettings);
@@ -26,6 +26,21 @@
       </button>
     {/each}
   </div>
+
+  {#if editor.canCopyImage || editor.canShare}
+    {@const via = PRESET_LABELS[COPY_SHARE_PRESET].name}
+    <div class="quick">
+      {#if editor.canCopyImage}
+        <button onclick={() => editor.copyImage()} disabled={busy} title="Copy the photo to the clipboard: {via}'s size, sharpening and watermark, as a PNG">Copy image</button>
+      {/if}
+      {#if editor.canShare}
+        <button onclick={() => editor.share()} disabled={busy} title="Share the photo (rendered with {via})">Share…</button>
+      {/if}
+    </div>
+    {#if editor.shareReady}
+      <button class="ready" onclick={() => editor.shareNow()}>Share {editor.shareReady.name}</button>
+    {/if}
+  {/if}
 
   <button class="album" onclick={() => (editor.exportDialog = 'album')} disabled={busy} title="Export every photo of an album with one of the presets, RAWs with their saved edit">Export album…</button>
 
@@ -64,6 +79,21 @@
   .album {
     width: 100%;
     margin-top: 6px;
+  }
+  .quick {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .ready {
+    width: 100%;
+    margin-top: 6px;
+    color: var(--text-bright);
+    border-color: var(--accent);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .line {
     display: flex;

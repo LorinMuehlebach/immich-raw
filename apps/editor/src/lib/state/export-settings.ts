@@ -293,6 +293,14 @@ function text(v: unknown, fallback: string, max = MAX_TEXT): string {
   return typeof v === 'string' ? v.slice(0, max) : fallback;
 }
 
+/** Copy image and Share render with this preset (its size, sharpening and watermark). */
+export const COPY_SHARE_PRESET: ExportPresetId = 'medium';
+
+/** A preset made into what the clipboard takes: PNG, sRGB, 8 bits (the only image type browsers copy). */
+export function clipboardPreset(p: ExportPreset): ExportPreset {
+  return { ...p, format: 'png', color: { space: 'srgb', bits: 8 }, lossless: true };
+}
+
 export function isExportPresetId(v: unknown): v is ExportPresetId {
   return typeof v === 'string' && (EXPORT_PRESET_IDS as readonly string[]).includes(v);
 }

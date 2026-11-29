@@ -121,8 +121,10 @@ import { canEdit, errorMessage, readMetadata, saveRender, writeMetadata, type Sa
 import { copiesIn, copyInfo, copyKey, copyValue, historyKeyFor, newCopy, parseCopy, storedEdit, type CopyInfo, type CopyMeta } from '../immich/copies.ts';
 import { History, editable, editableJson, type HistoryStep } from './history.ts';
 import {
+  COPY_SHARE_PRESET,
   DEFAULT_EXPORT_SETTINGS,
   PRESET_LABELS,
+  clipboardPreset,
   exportFilename,
   normalizeExportSettings,
   type ExportPreset,
@@ -2619,17 +2621,23 @@ export class Editor {
     return this.albumName;
   }
 
-  /** Downloads the current edit (saved or not) with one of the export presets. */
-  async exportPhoto(id: ExportPresetId): Promise<boolean> {
+  /**
+   * The current edit (saved or not) as a file of one of the export presets, `adapt` changing the
+   * preset first (Copy makes it a PNG). Shows the steps as `what`; null when the editor is busy.
+   */
+  private async exportFile(
+    id: ExportPresetId,
+    what: string,
+    adapt: (p: ExportPreset) => ExportPreset = (p) => p,
+  ): Promise<{ file: ExportFile; name: string; notes: string[] } | null> {
     const asset = this.asset;
     const session = this.session;
     const renderer = this.renderer;
-    if (!asset || !session || !renderer || this.saving || this.status !== 'ready') return false;
-    const what = `Exporting ${PRESET_LABELS[id].name}`;
+    if (!asset || !session || !renderer || this.saving || this.status !== 'ready') return null;
     const step = (s: RenderStep, fraction = 0) => (this.saving = { label: `${what}: ${STEP_LABEL[s]}`, fraction });
     try {
-      const preset = structuredClone($state.snapshot(this.exportSettings.presets[id]) as ExportPreset);
-      const { file, fallback } = await this.renderExport(asset, session, renderer, preset, step);
+      const preset = adapt(structuredClone($state.snapshot(this.exportSettings.presets[id]) as ExportPreset));
+      const { file, fallback, lutMissing } = await this.renderExport(asset, session, renderer, preset, step);
       const name = exportFilename(preset, {
         originalFileName: asset.originalFileName,
         preset: id,
@@ -2637,17 +2645,125 @@ export class Editor {
         album: await this.contextAlbumName(),
         owner: this.ownerName(asset),
       });
-      downloadBlob(new Blob([file.bytes as BlobPart], { type: file.mime }), name);
-      this.error = null;
-      this.notice = [`Exported ${name} (${file.width} × ${file.height}).`, ...file.notes, fallback ? COLOR_FALLBACK : ''].filter(Boolean).join(' ');
-      return true;
-    } catch (e) {
-      console.error(e);
-      this.notice = null;
-      this.error = `Export failed: ${e instanceof Error ? e.message : String(e)}`;
-      return false;
+      const notes = [...file.notes, fallback ? COLOR_FALLBACK : '', lutMissing ? LUT_FALLBACK : ''].filter(Boolean);
+      return { file, name, notes };
     } finally {
       this.saving = null;
+    }
+  }
+
+  private exportFailed(what: string, e: unknown): void {
+    console.error(e);
+    this.notice = null;
+    this.error = `${what} failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+
+  /** Downloads the current edit (saved or not) with one of the export presets. */
+  async exportPhoto(id: ExportPresetId): Promise<boolean> {
+    try {
+      const out = await this.exportFile(id, `Exporting ${PRESET_LABELS[id].name}`);
+      if (!out) return false;
+      downloadBlob(new Blob([out.file.bytes as BlobPart], { type: out.file.mime }), out.name);
+      this.error = null;
+      this.notice = [`Exported ${out.name} (${out.file.width} × ${out.file.height}).`, ...out.notes].join(' ');
+      return true;
+    } catch (e) {
+      this.exportFailed('Export', e);
+      return false;
+    }
+  }
+
+  /** Copy image: browsers copy images as PNG only, and only on HTTPS (or localhost). */
+  get canCopyImage(): boolean {
+    return typeof navigator !== 'undefined' && !!navigator.clipboard?.write && typeof ClipboardItem !== 'undefined';
+  }
+
+  /** Share: the system's share sheet (phones, tablets, Windows, macOS), with a file. */
+  get canShare(): boolean {
+    return typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+  }
+
+  /**
+   * Copies the current edit to the clipboard as a PNG (the preset's size, sharpening and
+   * watermark, in sRGB). The clipboard is written at once with the image to come, since
+   * browsers only allow it right after the click.
+   */
+  async copyImage(id: ExportPresetId = COPY_SHARE_PRESET): Promise<boolean> {
+    if (!this.canCopyImage) {
+      this.error = 'Copying images needs HTTPS (or localhost) and a browser that supports it.';
+      return false;
+    }
+    let done: { notes: string[]; width: number; height: number } | null = null;
+    const png = this.exportFile(id, 'Copying', clipboardPreset).then((out) => {
+      if (!out) throw new Error('The editor is busy.');
+      done = { notes: out.notes, width: out.file.width, height: out.file.height };
+      return new Blob([out.file.bytes as BlobPart], { type: 'image/png' });
+    });
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      const d = done as { notes: string[]; width: number; height: number } | null;
+      this.error = null;
+      this.notice = [`Copied the photo (${d?.width ?? '?'} × ${d?.height ?? '?'}, PNG).`, ...(d?.notes ?? [])].join(' ');
+      return true;
+    } catch (e) {
+      // The render's own error says more than the clipboard's.
+      this.exportFailed('Copy', await png.then(() => e, (renderError: unknown) => renderError));
+      return false;
+    }
+  }
+
+  /** A rendered file waiting for a second tap on Share (the first one's permission ran out while rendering). */
+  shareReady = $state.raw<File | null>(null);
+
+  /** Renders the current edit with a preset and opens the share sheet with it. */
+  async share(id: ExportPresetId = COPY_SHARE_PRESET): Promise<boolean> {
+    if (!this.canShare) {
+      this.error = "This browser can't share files.";
+      return false;
+    }
+    this.shareReady = null;
+    let file: File;
+    let notes: string[];
+    try {
+      const out = await this.exportFile(id, 'Preparing to share');
+      if (!out) return false;
+      file = new File([out.file.bytes as BlobPart], out.name, { type: out.file.mime });
+      notes = out.notes;
+    } catch (e) {
+      this.exportFailed('Share', e);
+      return false;
+    }
+    if (!navigator.canShare({ files: [file] })) {
+      this.error = `This browser can't share ${file.type.replace('image/', '').toUpperCase()} files; pick JPEG for ${PRESET_LABELS[id].name} in the Export settings.`;
+      return false;
+    }
+    if (notes.length) this.notice = notes.join(' ');
+    return this.shareNow(file);
+  }
+
+  /** Opens the share sheet with a rendered file (also the second tap, see shareReady). */
+  async shareNow(file: File | null = this.shareReady): Promise<boolean> {
+    if (!file) return false;
+    try {
+      await navigator.share({ files: [file], title: file.name });
+      this.shareReady = null;
+      return true;
+    } catch (e) {
+      const name = e instanceof DOMException ? e.name : '';
+      if (name === 'AbortError') {
+        // Closed without sharing.
+        this.shareReady = null;
+        return false;
+      }
+      if (name === 'NotAllowedError') {
+        // Rendering took longer than the browser lets a click count: one more tap shares it.
+        this.shareReady = file;
+        this.error = null;
+        return false;
+      }
+      this.shareReady = null;
+      this.exportFailed('Share', e);
+      return false;
     }
   }
 
