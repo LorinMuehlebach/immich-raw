@@ -15,7 +15,7 @@
 //   whole raw IFD image (masked borders included).
 // - The spec measures positions at pixel centres: (x0, y0) / (x1, y1) are the top-left /
 //   bottom-right *pixels*, so x1 = x0 + width - 1.
-import { IDENTITY_POLY, type LensCorrection, type RadialPoly } from './types.ts';
+import { IDENTITY_POLY, type LensCorrection, type RadialPoly, type ShadingGrid } from './types.ts';
 import { fitRadialPoly, leastSquares } from './fit.ts';
 
 export const OPCODE_NAMES: Record<number, string> = {
@@ -54,7 +54,7 @@ export interface DngVignette {
   center: [number, number];
 }
 
-/** GainMap (9), decoded but not converted (the renderer has no gain-map stage yet). */
+/** GainMap (9): see dngShading. */
 export interface DngGainMap {
   /** top, left, bottom, right */
   area: [number, number, number, number];
@@ -98,6 +98,11 @@ export interface DngRawInfo {
   defaultCropSize: [number, number] | null;
   newSubfileType: number;
   photometric: number;
+  /**
+   * Colour filter pattern from the active area's top-left (CFARepeatPatternDim, CFAPattern
+   * through CFAPlaneColor): 0 = R, 1 = G, 2 = B. Null for LinearRaw or when missing.
+   */
+  cfa: { width: number; height: number; colors: number[] } | null;
 }
 
 export interface DngOpcodes {
@@ -214,6 +219,9 @@ const TAG = {
   DefaultCropOrigin: 50719,
   DefaultCropSize: 50720,
   ActiveArea: 50829,
+  CFARepeatPatternDim: 33421,
+  CFAPattern: 33422,
+  CFAPlaneColor: 50710,
   OpcodeList1: 51008,
   OpcodeList2: 51009,
   OpcodeList3: 51022,
@@ -268,6 +276,13 @@ export function parseDngOpcodes(bytes: Uint8Array): DngOpcodes | null {
   const aa = r.numbers(ifd.get(TAG.ActiveArea));
   const activeArea: [number, number, number, number] = aa.length === 4 ? [aa[0]!, aa[1]!, aa[2]!, aa[3]!] : [0, 0, height, width];
   const co = r.numbers(ifd.get(TAG.DefaultCropOrigin));
+  const dim = r.numbers(ifd.get(TAG.CFARepeatPatternDim));
+  const pattern = r.numbers(ifd.get(TAG.CFAPattern));
+  const planeColor = r.numbers(ifd.get(TAG.CFAPlaneColor));
+  const plane = (i: number) => (planeColor.length ? planeColor[i] : i);
+  // [rows, cols]; anything but plain R, G, B planes (CMY sensors) is left alone.
+  const cfaColors = dim.length === 2 && pattern.length === dim[0]! * dim[1]! ? pattern.map(plane) : [];
+  const cfa = cfaColors.length && cfaColors.every((c) => c === 0 || c === 1 || c === 2) ? { width: dim[1]!, height: dim[0]!, colors: cfaColors as number[] } : null;
   const cs = r.numbers(ifd.get(TAG.DefaultCropSize));
 
   // Opcodes belong on the raw IFD; some writers put them on IFD0 when that is not the raw.
@@ -285,6 +300,7 @@ export function parseDngOpcodes(bytes: Uint8Array): DngOpcodes | null {
       defaultCropSize: cs.length === 2 ? [cs[0]!, cs[1]!] : null,
       newSubfileType: first(ifd, TAG.NewSubfileType, 0),
       photometric: first(ifd, TAG.Photometric, 0),
+      cfa: first(ifd, TAG.Photometric, 0) === 32803 ? cfa : null,
     },
     list1: listOf(TAG.OpcodeList1),
     list2: listOf(TAG.OpcodeList2),
@@ -560,8 +576,9 @@ export function dngCorrection(dng: DngOpcodes, decoded: { width: number; height:
     }
   }
 
-  if (!geometry && !vignetting) return null;
-  return { source: notes.length ? `DNG opcodes (${notes.join(', ')})` : 'DNG opcodes', geometry, vignetting };
+  const shading = dngShading(dng);
+  if (!geometry && !vignetting && !shading) return null;
+  return { source: notes.length ? `DNG opcodes (${notes.join(', ')})` : 'DNG opcodes', geometry, vignetting, shading };
 }
 
 /**
@@ -610,4 +627,120 @@ function fitEvenGain(samples: [number, number][]): [number, number, number, numb
   const rows = samples.map(([r]) => [r ** 2, r ** 4, r ** 6, r ** 8, r ** 10]);
   const k = leastSquares(rows, samples.map(([, y]) => y));
   return [k[0]!, k[1]!, k[2]!, k[3]!, k[4]!];
+}
+
+// ---------------------------------------------------------------------------------------
+// Lens shading (GainMap)
+
+/** Largest side of the shading grid; gain maps are smooth and small (often 17 x 13). */
+const SHADING_MAX_SIDE = 128;
+
+/**
+ * The bilinear gain of map `m` (plane `mp` of its gains) at a position relative to the
+ * opcode's image (0..1), as the DNG SDK interpolates it (dng_gain_map_interpolator): clamped
+ * to the map's first and last points.
+ */
+function gainAt(m: DngGainMap, mp: number, relV: number, relH: number): number {
+  const idx = (rel: number, origin: number, spacing: number, points: number) => {
+    if (points <= 1 || !(spacing > 0)) return [0, 0, 0] as const;
+    const f = Math.min(points - 1, Math.max(0, (rel - origin) / spacing));
+    const i0 = Math.min(points - 2, Math.floor(f));
+    return [i0, i0 + 1, f - i0] as const;
+  };
+  const [v0, v1, fv] = idx(relV, m.originV, m.spacingV, m.pointsV);
+  const [h0, h1, fh] = idx(relH, m.originH, m.spacingH, m.pointsH);
+  const p = Math.min(mp, m.mapPlanes - 1);
+  const g = (v: number, h: number) => m.gains[(Math.min(v, m.pointsV - 1) * m.pointsH + Math.min(h, m.pointsH - 1)) * m.mapPlanes + p]!;
+  const top = g(v0, h0) + (g(v0, h1) - g(v0, h0)) * fh;
+  const bottom = g(v1, h0) + (g(v1, h1) - g(v1, h0)) * fh;
+  return top + (bottom - top) * fv;
+}
+
+/** Residues mod `n` that rows (or columns) start, start + pitch, ... reach. */
+function residues(start: number, pitch: number, n: number): Set<number> {
+  const out = new Set<number>();
+  const step = Math.max(1, pitch);
+  for (let k = 0; k < n; k++) out.add((((start + k * step) % n) + n) % n);
+  return out;
+}
+
+/**
+ * The DNG's GainMap opcodes (lens shading, mostly from phones) as one RGB gain grid over the
+ * decoded image (the active area).
+ *
+ * A raw (CFA) file's maps in OpcodeList1 and 2 work on single colour sites before
+ * demosaicing (four maps for R, Gr, Gb, B is usual): each one goes to the colour of the sites
+ * it covers, and green gets the mean of its sites. Applied to the demosaiced image this is
+ * the same for a smooth map. Maps of a LinearRaw file, and in OpcodeList3, work on planes,
+ * which are R, G, B. Maps in sequence multiply.
+ */
+export function dngShading(dng: DngOpcodes): ShadingGrid | null {
+  const maps = effectiveOpcodes(dng).filter(({ op }) => op.id === 9 && op.gainMap);
+  if (!maps.length) return null;
+  const [aTop, aLeft, aBottom, aRight] = dng.raw.activeArea;
+  const aw = aRight - aLeft;
+  const ah = aBottom - aTop;
+  if (!(aw > 0 && ah > 0)) return null;
+  const cfa = dng.raw.cfa;
+  const side = (pts: number) => Math.min(SHADING_MAX_SIDE, Math.max(8, pts * 2));
+  const width = side(Math.max(...maps.map(({ op }) => op.gainMap!.pointsH)));
+  const height = side(Math.max(...maps.map(({ op }) => op.gainMap!.pointsV)));
+  // Gain per CFA site (raw stages), and per plane (stage 3 / LinearRaw), on the grid.
+  const sites = cfa ? cfa.width * cfa.height : 0;
+  const siteGain = sites ? Array.from({ length: sites }, () => new Float32Array(width * height).fill(1)) : [];
+  const planeGain = Array.from({ length: 3 }, () => new Float32Array(width * height).fill(1));
+  let used = false;
+  for (const { op, list } of maps) {
+    const m = op.gainMap!;
+    const b = listBounds(dng, list);
+    const [top, left, bottom, right] = m.area;
+    const onSites = !!cfa && list !== 3 && m.planes === 1;
+    // A map over several planes of a mosaic has no meaning: left out.
+    if (!onSites && cfa && list !== 3) continue;
+    // Sites (pattern positions from the active area's top-left) this map covers.
+    let covered: number[] = [];
+    if (onSites) {
+      // Opcode row R is active-area row R + y0 (y0 = -activeTop for OpcodeList1, else 0).
+      const rows = residues(top + b.y0, m.rowPitch, cfa.height);
+      const cols = residues(left + b.x0, m.colPitch, cfa.width);
+      covered = [...rows].flatMap((r) => [...cols].map((c) => r * cfa.width + c));
+    }
+    for (let j = 0; j < height; j++) {
+      // Pixel row in the opcode's image, then relative to that image (DNG SDK: row / height).
+      const y = ((j + 0.5) / height) * ah - 0.5 - b.y0;
+      for (let i = 0; i < width; i++) {
+        const x = ((i + 0.5) / width) * aw - 0.5 - b.x0;
+        if (y < top || y >= bottom || x < left || x >= right) continue;
+        const relV = y / b.h;
+        const relH = x / b.w;
+        const at = j * width + i;
+        if (onSites) {
+          const g = gainAt(m, 0, relV, relH);
+          for (const s of covered) siteGain[s]![at]! *= g;
+        } else {
+          for (let p = m.plane; p < Math.min(3, m.plane + m.planes); p++) planeGain[p]![at]! *= gainAt(m, p - m.plane, relV, relH);
+        }
+      }
+    }
+    used = true;
+  }
+  if (!used) return null;
+  const gains = new Float32Array(width * height * 3);
+  for (let at = 0; at < width * height; at++) {
+    for (let c = 0; c < 3; c++) {
+      let site = 1;
+      if (sites) {
+        let sum = 0;
+        let n = 0;
+        for (let s = 0; s < sites; s++) {
+          if (cfa!.colors[s] !== c) continue;
+          sum += siteGain[s]![at]!;
+          n++;
+        }
+        if (n) site = sum / n;
+      }
+      gains[at * 3 + c] = site * planeGain[c]![at]!;
+    }
+  }
+  return { width, height, gains };
 }

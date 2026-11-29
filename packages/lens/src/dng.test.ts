@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { env } from 'node:process';
 import { describe, expect, it } from 'vitest';
 import { autoScale, sourcePoint, vignetteGain } from './apply.ts';
-import { dngCorrection, parseDngOpcodes, parseOpcodeList } from './dng.ts';
+import { dngCorrection, dngShading, parseDngOpcodes, parseOpcodeList } from './dng.ts';
 
 // ---------------------------------------------------------------------------------------
 // A tiny TIFF writer for synthetic DNGs: IFD0 (preview) -> SubIFD (raw).
@@ -282,5 +282,99 @@ describe.skipIf(!leica || !existsSync(leica))('Leica Q2 DNG', () => {
     const [sx] = sourcePoint(corr, 0, 0, 1);
     expect(sx).toBeGreaterThan(0.02);
     expect(autoScale(corr)).toBeLessThan(1);
+  });
+});
+
+describe('dngShading (GainMap)', () => {
+  const BYTE = (...v: number[]): Entry => ({ tag: 0, type: 1, count: v.length, data: Uint8Array.from(v) });
+  /** A GainMap's parameters: a 2 x 2 map, `gains` row by row, `mapPlanes` planes each. */
+  const gainMap = (o: { area?: number[]; plane?: number; planes?: number; pitch?: [number, number]; gains: number[]; mapPlanes?: number }) =>
+    params([
+      ...([...(o.area ?? [0, 0, 1e6, 1e6]), o.plane ?? 0, o.planes ?? 1, ...(o.pitch ?? [1, 1]), 2, 2] as number[]).map((x) => ['u32', x] as ['u32', number]),
+      ...f64(1, 1, 0, 0),
+      ['u32', o.mapPlanes ?? 1],
+      ...o.gains.map((x) => ['f32', x] as ['f32', number]),
+    ]);
+  /** 64 x 48 raw image; active area from (top 0, left 0) unless given; Bayer `pattern` or LinearRaw. */
+  function dng(o: { pattern?: number[]; list1?: Uint8Array; list2?: Uint8Array; list3?: Uint8Array; activeArea?: number[] }) {
+    const le = true;
+    const raw: Entry[] = [
+      tagged(254, LONG(le, 0)),
+      tagged(256, LONG(le, 64)),
+      tagged(257, LONG(le, 48)),
+      tagged(262, SHORT(le, o.pattern ? 32803 : 34892)),
+      tagged(50829, LONG(le, ...(o.activeArea ?? [0, 0, 48, 64]))),
+    ];
+    if (o.pattern) raw.push(tagged(33421, SHORT(le, 2, 2)), tagged(33422, BYTE(...o.pattern)));
+    if (o.list1) raw.push(tagged(51008, UNDEFINED(o.list1)));
+    if (o.list2) raw.push(tagged(51009, UNDEFINED(o.list2)));
+    if (o.list3) raw.push(tagged(51022, UNDEFINED(o.list3)));
+    return parseDngOpcodes(buildTiff(le, [tagged(254, LONG(le, 1)), tagged(256, LONG(le, 16)), tagged(257, LONG(le, 8))], raw))!;
+  }
+  const flat = (g: number) => [g, g, g, g];
+  const texel = (s: NonNullable<ReturnType<typeof dngShading>>, i: number, j: number) => Array.from(s.gains.subarray((j * s.width + i) * 3, (j * s.width + i) * 3 + 3));
+
+  it('reads the CFA pattern of the raw IFD', () => {
+    expect(dng({ pattern: [0, 1, 1, 2] }).raw.cfa).toEqual({ width: 2, height: 2, colors: [0, 1, 1, 2] });
+    expect(dng({}).raw.cfa).toBeNull();
+  });
+
+  it('gives each Bayer site map to its colour, green the mean of both', () => {
+    // RGGB: R at (0, 0), Gr (0, 1), Gb (1, 0), B (1, 1); one map per site, pitch 2.
+    const site = (top: number, left: number, g: number) => ({ id: 9, params: gainMap({ area: [top, left, 48, 64], pitch: [2, 2], gains: flat(g) }) });
+    const d = dng({ pattern: [0, 1, 1, 2], list2: opcodeList([site(0, 0, 2), site(0, 1, 1.5), site(1, 0, 1.7), site(1, 1, 1.2)]) });
+    const s = dngShading(d)!;
+    for (const [i, j] of [[0, 0], [s.width - 1, s.height - 1], [3, 5]] as const) {
+      const [r, g, b] = texel(s, i, j);
+      expect(r).toBeCloseTo(2, 6);
+      expect(g).toBeCloseTo(1.6, 6);
+      expect(b).toBeCloseTo(1.2, 6);
+    }
+    // In the corrections the renderer gets.
+    expect(dngCorrection(d, { width: 64, height: 48 })!.shading).toEqual(s);
+  });
+
+  it('counts sites from the active area for OpcodeList1, which sees the whole raw image', () => {
+    // Active area starts one row down: raw rows 1, 3, ... are active rows 0, 2, ... (the R row).
+    const d = dng({
+      pattern: [0, 1, 1, 2],
+      activeArea: [1, 0, 47, 64],
+      list1: opcodeList([{ id: 9, params: gainMap({ area: [1, 0, 48, 64], pitch: [2, 2], gains: flat(3) }) }]),
+    });
+    const [r, g, b] = texel(dngShading(d)!, 2, 2);
+    expect(r).toBeCloseTo(3, 6);
+    expect(g).toBe(1);
+    expect(b).toBe(1);
+  });
+
+  it('interpolates across the map, measured on the opcode image', () => {
+    // Gain 1 at the left edge, 2 at the right (spacing 1 = the whole width).
+    const d = dng({ list3: opcodeList([{ id: 9, params: gainMap({ planes: 3, gains: [1, 2, 1, 2] }) }]) });
+    const s = dngShading(d)!;
+    for (const i of [0, Math.floor(s.width / 2), s.width - 1]) {
+      const x = ((i + 0.5) / s.width) * 64 - 0.5;
+      for (const v of texel(s, i, 1)) expect(v).toBeCloseTo(1 + x / 64, 5);
+    }
+  });
+
+  it('applies the planes of a LinearRaw map and multiplies maps in sequence', () => {
+    const d = dng({
+      list2: opcodeList([
+        { id: 9, params: gainMap({ planes: 3, mapPlanes: 3, gains: [1.1, 1.2, 1.3, 1.1, 1.2, 1.3, 1.1, 1.2, 1.3, 1.1, 1.2, 1.3] }) },
+        { id: 9, params: gainMap({ plane: 2, planes: 1, gains: flat(2) }) },
+      ]),
+    });
+    const [r, g, b] = texel(dngShading(d)!, 4, 4);
+    expect(r).toBeCloseTo(1.1, 6);
+    expect(g).toBeCloseTo(1.2, 6);
+    expect(b).toBeCloseTo(2.6, 6);
+  });
+
+  it('leaves the gain at 1 outside the map area, and is null without gain maps', () => {
+    const d = dng({ list3: opcodeList([{ id: 9, params: gainMap({ area: [0, 0, 48, 32], planes: 3, gains: flat(2) }) }]) });
+    const s = dngShading(d)!;
+    expect(texel(s, 0, 0)).toEqual([2, 2, 2]);
+    expect(texel(s, s.width - 1, 0)).toEqual([1, 1, 1]);
+    expect(dngShading(dng({ pattern: [0, 1, 1, 2] }))).toBeNull();
   });
 });

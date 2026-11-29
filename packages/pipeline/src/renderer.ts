@@ -11,6 +11,7 @@ import { estimateDehaze } from './dehaze.ts';
 import { Denoiser, effectsUniforms, nrPlan } from './effects.ts';
 import { applyAffine, cropViewFrame, editFrame, invertAffine, type Affine, type FrameInfo } from './geometry.ts';
 import { GLContext, type Program, type Target } from './gl.ts';
+import type { ShadingGrid } from '@immich-raw/lens';
 import { NO_LENS, defringeUniforms, lensModel, lensSourcePoint, lensUniforms, type LensData, type LensModel } from './lens.ts';
 import { MaskRefiner } from './mask-refine.ts';
 import { colorFeature, maskFrameScale, maskUniforms, type MaskResources } from './masks.ts';
@@ -226,6 +227,7 @@ export class Renderer {
     this.refiner = new MaskRefiner(c);
     this.dummy = c.texture(1, 1, gl.RGBA16F);
     this.dummy3d = c.texture3d(1, 1, 1, new Float32Array([0, 1, 1, 1]));
+    this.ctx.setShared('uShadeTex', this.dummy);
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.lost = true;
@@ -301,6 +303,33 @@ export class Renderer {
     this.lensVersion++;
     this.lensCache = null;
     this.analysisCache = null;
+    this.uploadShading(data.profile?.shading ?? null);
+  }
+
+  /** The lens shading grid (DNG GainMap) as a texture every pass that samples the lens can read. */
+  private uploadShading(grid: ShadingGrid | null): void {
+    const gl = this.gl;
+    if (this.shadeTex) gl.deleteTexture(this.shadeTex);
+    this.shadeTex = null;
+    if (grid) {
+      const rgba = new Float32Array(grid.width * grid.height * 4);
+      for (let i = 0; i < grid.width * grid.height; i++) {
+        rgba[i * 4] = grid.gains[i * 3]!;
+        rgba[i * 4 + 1] = grid.gains[i * 3 + 1]!;
+        rgba[i * 4 + 2] = grid.gains[i * 3 + 2]!;
+        rgba[i * 4 + 3] = 1;
+      }
+      const tex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, grid.width, grid.height, 0, gl.RGBA, gl.FLOAT, rgba);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.shadeTex = tex;
+    }
+    // Always something bound: an unbound sampler would read another unit's texture.
+    this.ctx.setShared('uShadeTex', this.shadeTex ?? this.dummy);
   }
 
   /** Profile data that is downloaded rather than built in (the Fujifilm film looks). */

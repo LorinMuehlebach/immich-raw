@@ -86,6 +86,10 @@ it at 100 % (double-click the photo, or Z).
   aberration, vignetting), or the correction a DNG carries.
 - Automatic chromatic aberration removal.
 - Manual distortion, defringe and lens vignetting.
+- Lens shading of phones and drones: the gain maps a DNG carries for its dark, tinted corners
+  (GainMap) are applied with the profile, on top of a Lensfun profile too. The profile's
+  **Vignetting** slider scales them like the vignetting (0 turns them off). Defective pixels a DNG
+  lists (FixBadPixels) are not fixed.
 
 ![Lens Corrections: the correction built into a Leica DNG removes the dark corners](images/editing/lens.jpg)
 

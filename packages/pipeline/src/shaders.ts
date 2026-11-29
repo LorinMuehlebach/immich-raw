@@ -87,6 +87,9 @@ uniform float uVigK[5];
 uniform int uVigDivide;
 uniform float uVigAmount;
 uniform vec2 uManualVig;     // EV at the corners, falloff start radius
+uniform int uShadeOn;        // 1: lens shading (DNG GainMap) from uShadeTex
+uniform float uShadeAmount;  // exponent of the gains (the profile Vignetting slider, 1 = as the file says)
+uniform sampler2D uShadeTex; // R, G, B gain over the decoded image
 
 const vec3 LUMA = vec3(0.2880402, 0.7118741, 0.0000857); // ProPhoto Y
 const float MID = -2.4739312; // log2(0.18)
@@ -167,6 +170,8 @@ vec3 sampleLens(vec2 s, out float gain) {
     sb = radialMap(sb, uCaCenter, uCaScale, uCaB);
   }
   vec3 cam = vec3(srcAt(sr).r, srcAt(sg).g, srcAt(sb).b);
+  // Lens shading works on the raw values, before white balance and highlight recovery.
+  if (uShadeOn == 1) cam *= pow(max(texture(uShadeTex, sg).rgb, vec3(0.05)), vec3(uShadeAmount));
   if (uVigOn == 1) {
     vec2 v = (sg - uVigCenter) * uVigScale;
     float r2 = dot(v, v);

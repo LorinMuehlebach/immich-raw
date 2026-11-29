@@ -6,7 +6,7 @@
 //   3. the lens profile, per channel (distortion + lateral CA)               (LensCorrection.geometry)
 //   4. measured lateral CA (Remove Chromatic Aberration), red and blue       (LensCorrection.geometry)
 // and the channel is sampled there. Vignetting is a gain at the green channel's point.
-import type { LensCorrection, RadialFrame, RadialPoly } from '@immich-raw/lens';
+import type { LensCorrection, RadialFrame, RadialPoly, ShadingGrid } from '@immich-raw/lens';
 import type { Recipe } from '@immich-raw/recipe';
 
 export interface LensData {
@@ -28,6 +28,8 @@ export interface LensModel {
   geo: (RadialFrame & { poly: Poly3 }) | null;
   ca: (RadialFrame & { poly: Poly3 }) | null;
   vig: (RadialFrame & { k: number[]; divide: boolean; amount: number }) | null;
+  /** Lens shading (DNG GainMap): gains over the decoded image, raised to `amount` (the Vignetting slider). */
+  shade: { grid: ShadingGrid; amount: number } | null;
   /** Manual vignetting: EV at the corners, and where the falloff starts (radius). */
   manualVig: [number, number];
 }
@@ -114,6 +116,7 @@ export function lensModel(recipe: Recipe, data: LensData, width: number, height:
   const removeCA = L.removeCA && !!data.ca?.geometry;
   let geo: LensModel['geo'] = null;
   let vig: LensModel['vig'] = null;
+  let shade: LensModel['shade'] = null;
   if (L.profile && data.profile) {
     const g = data.profile.geometry;
     const a = L.profileDistortion / 100;
@@ -124,11 +127,13 @@ export function lensModel(recipe: Recipe, data: LensData, width: number, height:
     }
     const v = data.profile.vignetting;
     if (v && L.profileVignetting > 0) vig = { center: v.center, scale: v.scale, k: [...v.k], divide: v.mode === 'divide', amount: L.profileVignetting / 100 };
+    const sh = data.profile.shading;
+    if (sh && L.profileVignetting > 0) shade = { grid: sh, amount: L.profileVignetting / 100 };
   }
   const ca = removeCA && data.ca?.geometry ? { center: data.ca.geometry.center, scale: data.ca.geometry.scale, poly: data.ca.geometry.poly } : null;
   // Positive Distortion corrects barrel distortion: the corners are taken from further in.
   const manual = (-L.distortion / 100) * 0.2;
-  const base = { manual, manualScale, geo, ca, vig, manualVig: [(L.vignetting / 100) * 1.5, (L.vignetteMidpoint / 100) * 0.85] as [number, number] };
+  const base = { manual, manualScale, geo, ca, vig, shade, manualVig: [(L.vignetting / 100) * 1.5, (L.vignetteMidpoint / 100) * 0.85] as [number, number] };
   const zoom = geo || ca || manual !== 0 ? autoZoom(base) : 1;
   return { ...base, zoom };
 }
@@ -139,7 +144,7 @@ const polyArray = (p: readonly number[]) => new Float32Array(p);
 export function lensUniforms(m: LensModel) {
   const z7 = polyArray(IDENTITY);
   return {
-    uLensOn: isLensActive(m) || m.vig || m.manualVig[0] !== 0 ? 1 : 0,
+    uLensOn: isLensActive(m) || m.vig || m.shade || m.manualVig[0] !== 0 ? 1 : 0,
     uLensZoom: m.zoom,
     uManualDist: m.manual,
     uManualScale: m.manualScale,
@@ -161,6 +166,8 @@ export function lensUniforms(m: LensModel) {
     uVigDivide: m.vig?.divide ? 1 : 0,
     uVigAmount: m.vig?.amount ?? 0,
     uManualVig: m.manualVig,
+    uShadeOn: m.shade ? 1 : 0,
+    uShadeAmount: m.shade?.amount ?? 0,
   };
 }
 

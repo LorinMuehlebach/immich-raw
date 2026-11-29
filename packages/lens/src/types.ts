@@ -22,6 +22,14 @@ export interface RadialFrame {
   scale: [number, number];
 }
 
+/** Gains on a grid over the decoded image: texel (i, j) sits at ((i + 0.5) / width, (j + 0.5) / height). */
+export interface ShadingGrid {
+  width: number;
+  height: number;
+  /** R, G, B gain per texel, row by row from the top. */
+  gains: Float32Array;
+}
+
 export interface LensCorrection {
   /** Where the profile came from, for the UI ("Lensfun: Sony FE 50mm F1.2 GM", "DNG opcodes"). */
   source: string;
@@ -30,6 +38,11 @@ export interface LensCorrection {
     /** Per channel R, G, B. r is the radius of the ideal (corrected) point. */
     poly: [RadialPoly, RadialPoly, RadialPoly];
   }) | null;
+  /**
+   * Lens shading (DNG GainMap opcodes): a gain per colour channel over the decoded image,
+   * multiplied into the camera RGB before white balance. Absent or null when there is none.
+   */
+  shading?: ShadingGrid | null;
   /** Vignetting, or null. */
   vignetting: (RadialFrame & {
     /**
