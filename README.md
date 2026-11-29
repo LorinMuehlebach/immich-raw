@@ -19,7 +19,8 @@ Each feature has a guide with screenshots.
 
 - **[Edit from Immich and save back](docs/getting-started.md):** the Edit RAW button, a JPEG of
   your edit stacked with the RAW (in front of it, or behind it) with its date, location, albums,
-  tags and rating, and the edit kept for later.
+  tags and rating, and the edit kept for later. JPEGs and other photos without a RAW can be edited
+  too, with a warning that they won't come out as well.
 - **[Lightroom-style editing](docs/editing.md):** white balance, tone, Auto tone, profiles
   (including Fujifilm film looks), curves, Color Mixer, Color Grading, sharpening and noise
   reduction, lens corrections (Lensfun), transform and Guided Upright, vignette and grain, crop.
@@ -40,6 +41,8 @@ Each feature has a guide with screenshots.
   and close calls marked; from the editor or from Immich's selection.
 - **[Geotagging](docs/geotag.md):** positions for photos selected in Immich from GPS tracks (GPX,
   KML, TCX), with the camera's time zone and clock taken into account.
+- **[HDR](docs/hdr.md):** merge an exposure bracket into one HDR DNG, aligned and deghosted, stacked
+  in front of the bracket; or bring out the range of a single RAW.
 - **[Convert to DNG](docs/dng.md):** replace a RAW with a lossless or a much smaller lossy DNG.
 - **[Phones and tablets](docs/mobile.md):** a touch layout.
 

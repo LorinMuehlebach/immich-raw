@@ -14,12 +14,14 @@
   import type { StackFrame } from './lib/immich/stack-view.ts';
   import { PresetStore } from './lib/state/presets.ts';
   import { editor } from './lib/state/editor.svelte.ts';
+  import { notRawExplanation, notRawTag } from './lib/image-open.ts';
   import { VIEW_PAD, wheelFactor } from './lib/state/zoom.ts';
   import AiDownloadDialog from './lib/ui/AiDownloadDialog.svelte';
   import FujiLooksDialog from './lib/ui/FujiLooksDialog.svelte';
   import { FUJI_LOOKS_MB } from './lib/fuji-looks.svelte.ts';
   import BasicPanel from './lib/ui/BasicPanel.svelte';
   import CalibrationPanel from './lib/ui/CalibrationPanel.svelte';
+  import CameraPanel from './lib/ui/CameraPanel.svelte';
   import EffectsPanel from './lib/ui/EffectsPanel.svelte';
   import BatchExportDialog from './lib/ui/BatchExportDialog.svelte';
   import ExportPanel from './lib/ui/ExportPanel.svelte';
@@ -27,6 +29,7 @@
   import ColorGradingPanel from './lib/ui/ColorGradingPanel.svelte';
   import ColorMixerPanel from './lib/ui/ColorMixerPanel.svelte';
   import ConvertDngDialog from './lib/ui/ConvertDngDialog.svelte';
+  import MergeHdrDialog from './lib/ui/MergeHdrDialog.svelte';
   import CopySettingsDialog from './lib/ui/CopySettingsDialog.svelte';
   import CompareView from './lib/ui/CompareView.svelte';
   import LeaveDialog from './lib/ui/LeaveDialog.svelte';
@@ -34,6 +37,7 @@
   import CropPanel from './lib/ui/CropPanel.svelte';
   import DetailPanel from './lib/ui/DetailPanel.svelte';
   import DngPanel from './lib/ui/DngPanel.svelte';
+  import HdrPanel from './lib/ui/HdrPanel.svelte';
   import Filmstrip from './lib/ui/Filmstrip.svelte';
   import OpenProgress from './lib/ui/OpenProgress.svelte';
   import Scopes from './lib/ui/Scopes.svelte';
@@ -300,7 +304,7 @@
       menuOpen = false;
       return;
     }
-    if (isTyping(e.target) || copyOpen || syncFor || leaving || editor.dngDialog || editor.exportDialog || stackFor) return;
+    if (isTyping(e.target) || copyOpen || syncFor || leaving || editor.dngDialog || editor.hdrDialog || editor.exportDialog || stackFor) return;
     if (e.key === 'Escape' && selection.length) {
       selection = [];
       return;
@@ -617,6 +621,7 @@
       <div class="name">{editor.asset?.originalFileName ?? 'immich-raw'}</div>
       <div class="sub">
         {camera}
+        {#if editor.asset && !editor.isRaw}<span class="not-raw" title={notRawExplanation(editor.asset.originalFileName)}>· {notRawTag(editor.asset.originalFileName)}</span>{/if}
         {#if editor.status === 'ready'}
           {#if editor.fullStatus === 'decoding'}· decoding full resolution{fullLeft >= 1500 ? ` (about ${Math.round(fullLeft / 1000)} s)` : ''}…{/if}
           {#if editor.readOnly}· view only{/if}
@@ -661,7 +666,10 @@
             <button role="menuitem" onclick={() => fromMenu(() => (zoomed ? editor.setZoom(false) : editor.toggleZoom()))} disabled={editor.status !== 'ready' || editor.wholeView}>
               {zoomed ? 'Fit to screen' : 'Zoom to 100 %'}
             </button>
-            <button role="menuitem" onclick={() => fromMenu(() => editor.openDngDialog())} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving}>Convert to DNG…</button>
+            {#if editor.isRaw}
+              <button role="menuitem" onclick={() => fromMenu(() => editor.openHdrDialog())} disabled={editor.status !== 'ready' || !!editor.saving}>Merge to HDR…</button>
+              <button role="menuitem" onclick={() => fromMenu(() => editor.openDngDialog())} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving}>Convert to DNG…</button>
+            {/if}
             <a role="menuitem" href={LICENSES_URL} target="_blank" rel="noopener" onclick={() => (menuOpen = false)}>Licences and source code</a>
           </div>
         {/if}
@@ -713,7 +721,10 @@
     </div>
     <ExportPanel />
     <UpscalePanel />
-    <DngPanel />
+    {#if editor.isRaw}
+      <HdrPanel />
+      <DngPanel />
+    {/if}
   {/snippet}
 
   {#if layout === 'desktop'}
@@ -845,6 +856,14 @@
           <button onclick={() => editor.dismissFujiOffer()}>Not now</button>
           {#if editor.fujiOffer.reason === 'camera'}<button onclick={() => editor.dismissFujiOffer(true)}>Don't ask again</button>{/if}
         </div>
+      {:else if editor.notRawNote && editor.status === 'ready'}
+        <div class="banner not-raw-note">
+          <div>
+            <strong>{editor.notRawNote.title}</strong>
+            {editor.notRawNote.text}
+          </div>
+          <button class="primary" onclick={() => editor.dismissNotRawNote()}>OK</button>
+        </div>
       {/if}
 
       {#if editor.saving}
@@ -935,6 +954,7 @@
             <TransformPanel />
             <EffectsPanel />
             <CalibrationPanel />
+            <CameraPanel />
           {/if}
           <div class="keys">
             <div><kbd>\</kbd> before/after</div>
@@ -967,6 +987,7 @@
 </div>
 
 <ConvertDngDialog />
+<MergeHdrDialog />
 <AiDownloadDialog />
 <FujiLooksDialog />
 
@@ -1057,6 +1078,10 @@
   }
   .flags {
     color: #ffd54a;
+  }
+  .not-raw {
+    color: #e0b43a;
+    cursor: help;
   }
   .flags.rejected {
     color: var(--danger);
@@ -1367,6 +1392,9 @@
   }
   .banner button {
     white-space: nowrap;
+  }
+  .banner.not-raw-note {
+    border-color: #e0b43a;
   }
   .saving {
     position: absolute;

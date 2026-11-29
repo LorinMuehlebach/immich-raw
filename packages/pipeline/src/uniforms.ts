@@ -22,6 +22,7 @@ import {
   type TempTint,
   type Vec3,
 } from './color/index.ts';
+import { DEFAULT_ANCHORS, toneWindowUniforms, type ToneAnchors } from './tone-windows.ts';
 
 export interface CameraInfo {
   /** LibRaw flip. */
@@ -37,6 +38,11 @@ export interface CameraInfo {
   asShot: TempTint;
   /** EXIF ISO (scales noise reduction to the expected noise); absent = 100. */
   iso?: number;
+  /**
+   * Blend clipped highlights toward neutral (RAWs). Off for a developed image (JPEG, ...): its
+   * clipping is already rendered, and bright saturated colours would turn grey.
+   */
+  reconstructHighlights: boolean;
 }
 
 export function cameraInfo(meta: {
@@ -48,6 +54,7 @@ export function cameraInfo(meta: {
   rgbCam: number[][];
   baselineExposure: number;
   iso?: number;
+  rendered?: boolean;
 }): CameraInfo {
   const camMul = normalizeCamMul(meta.camMul);
   const camXyz = fromRows(meta.camXyz);
@@ -61,8 +68,12 @@ export function cameraInfo(meta: {
     baselineExposure: Number.isFinite(meta.baselineExposure) && Math.abs(meta.baselineExposure) <= 10 ? meta.baselineExposure : 0,
     asShot: tempTintForMultipliers(camXyz, camMul),
     iso: meta.iso && Number.isFinite(meta.iso) && meta.iso > 0 ? meta.iso : undefined,
+    reconstructHighlights: !meta.rendered,
   };
 }
+
+/** uClip for a photo without highlight reconstruction: no channel ever counts as clipped. */
+const NEVER_CLIPS = [1e9, 1e9, 1e9];
 
 export interface DevelopUniforms {
   uWb: number[];
@@ -70,7 +81,16 @@ export interface DevelopUniforms {
   uCamToWork: Mat3;
   uExposure: number;
   uTone: number[];
+  uToneAnchor: number[];
+  uToneGain: number[];
+  uToneExp: number[];
+  uToneShadows: number[];
+  uToneHighlights: number[];
+  uToneWhites: number[];
+  uToneBlacks: number[];
+  uToneContrast: number[];
   uContrast: number;
+  uHdr: number;
   uPresence: number[];
   uProfile: number;
 }
@@ -86,7 +106,7 @@ export function recipeMultipliers(recipe: Recipe, cam: CameraInfo): Vec3 {
  * a Fujifilm look that isn't downloaded renders as Color); its baseline exposure is like
  * Camera Raw's camera baseline.
  */
-export function developUniforms(recipe: Recipe, cam: CameraInfo, profile: ProfileRender = resolveProfile(recipe.profile)): DevelopUniforms {
+export function developUniforms(recipe: Recipe, cam: CameraInfo, profile: ProfileRender = resolveProfile(recipe.profile), anchors: ToneAnchors = DEFAULT_ANCHORS): DevelopUniforms {
   const mul = cam.camMul;
   const mx = Math.max(...mul);
   const mn = Math.min(...mul);
@@ -98,12 +118,16 @@ export function developUniforms(recipe: Recipe, cam: CameraInfo, profile: Profil
   return {
     uWb: ratio.map((r) => r * comp),
     // channel c clips at mul_c / max(mul) before scaling
-    uClip: [0, 1, 2].map((c) => (mul[c]! / mx) * comp * ratio[c]!),
+    uClip: cam.reconstructHighlights ? [0, 1, 2].map((c) => (mul[c]! / mx) * comp * ratio[c]!) : NEVER_CLIPS,
     // Calibration re-interprets the primaries, so it belongs to the camera -> working matrix.
     uCamToWork: mul3(calibrationMatrix(recipe.calibration), cam.camToWork),
     uExposure: 2 ** (b.exposure + cam.baselineExposure + profileExposureEv(profile, recipe.profileAmount)),
     uTone: [b.shadows / 100, b.highlights / 100, b.whites / 100, b.blacks / 100],
+    // The photo's black and white point as the tone stage sees them: Exposure moves them like the tones.
+    uToneAnchor: [anchors.black + b.exposure, anchors.white + b.exposure],
+    ...toneWindowUniforms(),
     uContrast: b.contrast / 100,
+    uHdr: b.hdr / 100,
     uPresence: [b.vibrance / 100, b.saturation / 100],
     uProfile: profile.base,
   };

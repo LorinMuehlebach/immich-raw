@@ -62,7 +62,7 @@ export function fujiSimFromCodes(filmMode: number | null, saturation: number | n
 }
 
 const MAX_ENTRIES = 1024;
-const ascii = (b: Uint8Array, at: number, text: string) =>
+export const ascii = (b: Uint8Array, at: number, text: string) =>
   at >= 0 && at + text.length <= b.length && [...text].every((c, i) => b[at + i] === c.charCodeAt(0));
 
 /** Reads the in-camera film simulation from a RAF (or a DNG/TIFF that kept the maker note). */
@@ -83,8 +83,40 @@ export function readFujiFilmSim(bytes: Uint8Array): FujiFilmSim | null {
   }
 }
 
+/**
+ * The dynamic range the shot was taken at (DevelopmentDynamicRange, tag 0x1403): 100, 200 or 400.
+ * What "Auto" or a DR priority picked is in there too. Null for anything that is not a Fujifilm
+ * RAF with the tag.
+ */
+export function readFujiDynamicRange(bytes: Uint8Array): 100 | 200 | 400 | null {
+  try {
+    if (!ascii(bytes, 0, 'FUJIFILMCCD-RAW')) return null;
+    const tiff = exifTiff(bytes);
+    if (!tiff) return null;
+    const note = makerNote(bytes, tiff.start, tiff.le);
+    if (!note) return null;
+    // DevelopmentDynamicRange; AutoDynamicRange (0x140b) when a body writes only that one.
+    const tags = fujiTags(bytes, note);
+    const dr = tags?.get(0x1403) ?? tags?.get(0x140b);
+    return dr === 100 || dr === 200 || dr === 400 ? dr : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How many EV under the camera exposes a RAF at DR200 (1) or DR400 (2): it lowers the exposure to
+ * keep the highlights, and brightens its own JPEG back up. Adobe's renderer and the camera's JPEG
+ * both come out about that much brighter than the plain RAW, so this is the baseline exposure
+ * the file implies (0 for DR100, an unknown value, or anything that is not a Fujifilm RAF).
+ */
+export function fujiDynamicRangeEv(bytes: Uint8Array): number {
+  const dr = readFujiDynamicRange(bytes);
+  return dr ? Math.log2(dr / 100) : 0;
+}
+
 /** Where the Exif TIFF structure starts, and its byte order. */
-function exifTiff(b: Uint8Array): { start: number; le: boolean } | null {
+export function exifTiff(b: Uint8Array): { start: number; le: boolean } | null {
   if (ascii(b, 0, 'II*\0')) return { start: 0, le: true };
   if (ascii(b, 0, 'MM\0*')) return { start: 0, le: false };
   if (!ascii(b, 0, 'FUJIFILMCCD-RAW')) return null;
@@ -117,7 +149,7 @@ function exifTiff(b: Uint8Array): { start: number; le: boolean } | null {
   return null;
 }
 
-interface Entry {
+export interface Entry {
   tag: number;
   type: number;
   count: number;
@@ -125,7 +157,7 @@ interface Entry {
   field: number;
 }
 
-function readIfd(dv: DataView, at: number, le: boolean): Entry[] | null {
+export function readIfd(dv: DataView, at: number, le: boolean): Entry[] | null {
   if (at < 0 || at + 2 > dv.byteLength) return null;
   const n = dv.getUint16(at, le);
   if (n > MAX_ENTRIES || at + 2 + n * 12 > dv.byteLength) return null;
@@ -138,7 +170,7 @@ function readIfd(dv: DataView, at: number, le: boolean): Entry[] | null {
 }
 
 /** Absolute offset of the Fujifilm maker note ("FUJIFILM" + IFD offset). */
-function makerNote(b: Uint8Array, tiff: number, le: boolean): number | null {
+export function makerNote(b: Uint8Array, tiff: number, le: boolean): number | null {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   const ifd0 = readIfd(dv, tiff + dv.getUint32(tiff + 4, le), le);
   const exifPtr = ifd0?.find((e) => e.tag === 0x8769);

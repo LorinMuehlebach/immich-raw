@@ -1,9 +1,9 @@
 // WebGL2 renderer: fitted preview from a <= 2560 px proxy, 1:1 zoom regions and
 // full-resolution tiled export. All three run the same pass chain (see shaders.ts),
 // and share one cached analysis per recipe/frame, so they match.
-import { canonicalJson, defaultRecipe, isMaskRefined, isPartRefined, type BrushComponent, type PolygonComponent, type ProfileId, type Recipe } from '@immich-raw/recipe';
+import { canonicalJson, defaultRecipe, isMaskRefined, isPartRefined, type BrushComponent, type PolygonComponent, type Recipe } from '@immich-raw/recipe';
 import { BrushRasterizer, packBrushAtlas, packMaskAtlas, type MaskMap } from './brush.ts';
-import { cubeTexels, hueSatTexels, type CubeLut, profileExposureEv, profileUniforms, profileWhitePoint, resolveProfile, toGlMat3, type ProfileLooks, type ProfileRender } from './color/index.ts';
+import { cubeTexels, hueSatTexels, type CubeLut, profileExposureEv, profileUniforms, profileWhitePoint, resolveProfile, toGlMat3, type ProfileLook, type ProfileLooks, type ProfileRender } from './color/index.ts';
 import { OUTPUT_SPACE_INFO, SRGB8, type OutputColor } from './color/output-spaces.ts';
 import type { Pixels } from './export/pixels.ts';
 import { buildCurveLut, isCurveNeutral, LUT_SIZE } from './curves.ts';
@@ -18,6 +18,7 @@ import { colorFeature, maskFrameScale, maskUniforms, type MaskResources } from '
 import { histogramOf, type Histogram, type ScopeImage } from './scopes.ts';
 import { PolygonRasterizer, polygonKey } from './polygon.ts';
 import * as S from './shaders.ts';
+import { DEFAULT_ANCHORS, toneAnchors, type ToneAnchors } from './tone-windows.ts';
 import { developUniforms, finishUniforms, lookUniforms, STATIC_UNIFORMS, type CameraInfo } from './uniforms.ts';
 
 export interface SourceImage {
@@ -164,8 +165,10 @@ export class Renderer {
   private dummy3d: WebGLTexture;
   /** Downloaded profile data (Fujifilm film looks); see setProfileLooks. */
   private looks: ProfileLooks = {};
-  /** Uploaded profile textures by profile (look table, tone curve, film LUT). */
-  private profileTex = new Map<ProfileId, { look?: WebGLTexture; curve?: WebGLTexture; film?: WebGLTexture }>();
+  /** The photo's black and white point for the tone sliders (tone-windows.ts), cached per what it depends on. */
+  private anchorCache: { key: string; anchors: ToneAnchors } | null = null;
+  /** Uploaded profile textures by look key (look table, tone curve, film LUT). */
+  private profileTex = new Map<string, { look?: WebGLTexture; curve?: WebGLTexture; film?: WebGLTexture }>();
   /** Depth map of the loaded photo (0 near .. 255 far over the decoded image) for Lens Blur. */
   private depthTex: WebGLTexture | null = null;
   private depthVersion = '';
@@ -267,6 +270,7 @@ export class Renderer {
     this.proxyWidth = pw;
     this.proxyHeight = ph;
     this.analysisCache = null;
+    this.anchorCache = null;
   }
 
   private uploadRgb16(img: SourceImage, x: number, y: number, w: number, h: number, into?: WebGLTexture): WebGLTexture {
@@ -429,7 +433,8 @@ export class Renderer {
   /** The profile's textures, uploaded once per profile. */
   private profileTextures(p: ProfileRender): { look?: WebGLTexture; curve?: WebGLTexture; film?: WebGLTexture } {
     if (!p.look) return {};
-    let t = this.profileTex.get(p.id);
+    const key = p.look.key ?? p.id;
+    let t = this.profileTex.get(key);
     if (t) return t;
     const gl = this.gl;
     const { lookTable, toneLut, filmLut } = p.look;
@@ -448,7 +453,7 @@ export class Renderer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
     if (filmLut) t.film = this.ctx.texture3d(filmLut.size, filmLut.size, filmLut.size, cubeTexels(filmLut));
-    this.profileTex.set(p.id, t);
+    this.profileTex.set(key, t);
     return t;
   }
 
@@ -508,8 +513,21 @@ export class Renderer {
     }
   }
 
-  private baseUniforms(recipe: Recipe, camera: CameraInfo, frame: FrameInfo, an: Analysis['dehaze'] | null) {
-    const u = developUniforms(recipe, camera, this.profileFor(recipe));
+  /**
+   * The photo's black and white point, which the tone sliders work relative to (tone-windows.ts).
+   * Measured from the preview proxy and kept until the white balance, crop, profile or
+   * calibration changes; the default points when no tone slider (or mask) needs them.
+   */
+  private toneAnchorsFor(recipe: Recipe): ToneAnchors {
+    const b = recipe.basic;
+    if (!b.shadows && !b.highlights && !b.whites && !b.blacks && recipe.masks.length === 0) return DEFAULT_ANCHORS;
+    const key = canonicalJson({ wb: recipe.wb, crop: recipe.crop, transform: recipe.transform, calibration: recipe.calibration, profile: recipe.profile, profileAmount: recipe.profileAmount, lens: recipe.lens });
+    if (this.anchorCache?.key !== key) this.anchorCache = { key, anchors: toneAnchors(this.toneSamples(recipe)) ?? DEFAULT_ANCHORS };
+    return this.anchorCache.anchors;
+  }
+
+  private baseUniforms(recipe: Recipe, camera: CameraInfo, frame: FrameInfo, an: Analysis['dehaze'] | null, anchors: ToneAnchors = this.toneAnchorsFor(recipe)) {
+    const u = developUniforms(recipe, camera, this.profileFor(recipe), anchors);
     return {
       ...u,
       uCamToWork: toGlMat3(u.uCamToWork),
@@ -823,7 +841,7 @@ export class Renderer {
     const w = Math.max(8, Math.round(frame.width * s));
     const h = Math.max(8, Math.round(frame.height * s));
     const t = this.target('an.stats', w, h, gl.RGBA32F);
-    this.ctx.draw(this.p.linear, t, { uSrc: proxy.tex, uTrans: this.dummy }, { ...this.baseUniforms(r, camera, frame, null), uFramePx: [w, h] });
+    this.ctx.draw(this.p.linear, t, { uSrc: proxy.tex, uTrans: this.dummy }, { ...this.baseUniforms(r, camera, frame, null, DEFAULT_ANCHORS), uFramePx: [w, h] });
     const px = new Float32Array(w * h * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, px);
@@ -944,7 +962,7 @@ export class Renderer {
         ...u,
         ...lookUniforms(recipe),
         ...defringeUniforms(recipe),
-        ...profileUniforms(prof, recipe.profileAmount),
+        ...profileUniforms(prof, recipe.profileAmount, camera.baselineExposure),
         uUserLut: userLut && userLutAmount > 0 ? 1 : 0,
         uUserLutAmount: userLutAmount,
         uUseBlurL: useBlurL ? 1 : 0,

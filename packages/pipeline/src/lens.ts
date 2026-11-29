@@ -128,7 +128,7 @@ export function lensModel(recipe: Recipe, data: LensData, width: number, height:
     const v = data.profile.vignetting;
     if (v && L.profileVignetting > 0) vig = { center: v.center, scale: v.scale, k: [...v.k], divide: v.mode === 'divide', amount: L.profileVignetting / 100 };
     const sh = data.profile.shading;
-    if (sh && L.profileVignetting > 0) shade = { grid: sh, amount: L.profileVignetting / 100 };
+    if (sh && L.shading && L.profileVignetting > 0) shade = { grid: sh, amount: L.profileVignetting / 100 };
   }
   const ca = removeCA && data.ca?.geometry ? { center: data.ca.geometry.center, scale: data.ca.geometry.scale, poly: data.ca.geometry.poly } : null;
   // Positive Distortion corrects barrel distortion: the corners are taken from further in.

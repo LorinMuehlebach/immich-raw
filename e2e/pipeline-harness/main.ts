@@ -107,8 +107,16 @@ async function run() {
   r.setCreativeLuts(new Map());
   out.lutRemoved = await exp(withLut(100));
 
+  // The Linear profile: no look table that would move green and blue with the redder red.
+  const linear = structuredClone(base);
+  linear.profile = 'linear';
+  out.linear = await exp(linear);
   r.setLens({ profile: { source: 'test', geometry: null, vignetting: null, shading: shadingGrid() }, ca: null });
-  out.shade = await exp(base);
+  out.shade = await exp(linear);
+  // An edit saved before shading was applied (no lens.shading) renders without it.
+  const older = structuredClone(base);
+  delete older.lens.shading;
+  out.shadeOlder = await exp(older);
   const off = structuredClone(base);
   off.lens.profileVignetting = 0;
   out.shadeOff = await exp(off);

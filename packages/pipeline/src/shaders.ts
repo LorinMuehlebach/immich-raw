@@ -13,6 +13,7 @@
 //   blur x2 + finish: sharpening, post-crop vignetting and grain     (FS_BLUR, FS_FINISH)
 // The analysis (guided-filter coefficients, dehaze) runs at low resolution, cached.
 import { EFFECTS_GLSL } from './effects.ts';
+import { HDR_GLSL } from './hdr-tone.ts';
 
 export const VS_FULLSCREEN = /* glsl */ `#version 300 es
 void main() {
@@ -569,7 +570,16 @@ uniform highp sampler2D uABMid; // guided-filter coefficients, medium radius (cl
 uniform sampler2D uLut;       // tone curve, 4096x1, per channel
 uniform int uCurve;
 uniform vec4 uTone;           // shadows, highlights, whites, blacks (-1..1)
+uniform vec2 uToneAnchor;     // the photo's black and white point at the current Exposure (stops from middle grey)
+uniform vec4 uToneGain;       // the tone windows of tone-windows.ts: gain and exponent of Shadows, Highlights, Whites, Blacks
+uniform vec4 uToneExp;
+uniform vec2 uToneShadows;    // and each one's window
+uniform vec2 uToneHighlights;
+uniform vec2 uToneWhites;
+uniform vec2 uToneBlacks;
+uniform vec2 uToneContrast;   // Contrast: stretch per unit of the slider, and the pivot in stops from middle grey
 uniform float uContrast;      // -1..1
+uniform float uHdr;           // HDR range compression, 0..1 (hdr-tone.ts)
 uniform vec2 uPresence;       // vibrance, saturation (-1..1)
 uniform vec2 uDetailBands;    // clarity, texture (-1..1)
 uniform int uProfile;         // base tone: 0 color, 1 neutral, 2 linear, 3 monochrome (color/profiles.ts)
@@ -605,6 +615,9 @@ uniform float uProfileCurveMax; // scene value at the end of the curve texture
 uniform highp sampler2D uProfileCurveTex; // r: curve output at x = max * u^2
 uniform int uSCurveCustom;    // 1: display S-curve strength from uSCurve, else Color's 0.25
 uniform float uSCurve;
+uniform float uBaseFix;       // Adobe profiles: strength of the Lightroom-like tone correction (color/adobe-tone.ts)
+uniform vec2 uBaseKnots[33];  // display lightness -> Lightroom's, increasing
+uniform vec2 uChromaKnots[10]; // display lightness -> chroma gain (Lightroom is more colourful), increasing
 uniform int uFilmLut;         // 1: display-space 3D LUT after the tone curve
 uniform float uFilmLutAmount;
 uniform highp sampler3D uFilmLutTex; // display sRGB -> sRGB, red along x
@@ -629,20 +642,24 @@ vec2 sampleAB(highp sampler2D tex, vec2 t) {
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+${HDR_GLSL}
 // Tone controls act on the local base layer, in stops relative to middle grey.
 // tone = shadows, highlights, whites, blacks: the global sliders plus any masks.
+// HDR compresses the range first, so the other sliders work on what it leaves.
+// Each slider works on a band of the photo's own range (tone-windows.ts): Shadows and Blacks near
+// its black point, Highlights and Whites near its white point. Every stage moves the two points
+// along with the tones, so the next one works on what the last one left.
 float toneBase(float B, vec4 tone, float contrast) {
-  float x = B - MID;
-  x *= max(1.0 + 0.55 * contrast, 0.05);
-  float ws = (1.0 - smoothstep(-5.0, 0.5, x)) * smoothstep(-11.0, -6.0, x);
-  x += tone.x * 1.6 * ws;
-  float wh = smoothstep(-0.5, 2.5, x);
-  x += tone.y * 1.6 * wh;
-  float ww = smoothstep(0.5, 3.0, x);
-  x += tone.z * 1.0 * ww;
-  float wb = 1.0 - smoothstep(-9.0, -3.5, x);
-  x += tone.w * 1.5 * wb;
-  return x + MID;
+  float x = hdrCompress(B - MID, uHdr);
+  float cs = max(1.0 + uToneContrast.x * contrast, 0.05);
+  x = (x - uToneContrast.y) * cs + uToneContrast.y;
+  vec4 t = sign(tone) * 0.5 * pow(abs(tone) / 0.5, uToneExp) * uToneGain;
+  vec3 v = vec3(x, (hdrCompress(uToneAnchor.x, uHdr) - uToneContrast.y) * cs + uToneContrast.y, (hdrCompress(uToneAnchor.y, uHdr) - uToneContrast.y) * cs + uToneContrast.y); // tone, black point, white point
+  v += t.x * (1.0 - smoothstep(vec3(v.y + uToneShadows.x), vec3(v.y + uToneShadows.y), v));
+  v += t.y * smoothstep(vec3(v.z - uToneHighlights.x), vec3(v.z + uToneHighlights.y), v);
+  v += t.z * smoothstep(vec3(v.z - uToneWhites.x), vec3(v.z + uToneWhites.y), v);
+  v += t.w * (1.0 - smoothstep(vec3(v.y - uToneBlacks.x), vec3(v.y + uToneBlacks.y), v));
+  return v.x + MID;
 }
 
 // Scales a detail band; the soft limit keeps strong edges from overshooting into halos.
@@ -826,6 +843,59 @@ vec3 localColor(vec3 enc, vec2 ab) {
 #endif
 }
 
+// The Adobe profiles' tone: the display lightness mapped onto how Lightroom renders it, through the
+// knots of color/adobe-tone.ts (to black below the first, to white above the last).
+float adobeBaseL(float x) {
+  vec2 k = uBaseKnots[0];
+  if (x <= k.x) return k.y * x / k.x;
+  for (int i = 1; i < 33; i++) {
+    vec2 b = uBaseKnots[i];
+    if (x <= b.x) {
+      vec2 a = uBaseKnots[i - 1];
+      return mix(a.y, b.y, (x - a.x) / (b.x - a.x));
+    }
+  }
+  vec2 e = uBaseKnots[32];
+  return e.y + (1.0 - e.y) * (x - e.x) / (1.0 - e.x);
+}
+
+// Chroma gain at a lightness: held below the first knot, easing back to 1 above the last.
+float adobeChroma(float x) {
+  vec2 k = uChromaKnots[0];
+  if (x <= k.x) return k.y;
+  for (int i = 1; i < 10; i++) {
+    vec2 b = uChromaKnots[i];
+    if (x <= b.x) {
+      vec2 a = uChromaKnots[i - 1];
+      return mix(a.y, b.y, (x - a.x) / (b.x - a.x));
+    }
+  }
+  vec2 e = uChromaKnots[9];
+  return mix(e.y, 1.0, (x - e.x) / (1.0 - e.x));
+}
+
+// Moves the lightness onto Lightroom's and scales the chroma with it (so hue and relative chroma
+// stay), then adds the extra chroma Lightroom has at that lightness.
+vec3 applyBaseFix(vec3 enc) {
+#ifdef WIDE_OUT
+  vec3 lin = decX3(enc);
+#else
+  vec3 lin = vec3(decodeSrgb(enc.r), decodeSrgb(enc.g), decodeSrgb(enc.b));
+#endif
+  vec3 lab = lmsToLab(uSrgbToLms * lin);
+  float L = lab.x;
+  if (L < 1e-4 || L >= 1.0) return enc;
+  float L2 = mix(L, adobeBaseL(L), uBaseFix);
+  lab = vec3(L2, lab.yz * (L2 / L) * mix(1.0, adobeChroma(L2), uBaseFix));
+  lin = uLmsToSrgb * labToLms(lab);
+#ifdef WIDE_OUT
+  return encX3(lin);
+#else
+  lin = clamp(lin, 0.0, 1.0);
+  return vec3(encodeSrgb(lin.r), encodeSrgb(lin.g), encodeSrgb(lin.b));
+#endif
+}
+
 // 1 inside the hue range from..to (radians, may wrap), fading out just beyond it.
 float hueRange(float h, float from, float to) {
   float width = mod(to - from, TAU);
@@ -974,6 +1044,7 @@ void main() {
     vec3 c = clamp(enc, 0.0, 1.0);
     enc = mix(c, c * c * (3.0 - 2.0 * c), k) + (1.0 - k) * (enc - c);
   }
+  if (uBaseFix > 0.0) enc = applyBaseFix(enc);
   if (uFilmLut == 1) {
     // Film looks are sRGB tables: they bring colours outside sRGB into it.
     float m = float(textureSize(uFilmLutTex, 0).x);
@@ -996,6 +1067,7 @@ void main() {
     if (uSCurveCustom == 0) enc = mix(enc, enc * enc * (3.0 - 2.0 * enc), 0.25);
     else enc = mix(enc, enc * enc * (3.0 - 2.0 * enc), uSCurve);
   }
+  if (uBaseFix > 0.0) enc = applyBaseFix(enc);
   if (uFilmLut == 1) {
     float m = float(textureSize(uFilmLutTex, 0).x);
     vec3 film = textureLod(uFilmLutTex, enc * ((m - 1.0) / m) + 0.5 / m, 0.0).rgb;

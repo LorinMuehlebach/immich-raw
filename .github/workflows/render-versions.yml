@@ -1,0 +1,43 @@
+name: Render versions
+
+# Old edits must keep rendering the same (see "Edit versions" in CLAUDE.md): renders the recipes
+# every edit version saved (packages/recipe/src/fixtures/versions/) with the current pipeline,
+# after migration, and compares them with that version's golden pixels. Runs on pull requests
+# into main, so it can block the merge, and again on the merge itself.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-versions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render-versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Headless Chromium with software WebGL (SwiftShader), as e2e/probe-pipeline.mjs uses.
+      - run: npx playwright-core install --with-deps chromium
+
+      - name: Unit tests of the migrations
+        run: npx vitest run packages/recipe/src/versions.test.ts
+
+      - name: Old edits render as before
+        run: node e2e/probe-versions.mjs

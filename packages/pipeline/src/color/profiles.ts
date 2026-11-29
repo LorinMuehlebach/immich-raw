@@ -3,13 +3,17 @@
 // DNG-style look table (built here); the Fujifilm film looks bring a downloaded look table and
 // tone curve (fuji-looks.ts), plus a display-space LUT for the three looks that only exist
 // as a conversion from Provia.
-import { isFujiProfile, profileInfo, type ProfileId } from '@immich-raw/recipe';
+import { isFujiProfile, profileInfo, type BasicProfileId, type ProfileId } from '@immich-raw/recipe';
+import { adobeBaseKnotUniform, adobeChromaKnotUniform, type AdobeTone } from './adobe-tone.ts';
 import { dngRgbToHsv, type CubeLut, type HueSatTable, type ToneLut } from './dcp.ts';
+import { COLOR_FIT, STANDARD_FIT, fittedColorLook } from './fitted-color.ts';
 import { SRGB_TO_PROPHOTO, decodeSrgb } from './look.ts';
 import { mulVec3, type Vec3 } from './matrices.ts';
 
 /** Data a profile renders with, beyond its constants. */
 export interface ProfileLook {
+  /** Tells apart looks of one profile that differ (a camera profile at another colour temperature). */
+  key?: string;
   lookTable?: HueSatTable;
   toneLut?: ToneLut;
   /** Display-referred sRGB -> sRGB LUT, applied after the tone curve. */
@@ -35,6 +39,10 @@ export interface ProfileRender {
   whitePoint: number;
   /** Blends in and out with the profile Amount. */
   amount: boolean;
+  /** The Adobe profiles: tone shaped like Lightroom's (adobe-tone.ts). */
+  adobeBase?: boolean;
+  /** Which of the Adobe profiles' tone curves (adobe-tone.ts) the tone correction uses. */
+  tone?: AdobeTone;
   look: ProfileLook | null;
 }
 
@@ -52,7 +60,7 @@ export const FUJI_BASELINE_EV = -0.05;
 
 type Row = Pick<ProfileRender, 'base' | 'baselineEv' | 'sCurve' | 'whitePoint'>;
 
-const BASIC: Record<'color' | 'neutral' | 'linear' | 'monochrome' | 'vivid' | 'portrait' | 'landscape', Row> = {
+const BASIC: Record<Exclude<BasicProfileId, 'standard'>, Row> = {
   color: { base: 0, baselineEv: COLOR_EV, sCurve: COLOR_S, whitePoint: COLOR_WHITE },
   neutral: { base: 1, baselineEv: 0.35, sCurve: 0, whitePoint: 1.8 },
   linear: { base: 2, baselineEv: 0, sCurve: 0, whitePoint: 1 },
@@ -78,6 +86,13 @@ export function resolveProfile(id: ProfileId, looks: ProfileLooks = {}): Profile
       amount: true,
       look,
     };
+  }
+  if (id === 'standard') {
+    // Standard and Color: the colour built from scratch (fitted-color.ts) with the fitted tone correction, for every camera.
+    return { id, requested: id, missing: false, base: 0, baselineEv: COLOR_EV, sCurve: COLOR_S, whitePoint: COLOR_WHITE, amount: false, adobeBase: true, tone: 'standard', look: { key: 'standard-fitted', lookTable: fittedColorLook(STANDARD_FIT) } };
+  }
+  if (id === 'color') {
+    return { id, requested: id, missing: false, base: 0, baselineEv: COLOR_EV, sCurve: COLOR_S, whitePoint: COLOR_WHITE, amount: false, adobeBase: true, tone: 'color', look: { key: 'color-fitted', lookTable: fittedColorLook(COLOR_FIT) } };
   }
   const row = BASIC[id];
   const inHouse = id === 'vivid' || id === 'portrait' || id === 'landscape';
@@ -109,6 +124,9 @@ export interface ProfileUniforms {
   uProfileCurveMax: number;
   uSCurveCustom: number;
   uSCurve: number;
+  uBaseFix: number;
+  uBaseKnots: Float32Array;
+  uChromaKnots: Float32Array;
   uFilmLut: number;
   uFilmLutAmount: number;
 }
@@ -117,7 +135,7 @@ export interface ProfileUniforms {
  * Tone-pass uniforms. For the four tone-only profiles every new step is off and the S-curve
  * keeps its literal strength, so they render exactly as before.
  */
-export function profileUniforms(p: ProfileRender, amountPct: number): ProfileUniforms {
+export function profileUniforms(p: ProfileRender, amountPct: number, baselineEv = 0): ProfileUniforms {
   const a = p.amount ? Math.max(0, amountPct / 100) : 1;
   const on = (has: unknown) => (has && a > 0 ? 1 : 0);
   return {
@@ -131,6 +149,10 @@ export function profileUniforms(p: ProfileRender, amountPct: number): ProfileUni
     uProfileCurveMax: p.look?.toneLut?.max ?? 1,
     uSCurveCustom: p.amount ? 1 : 0,
     uSCurve: p.amount ? Math.max(0, COLOR_S + (p.sCurve - COLOR_S) * a) : COLOR_S,
+    // The Adobe profiles' tone correction fades in with the Amount, like their look.
+    uBaseFix: p.adobeBase ? Math.min(a, 1) : 0,
+    uBaseKnots: adobeBaseKnotUniform(p.tone ?? 'color', baselineEv),
+    uChromaKnots: adobeChromaKnotUniform(p.tone ?? 'color'),
     uFilmLut: on(p.look?.filmLut),
     uFilmLutAmount: a,
   };

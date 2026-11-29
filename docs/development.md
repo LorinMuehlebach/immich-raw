@@ -17,6 +17,10 @@ The [try-it demo](../deploy/demo/README.md) is the same instance from the publis
 photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checkout instead.
 
 - `npm test`: unit tests (vitest); `npm run check`: type checks.
+- `node e2e/probe-versions.mjs`: renders the recipes every edit version saved
+  (`packages/recipe/src/fixtures/versions/`) with the current WebGL2 pipeline in headless Chromium
+  and compares them with that version's golden pixels. Run it after any change to rendering; see
+  "Edit versions" in [CLAUDE.md](../CLAUDE.md). Needs `npx playwright-core install chromium` once.
 - `node e2e/probe-pipeline.mjs`: renders synthetic images with the WebGL2 pipeline in headless
   Chromium, without Immich (creative LUT, DNG lens shading). Needs `npx playwright-core install
   chromium` once; it runs on software WebGL (SwiftShader).
@@ -33,6 +37,9 @@ photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checko
 - `node e2e/probe-profiles.mjs <out-dir> <asset-ids>`: the profiles: the tone-only ones against a
   baseline build, the Fujifilm Provia look against a RAF's own JPEG, contact sheets
   ([e2e/README.md](../e2e/README.md#variants)).
+- `node e2e/probe-hdr.mjs <out-dir>`: Merge to HDR on a generated bracket, against the editor's
+  Vite dev server on port 5183 (no Immich needed): exposures, alignment, noise, kept highlights and
+  the DNG decoding back; writes the reference shot and the merged photo as PNGs.
 - `node e2e/export.mjs <out-dir>`: the export options (PNG, TIFF, print size, file names), an album
   export as a ZIP (two photos at once), the export button for photos selected in Immich (including
   select all), a saved edit exported from its RAW, WebP, AVIF and JPEG XL with their metadata, and a

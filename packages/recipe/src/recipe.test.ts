@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PARAMS } from './params.ts';
-import { FUJI_PROFILE_IDS, PROFILES, isProfileId, profileInfo } from './profiles.ts';
+import { FUJI_PROFILE_IDS, PROFILES, isProfileId, profileIdOf, profileInfo } from './profiles.ts';
 import { canonicalJson, defaultRecipe, isDefaultRecipe, normalizeRecipe, recipeHash } from './recipe.ts';
 
 describe('defaultRecipe', () => {
@@ -16,6 +16,17 @@ describe('defaultRecipe', () => {
 });
 
 describe('normalizeRecipe', () => {
+  it('applies DNG lens shading in new edits only (older ones were saved without it)', () => {
+    expect(defaultRecipe().lens.shading).toBe(true);
+    expect(normalizeRecipe({}).lens.shading).toBe(true);
+    const old = normalizeRecipe({ schema: 1, lens: { profile: true, removeCA: true } });
+    expect(old.lens.profile).toBe(true);
+    expect('shading' in old.lens).toBe(false);
+    expect(normalizeRecipe({ schema: 1 }).lens.shading).toBeUndefined();
+    expect(normalizeRecipe({ schema: 1, lens: { profile: true, shading: true } }).lens.shading).toBe(true);
+    expect('shading' in normalizeRecipe({ schema: 1, lens: { profile: true, shading: 'yes' } }).lens).toBe(false);
+  });
+
   it('fills missing fields and clamps out-of-range numbers', () => {
     const r = normalizeRecipe({ basic: { exposure: 9, shadows: -40 }, profile: 'nope', crop: { w: 2, rotate90: 5 } });
     expect(r.basic.exposure).toBe(PARAMS.exposure.max);
@@ -102,11 +113,11 @@ describe('tone curve', () => {
 });
 
 describe('profiles', () => {
-  it('lists every profile once, in both groups', () => {
+  it('lists every profile once, in its group', () => {
     const ids = PROFILES.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(PROFILES.filter((p) => p.group === 'fuji').map((p) => p.id)).toEqual([...FUJI_PROFILE_IDS]);
-    expect(PROFILES.filter((p) => p.group === 'basic').map((p) => p.id)).toEqual(['color', 'vivid', 'portrait', 'landscape', 'neutral', 'monochrome', 'linear']);
+    expect(PROFILES.filter((p) => p.group === 'basic').map((p) => p.id)).toEqual(['color', 'standard', 'vivid', 'portrait', 'landscape', 'neutral', 'monochrome', 'linear']);
     expect(isProfileId('fuji-classic-chrome')).toBe(true);
     expect(isProfileId('fuji-acros')).toBe(false);
     expect(isProfileId(3)).toBe(false);
@@ -115,6 +126,16 @@ describe('profiles', () => {
   it('gives an Amount to the looks only', () => {
     expect(PROFILES.filter((p) => p.amount).map((p) => p.id)).toEqual(['vivid', 'portrait', 'landscape', ...FUJI_PROFILE_IDS]);
     expect(profileInfo('fuji-provia')).toMatchObject({ label: 'Provia/Standard', download: true });
+    // Color and Standard are built in and have no Amount.
+    expect(profileInfo('color')).toMatchObject({ label: 'Color', download: false, amount: false });
+    expect(profileInfo('standard')).toMatchObject({ label: 'Standard', download: false, amount: false });
+  });
+
+  it('reads the names an earlier version stored for Color and Standard', () => {
+    expect(profileIdOf('adobe-color')).toBe('color');
+    expect(profileIdOf('adobe-standard')).toBe('standard');
+    expect(profileIdOf('fuji-acros')).toBeNull();
+    expect(normalizeRecipe({ profile: 'adobe-standard' }).profile).toBe('standard');
   });
 
   it('keeps every known profile when normalising, and defaults the Amount to 100', () => {

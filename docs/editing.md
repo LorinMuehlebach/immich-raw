@@ -13,6 +13,11 @@ vibrance and saturation.
 photo. Shift+double-click a slider name to set only that slider. The gear next to Auto sets how it
 behaves.
 
+**HDR** (under Tone, not in Lightroom) compresses a wide range: the brightest and darkest areas
+move towards the midtones, the detail stays. Auto tone takes it into account, and
+Shift+double-click on its name picks an amount that fits the photo. It is meant for
+[merged brackets](hdr.md) and for RAWs with more range than the screen shows.
+
 The editor with Basic open is on [Getting started](getting-started.md#2-edit-in-the-browser).
 
 ## Profiles
@@ -23,6 +28,12 @@ Neg., Eterna, Eterna Bleach Bypass) for photos from any camera.
 - Vivid, Portrait, Landscape and the film looks have an Amount slider (0 to 200 %).
 - A Fujifilm RAW opens with the film simulation it was shot with. Acros and the other monochrome
   simulations open as Monochrome, with a B&W mix for the red, yellow or green filter.
+- While a Fujifilm RAW loads, the picture on screen is the camera's own JPEG, which every RAF carries in
+  its first few megabytes: it shows as soon as those have arrived, before the rest of the file has
+  downloaded and well before the RAW is decoded. Other RAWs show Immich's preview as before. The
+  **Camera** section at the bottom of the right-hand panels lists what the camera wrote about the
+  shot (film simulation, dynamic range, white balance, sharpness, highlight and shadow tone, grain,
+  Color Chrome and more); it is read only.
 - Lightroom's names for these profiles ("Adobe Vivid", "Camera CLASSIC CHROME") are recognised when
   importing presets and sidecars ([Lightroom import](lightroom.md)).
 
@@ -88,8 +99,10 @@ it at 100 % (double-click the photo, or Z).
 - Manual distortion, defringe and lens vignetting.
 - Lens shading of phones and drones: the gain maps a DNG carries for its dark, tinted corners
   (GainMap) are applied with the profile, on top of a Lensfun profile too. The profile's
-  **Vignetting** slider scales them like the vignetting (0 turns them off). Defective pixels a DNG
-  lists (FixBadPixels) are not fixed.
+  **Vignetting** slider scales them like the vignetting (0 turns them off), and **Lens Shading
+  from the DNG** turns them off or on. Edits saved before immich-raw applied lens shading keep it
+  off, so they look as they did; tick it to add it. Defective pixels a DNG lists (FixBadPixels)
+  are not fixed.
 
 ![Lens Corrections: the correction built into a Leica DNG removes the dark corners](images/editing/lens.jpg)
 
@@ -137,6 +150,32 @@ R opens the crop tool: aspect presets (X swaps the orientation), the angle, and 
 (Ctrl+[ and Ctrl+]). Enter or R closes it.
 
 ![The crop tool with a square crop and a slight angle](images/editing/crop.jpg)
+
+## JPEGs and other photos that aren't RAWs
+
+JPEG, PNG, WebP, HEIC and other photos without a RAW open in the editor too, but they won't edit as
+well. The camera has already set their white balance, contrast and sharpening, and kept only 8 bits
+per colour, so big changes to exposure, highlights or shadows show banding and blown-out areas
+sooner. The editor says so the first time you open one, and the title shows "JPEG, not a RAW" (or
+PNG, HEIC, ...).
+
+What's different from a RAW:
+
+- They start as they are: the profile **None (as shot)**, and no sharpening, noise reduction or lens
+  profile. The camera did those already; you can still add them.
+- White balance starts at As Shot, which reads as about 6500 K (daylight). Lower values warm the
+  photo, higher ones cool it.
+- Clipped highlights can't be recovered: the detail isn't in the file.
+- Convert to DNG isn't offered: there is no sensor data to keep.
+- Chrome, Edge and Firefox can't read HEIC (iPhone) or TIFF files. For those the editor works on
+  Immich's full-size JPEG of the photo and says so every time; without full-size previews turned
+  on in Immich's settings, that's the 1440 px preview. Safari reads HEIC itself.
+- Wide-gamut colours (Display P3 on phones) are reduced to sRGB.
+- The filmstrip lists RAWs only, and the stack window and the auto-stack page open only RAWs in the
+  editor. Open such a photo from Immich instead.
+
+Saving works as for a RAW: the edit is stored with the photo, and the JPEG of your edit is stacked
+on top of it.
 
 ## Next
 

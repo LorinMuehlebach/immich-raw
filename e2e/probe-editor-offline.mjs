@@ -60,6 +60,13 @@ try {
 
   const lensLabel = await page.evaluate(() => globalThis.__editor.lensInfo?.profile ?? null);
   check('the lens panel names the shading', lensLabel === 'Lens shading from the DNG', String(lensLabel));
+  // Measured with the Linear profile: a look table would move green and blue with the redder red.
+  const profile = await page.evaluate(() => {
+    const ed = globalThis.__editor;
+    const was = ed.recipe.profile;
+    ed.recipe.profile = 'linear';
+    return was;
+  });
   const shaded = await ratios();
   // Raw red gain about 1.9 at the left, 1.1 at the right: after the tone curve the left's R/G
   // is clearly above the right's, green and blue alike on both sides.
@@ -76,6 +83,18 @@ try {
   await page.evaluate(() => {
     globalThis.__editor.recipe.lens.profileVignetting = 100;
   });
+  // The Lens Shading checkbox (edits saved before shading was applied have it off).
+  await page.locator('button.toggle', { hasText: 'Lens Corrections' }).click();
+  const box = page.getByLabel('Lens Shading from the DNG');
+  check('the Lens Shading checkbox is on for a new edit', await box.isChecked());
+  await box.uncheck();
+  const unticked = await ratios();
+  check('unticking it takes the shading off', Math.abs(unticked.left / unticked.right - 1) < 0.03 && !('shading' in (await page.evaluate(() => globalThis.__editor.recipe.lens))), JSON.stringify(unticked));
+  await box.check();
+  check('ticking it brings the shading back', Math.abs((await ratios()).left - shaded.left) < 0.01);
+  await page.evaluate((was) => {
+    globalThis.__editor.recipe.profile = was;
+  }, profile);
 
   // ---- Creative LUT through the Basic panel.
   const lutSelect = page.getByLabel('Creative LUT');

@@ -36,7 +36,8 @@ try {
   check('LUT 0 % is off', near(r.lut0.all, r.base.all, 0.01));
   check('wide-gamut 16-bit export: LUT 100 % changes it, 0 % does not', !near(r.wideLut100.all, r.wideBase.all, 20) && near(r.wideLut0.all, r.wideBase.all, 0.01));
   check('a removed LUT renders as without one', near(r.lutRemoved.all, r.base.all, 0.01));
-  check('shading brightens red on the left only', r.shade.left[0] > r.base.left[0] + 10 && near(r.shade.left.slice(1), r.base.left.slice(1), 1) && near(r.shade.right, r.base.right, 1));
+  check('shading brightens red on the left only', r.shade.left[0] > r.linear.left[0] + 10 && near(r.shade.left.slice(1), r.linear.left.slice(1), 1) && near(r.shade.right, r.linear.right, 1));
+  check('an edit saved without lens shading renders without it', near(r.shadeOlder.all, r.base.all, 0.01));
   check('profile Vignetting 0 turns shading off', near(r.shadeOff.all, r.base.all, 0.01));
   check('lens profile off turns shading off', near(r.shadeNoProfile.all, r.base.all, 0.01));
   check('no shading after the lens data is cleared', near(r.shadeCleared.all, r.base.all, 0.01));

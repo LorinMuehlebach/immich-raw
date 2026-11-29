@@ -1,0 +1,2065 @@
+{
+ "default": {
+  "schema": 1,
+  "version": 1,
+  "app": "immich-raw@0.1.0",
+  "profile": "color",
+  "wb": {
+   "mode": "asShot",
+   "temp": 5500,
+   "tint": 0
+  },
+  "basic": {
+   "exposure": 0,
+   "contrast": 0,
+   "highlights": 0,
+   "shadows": 0,
+   "whites": 0,
+   "blacks": 0,
+   "hdr": 0,
+   "texture": 0,
+   "clarity": 0,
+   "dehaze": 0,
+   "vibrance": 0,
+   "saturation": 0
+  },
+  "toneCurve": {
+   "parametric": {
+    "highlights": 0,
+    "lights": 0,
+    "darks": 0,
+    "shadows": 0,
+    "shadowSplit": 25,
+    "midtoneSplit": 50,
+    "highlightSplit": 75
+   },
+   "point": {
+    "master": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "red": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "green": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "blue": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ]
+   }
+  },
+  "detail": {
+   "sharpenAmount": 40,
+   "sharpenRadius": 1,
+   "sharpenDetail": 25,
+   "sharpenMasking": 0,
+   "nrLuminance": 0,
+   "nrLuminanceDetail": 50,
+   "nrLuminanceContrast": 0,
+   "nrColor": 25,
+   "nrColorDetail": 50,
+   "nrColorSmoothness": 50
+  },
+  "effects": {
+   "vignetteStyle": "highlight",
+   "vignetteAmount": 0,
+   "vignetteMidpoint": 50,
+   "vignetteRoundness": 0,
+   "vignetteFeather": 50,
+   "vignetteHighlights": 0,
+   "grainAmount": 0,
+   "grainSize": 25,
+   "grainRoughness": 50
+  },
+  "lens": {
+   "profile": true,
+   "lensId": "",
+   "removeCA": true,
+   "profileDistortion": 100,
+   "profileVignetting": 100,
+   "distortion": 0,
+   "vignetting": 0,
+   "vignetteMidpoint": 50,
+   "defringePurple": 0,
+   "defringePurpleLo": 30,
+   "defringePurpleHi": 70,
+   "defringeGreen": 0,
+   "defringeGreenLo": 40,
+   "defringeGreenHi": 60
+  },
+  "transform": {
+   "constrain": false,
+   "vertical": 0,
+   "horizontal": 0,
+   "rotate": 0,
+   "aspect": 0,
+   "scale": 100,
+   "offsetX": 0,
+   "offsetY": 0
+  },
+  "crop": {
+   "cx": 0.5,
+   "cy": 0.5,
+   "w": 1,
+   "h": 1,
+   "angle": 0,
+   "rotate90": 0,
+   "aspect": "original",
+   "portrait": false
+  },
+  "masks": [],
+  "profileAmount": 100,
+  "colorMixer": {
+   "hue": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "saturation": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "luminance": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   }
+  },
+  "bwMix": {
+   "red": 0,
+   "orange": 0,
+   "yellow": 0,
+   "green": 0,
+   "aqua": 0,
+   "blue": 0,
+   "purple": 0,
+   "magenta": 0
+  },
+  "colorGrading": {
+   "shadows": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "midtones": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "highlights": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "global": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "blending": 50,
+   "balance": 0
+  },
+  "calibration": {
+   "shadowTint": 0,
+   "redHue": 0,
+   "redSaturation": 0,
+   "greenHue": 0,
+   "greenSaturation": 0,
+   "blueHue": 0,
+   "blueSaturation": 0
+  }
+ },
+ "basic": {
+  "schema": 1,
+  "version": 1,
+  "app": "immich-raw@0.1.0",
+  "profile": "color",
+  "wb": {
+   "mode": "custom",
+   "temp": 6100,
+   "tint": 12
+  },
+  "basic": {
+   "exposure": 0.7,
+   "contrast": 25,
+   "highlights": -60,
+   "shadows": 45,
+   "whites": 10,
+   "blacks": -15,
+   "hdr": 0,
+   "texture": 20,
+   "clarity": 15,
+   "dehaze": 10,
+   "vibrance": 20,
+   "saturation": -10
+  },
+  "toneCurve": {
+   "parametric": {
+    "highlights": 0,
+    "lights": 0,
+    "darks": 0,
+    "shadows": 0,
+    "shadowSplit": 25,
+    "midtoneSplit": 50,
+    "highlightSplit": 75
+   },
+   "point": {
+    "master": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "red": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "green": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "blue": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ]
+   }
+  },
+  "detail": {
+   "sharpenAmount": 40,
+   "sharpenRadius": 1,
+   "sharpenDetail": 25,
+   "sharpenMasking": 0,
+   "nrLuminance": 0,
+   "nrLuminanceDetail": 50,
+   "nrLuminanceContrast": 0,
+   "nrColor": 25,
+   "nrColorDetail": 50,
+   "nrColorSmoothness": 50
+  },
+  "effects": {
+   "vignetteStyle": "highlight",
+   "vignetteAmount": 0,
+   "vignetteMidpoint": 50,
+   "vignetteRoundness": 0,
+   "vignetteFeather": 50,
+   "vignetteHighlights": 0,
+   "grainAmount": 0,
+   "grainSize": 25,
+   "grainRoughness": 50
+  },
+  "lens": {
+   "profile": true,
+   "lensId": "",
+   "removeCA": true,
+   "profileDistortion": 100,
+   "profileVignetting": 100,
+   "distortion": 0,
+   "vignetting": 0,
+   "vignetteMidpoint": 50,
+   "defringePurple": 0,
+   "defringePurpleLo": 30,
+   "defringePurpleHi": 70,
+   "defringeGreen": 0,
+   "defringeGreenLo": 40,
+   "defringeGreenHi": 60
+  },
+  "transform": {
+   "constrain": false,
+   "vertical": 0,
+   "horizontal": 0,
+   "rotate": 0,
+   "aspect": 0,
+   "scale": 100,
+   "offsetX": 0,
+   "offsetY": 0
+  },
+  "crop": {
+   "cx": 0.5,
+   "cy": 0.5,
+   "w": 1,
+   "h": 1,
+   "angle": 0,
+   "rotate90": 0,
+   "aspect": "original",
+   "portrait": false
+  },
+  "masks": [],
+  "profileAmount": 100,
+  "colorMixer": {
+   "hue": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "saturation": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "luminance": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   }
+  },
+  "bwMix": {
+   "red": 0,
+   "orange": 0,
+   "yellow": 0,
+   "green": 0,
+   "aqua": 0,
+   "blue": 0,
+   "purple": 0,
+   "magenta": 0
+  },
+  "colorGrading": {
+   "shadows": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "midtones": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "highlights": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "global": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "blending": 50,
+   "balance": 0
+  },
+  "calibration": {
+   "shadowTint": 0,
+   "redHue": 0,
+   "redSaturation": 0,
+   "greenHue": 0,
+   "greenSaturation": 0,
+   "blueHue": 0,
+   "blueSaturation": 0
+  }
+ },
+ "tone": {
+  "schema": 1,
+  "version": 1,
+  "app": "immich-raw@0.1.0",
+  "profile": "color",
+  "wb": {
+   "mode": "asShot",
+   "temp": 5500,
+   "tint": 0
+  },
+  "basic": {
+   "exposure": 0,
+   "contrast": 0,
+   "highlights": 0,
+   "shadows": 0,
+   "whites": 0,
+   "blacks": 0,
+   "hdr": 0,
+   "texture": 0,
+   "clarity": 0,
+   "dehaze": 0,
+   "vibrance": 0,
+   "saturation": 0
+  },
+  "toneCurve": {
+   "parametric": {
+    "highlights": -20,
+    "lights": 10,
+    "darks": 15,
+    "shadows": -10,
+    "shadowSplit": 25,
+    "midtoneSplit": 50,
+    "highlightSplit": 75
+   },
+   "point": {
+    "master": [
+     [
+      0,
+      10
+     ],
+     [
+      64,
+      50
+     ],
+     [
+      192,
+      210
+     ],
+     [
+      255,
+      245
+     ]
+    ],
+    "red": [
+     [
+      0,
+      0
+     ],
+     [
+      128,
+      140
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "green": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "blue": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ]
+   }
+  },
+  "detail": {
+   "sharpenAmount": 40,
+   "sharpenRadius": 1,
+   "sharpenDetail": 25,
+   "sharpenMasking": 0,
+   "nrLuminance": 0,
+   "nrLuminanceDetail": 50,
+   "nrLuminanceContrast": 0,
+   "nrColor": 25,
+   "nrColorDetail": 50,
+   "nrColorSmoothness": 50
+  },
+  "effects": {
+   "vignetteStyle": "highlight",
+   "vignetteAmount": 0,
+   "vignetteMidpoint": 50,
+   "vignetteRoundness": 0,
+   "vignetteFeather": 50,
+   "vignetteHighlights": 0,
+   "grainAmount": 0,
+   "grainSize": 25,
+   "grainRoughness": 50
+  },
+  "lens": {
+   "profile": true,
+   "lensId": "",
+   "removeCA": true,
+   "profileDistortion": 100,
+   "profileVignetting": 100,
+   "distortion": 0,
+   "vignetting": 0,
+   "vignetteMidpoint": 50,
+   "defringePurple": 0,
+   "defringePurpleLo": 30,
+   "defringePurpleHi": 70,
+   "defringeGreen": 0,
+   "defringeGreenLo": 40,
+   "defringeGreenHi": 60
+  },
+  "transform": {
+   "constrain": false,
+   "vertical": 0,
+   "horizontal": 0,
+   "rotate": 0,
+   "aspect": 0,
+   "scale": 100,
+   "offsetX": 0,
+   "offsetY": 0
+  },
+  "crop": {
+   "cx": 0.5,
+   "cy": 0.5,
+   "w": 1,
+   "h": 1,
+   "angle": 0,
+   "rotate90": 0,
+   "aspect": "original",
+   "portrait": false
+  },
+  "masks": [],
+  "profileAmount": 80,
+  "colorMixer": {
+   "hue": {
+    "red": 0,
+    "orange": -10,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "saturation": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 30,
+    "purple": 0,
+    "magenta": 0
+   },
+   "luminance": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": -25,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   }
+  },
+  "bwMix": {
+   "red": 0,
+   "orange": 0,
+   "yellow": 0,
+   "green": 0,
+   "aqua": 0,
+   "blue": 0,
+   "purple": 0,
+   "magenta": 0
+  },
+  "colorGrading": {
+   "shadows": {
+    "hue": 220,
+    "sat": 25,
+    "lum": -5
+   },
+   "midtones": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "highlights": {
+    "hue": 40,
+    "sat": 20,
+    "lum": 5
+   },
+   "global": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "blending": 50,
+   "balance": 0
+  },
+  "calibration": {
+   "shadowTint": 0,
+   "redHue": 10,
+   "redSaturation": 0,
+   "greenHue": 0,
+   "greenSaturation": 0,
+   "blueHue": 0,
+   "blueSaturation": 15
+  }
+ },
+ "monochrome": {
+  "schema": 1,
+  "version": 1,
+  "app": "immich-raw@0.1.0",
+  "profile": "monochrome",
+  "wb": {
+   "mode": "asShot",
+   "temp": 5500,
+   "tint": 0
+  },
+  "basic": {
+   "exposure": 0,
+   "contrast": 0,
+   "highlights": 0,
+   "shadows": 0,
+   "whites": 0,
+   "blacks": 0,
+   "hdr": 0,
+   "texture": 0,
+   "clarity": 0,
+   "dehaze": 0,
+   "vibrance": 0,
+   "saturation": 0
+  },
+  "toneCurve": {
+   "parametric": {
+    "highlights": 0,
+    "lights": 0,
+    "darks": 0,
+    "shadows": 0,
+    "shadowSplit": 25,
+    "midtoneSplit": 50,
+    "highlightSplit": 75
+   },
+   "point": {
+    "master": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "red": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "green": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "blue": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ]
+   }
+  },
+  "detail": {
+   "sharpenAmount": 40,
+   "sharpenRadius": 1,
+   "sharpenDetail": 25,
+   "sharpenMasking": 0,
+   "nrLuminance": 0,
+   "nrLuminanceDetail": 50,
+   "nrLuminanceContrast": 0,
+   "nrColor": 25,
+   "nrColorDetail": 50,
+   "nrColorSmoothness": 50
+  },
+  "effects": {
+   "vignetteStyle": "highlight",
+   "vignetteAmount": 0,
+   "vignetteMidpoint": 50,
+   "vignetteRoundness": 0,
+   "vignetteFeather": 50,
+   "vignetteHighlights": 0,
+   "grainAmount": 0,
+   "grainSize": 25,
+   "grainRoughness": 50
+  },
+  "lens": {
+   "profile": true,
+   "lensId": "",
+   "removeCA": true,
+   "profileDistortion": 100,
+   "profileVignetting": 100,
+   "distortion": 0,
+   "vignetting": 0,
+   "vignetteMidpoint": 50,
+   "defringePurple": 0,
+   "defringePurpleLo": 30,
+   "defringePurpleHi": 70,
+   "defringeGreen": 0,
+   "defringeGreenLo": 40,
+   "defringeGreenHi": 60
+  },
+  "transform": {
+   "constrain": false,
+   "vertical": 0,
+   "horizontal": 0,
+   "rotate": 0,
+   "aspect": 0,
+   "scale": 100,
+   "offsetX": 0,
+   "offsetY": 0
+  },
+  "crop": {
+   "cx": 0.5,
+   "cy": 0.5,
+   "w": 1,
+   "h": 1,
+   "angle": 0,
+   "rotate90": 0,
+   "aspect": "original",
+   "portrait": false
+  },
+  "masks": [],
+  "profileAmount": 100,
+  "colorMixer": {
+   "hue": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "saturation": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "luminance": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   }
+  },
+  "bwMix": {
+   "red": 30,
+   "orange": 0,
+   "yellow": 0,
+   "green": 0,
+   "aqua": 0,
+   "blue": -40,
+   "purple": 0,
+   "magenta": 0
+  },
+  "colorGrading": {
+   "shadows": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "midtones": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "highlights": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "global": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "blending": 50,
+   "balance": 0
+  },
+  "calibration": {
+   "shadowTint": 0,
+   "redHue": 0,
+   "redSaturation": 0,
+   "greenHue": 0,
+   "greenSaturation": 0,
+   "blueHue": 0,
+   "blueSaturation": 0
+  }
+ },
+ "geometry": {
+  "schema": 1,
+  "version": 1,
+  "app": "immich-raw@0.1.0",
+  "profile": "color",
+  "wb": {
+   "mode": "asShot",
+   "temp": 5500,
+   "tint": 0
+  },
+  "basic": {
+   "exposure": 0,
+   "contrast": 0,
+   "highlights": 0,
+   "shadows": 0,
+   "whites": 0,
+   "blacks": 0,
+   "hdr": 0,
+   "texture": 0,
+   "clarity": 0,
+   "dehaze": 0,
+   "vibrance": 0,
+   "saturation": 0
+  },
+  "toneCurve": {
+   "parametric": {
+    "highlights": 0,
+    "lights": 0,
+    "darks": 0,
+    "shadows": 0,
+    "shadowSplit": 25,
+    "midtoneSplit": 50,
+    "highlightSplit": 75
+   },
+   "point": {
+    "master": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "red": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "green": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "blue": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ]
+   }
+  },
+  "detail": {
+   "sharpenAmount": 40,
+   "sharpenRadius": 1,
+   "sharpenDetail": 25,
+   "sharpenMasking": 0,
+   "nrLuminance": 0,
+   "nrLuminanceDetail": 50,
+   "nrLuminanceContrast": 0,
+   "nrColor": 25,
+   "nrColorDetail": 50,
+   "nrColorSmoothness": 50
+  },
+  "effects": {
+   "vignetteStyle": "highlight",
+   "vignetteAmount": 0,
+   "vignetteMidpoint": 50,
+   "vignetteRoundness": 0,
+   "vignetteFeather": 50,
+   "vignetteHighlights": 0,
+   "grainAmount": 0,
+   "grainSize": 25,
+   "grainRoughness": 50
+  },
+  "lens": {
+   "profile": true,
+   "lensId": "",
+   "removeCA": true,
+   "profileDistortion": 100,
+   "profileVignetting": 100,
+   "distortion": 15,
+   "vignetting": 30,
+   "vignetteMidpoint": 50,
+   "defringePurple": 0,
+   "defringePurpleLo": 30,
+   "defringePurpleHi": 70,
+   "defringeGreen": 0,
+   "defringeGreenLo": 40,
+   "defringeGreenHi": 60
+  },
+  "transform": {
+   "constrain": true,
+   "vertical": -20,
+   "horizontal": 10,
+   "rotate": 1.5,
+   "aspect": 0,
+   "scale": 105,
+   "offsetX": 0,
+   "offsetY": 0
+  },
+  "crop": {
+   "cx": 0.45,
+   "cy": 0.55,
+   "w": 0.7,
+   "h": 0.6,
+   "angle": 3.5,
+   "rotate90": 1,
+   "aspect": "free",
+   "portrait": false
+  },
+  "masks": [],
+  "profileAmount": 100,
+  "colorMixer": {
+   "hue": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "saturation": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "luminance": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   }
+  },
+  "bwMix": {
+   "red": 0,
+   "orange": 0,
+   "yellow": 0,
+   "green": 0,
+   "aqua": 0,
+   "blue": 0,
+   "purple": 0,
+   "magenta": 0
+  },
+  "colorGrading": {
+   "shadows": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "midtones": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "highlights": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "global": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "blending": 50,
+   "balance": 0
+  },
+  "calibration": {
+   "shadowTint": 0,
+   "redHue": 0,
+   "redSaturation": 0,
+   "greenHue": 0,
+   "greenSaturation": 0,
+   "blueHue": 0,
+   "blueSaturation": 0
+  }
+ },
+ "effects": {
+  "schema": 1,
+  "version": 1,
+  "app": "immich-raw@0.1.0",
+  "profile": "color",
+  "wb": {
+   "mode": "asShot",
+   "temp": 5500,
+   "tint": 0
+  },
+  "basic": {
+   "exposure": 0,
+   "contrast": 0,
+   "highlights": 0,
+   "shadows": 0,
+   "whites": 0,
+   "blacks": 0,
+   "hdr": 0,
+   "texture": 0,
+   "clarity": 0,
+   "dehaze": 0,
+   "vibrance": 0,
+   "saturation": 0
+  },
+  "toneCurve": {
+   "parametric": {
+    "highlights": 0,
+    "lights": 0,
+    "darks": 0,
+    "shadows": 0,
+    "shadowSplit": 25,
+    "midtoneSplit": 50,
+    "highlightSplit": 75
+   },
+   "point": {
+    "master": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "red": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "green": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "blue": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ]
+   }
+  },
+  "detail": {
+   "sharpenAmount": 60,
+   "sharpenRadius": 1,
+   "sharpenDetail": 25,
+   "sharpenMasking": 0,
+   "nrLuminance": 30,
+   "nrLuminanceDetail": 50,
+   "nrLuminanceContrast": 0,
+   "nrColor": 40,
+   "nrColorDetail": 50,
+   "nrColorSmoothness": 50
+  },
+  "effects": {
+   "vignetteStyle": "highlight",
+   "vignetteAmount": -30,
+   "vignetteMidpoint": 40,
+   "vignetteRoundness": 0,
+   "vignetteFeather": 50,
+   "vignetteHighlights": 0,
+   "grainAmount": 25,
+   "grainSize": 25,
+   "grainRoughness": 50
+  },
+  "lens": {
+   "profile": true,
+   "lensId": "",
+   "removeCA": true,
+   "profileDistortion": 100,
+   "profileVignetting": 100,
+   "distortion": 0,
+   "vignetting": 0,
+   "vignetteMidpoint": 50,
+   "defringePurple": 0,
+   "defringePurpleLo": 30,
+   "defringePurpleHi": 70,
+   "defringeGreen": 0,
+   "defringeGreenLo": 40,
+   "defringeGreenHi": 60
+  },
+  "transform": {
+   "constrain": false,
+   "vertical": 0,
+   "horizontal": 0,
+   "rotate": 0,
+   "aspect": 0,
+   "scale": 100,
+   "offsetX": 0,
+   "offsetY": 0
+  },
+  "crop": {
+   "cx": 0.5,
+   "cy": 0.5,
+   "w": 1,
+   "h": 1,
+   "angle": 0,
+   "rotate90": 0,
+   "aspect": "original",
+   "portrait": false
+  },
+  "masks": [],
+  "profileAmount": 100,
+  "colorMixer": {
+   "hue": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "saturation": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "luminance": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   }
+  },
+  "bwMix": {
+   "red": 0,
+   "orange": 0,
+   "yellow": 0,
+   "green": 0,
+   "aqua": 0,
+   "blue": 0,
+   "purple": 0,
+   "magenta": 0
+  },
+  "colorGrading": {
+   "shadows": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "midtones": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "highlights": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "global": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "blending": 50,
+   "balance": 0
+  },
+  "calibration": {
+   "shadowTint": 0,
+   "redHue": 0,
+   "redSaturation": 0,
+   "greenHue": 0,
+   "greenSaturation": 0,
+   "blueHue": 0,
+   "blueSaturation": 0
+  }
+ },
+ "masks": {
+  "schema": 1,
+  "version": 1,
+  "app": "immich-raw@0.1.0",
+  "profile": "color",
+  "wb": {
+   "mode": "asShot",
+   "temp": 5500,
+   "tint": 0
+  },
+  "basic": {
+   "exposure": 0,
+   "contrast": 0,
+   "highlights": 0,
+   "shadows": 0,
+   "whites": 0,
+   "blacks": 0,
+   "hdr": 0,
+   "texture": 0,
+   "clarity": 0,
+   "dehaze": 0,
+   "vibrance": 0,
+   "saturation": 0
+  },
+  "toneCurve": {
+   "parametric": {
+    "highlights": 0,
+    "lights": 0,
+    "darks": 0,
+    "shadows": 0,
+    "shadowSplit": 25,
+    "midtoneSplit": 50,
+    "highlightSplit": 75
+   },
+   "point": {
+    "master": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "red": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "green": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "blue": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ]
+   }
+  },
+  "detail": {
+   "sharpenAmount": 40,
+   "sharpenRadius": 1,
+   "sharpenDetail": 25,
+   "sharpenMasking": 0,
+   "nrLuminance": 0,
+   "nrLuminanceDetail": 50,
+   "nrLuminanceContrast": 0,
+   "nrColor": 25,
+   "nrColorDetail": 50,
+   "nrColorSmoothness": 50
+  },
+  "effects": {
+   "vignetteStyle": "highlight",
+   "vignetteAmount": 0,
+   "vignetteMidpoint": 50,
+   "vignetteRoundness": 0,
+   "vignetteFeather": 50,
+   "vignetteHighlights": 0,
+   "grainAmount": 0,
+   "grainSize": 25,
+   "grainRoughness": 50
+  },
+  "lens": {
+   "profile": true,
+   "lensId": "",
+   "removeCA": true,
+   "profileDistortion": 100,
+   "profileVignetting": 100,
+   "distortion": 0,
+   "vignetting": 0,
+   "vignetteMidpoint": 50,
+   "defringePurple": 0,
+   "defringePurpleLo": 30,
+   "defringePurpleHi": 70,
+   "defringeGreen": 0,
+   "defringeGreenLo": 40,
+   "defringeGreenHi": 60
+  },
+  "transform": {
+   "constrain": false,
+   "vertical": 0,
+   "horizontal": 0,
+   "rotate": 0,
+   "aspect": 0,
+   "scale": 100,
+   "offsetX": 0,
+   "offsetY": 0
+  },
+  "crop": {
+   "cx": 0.5,
+   "cy": 0.5,
+   "w": 1,
+   "h": 1,
+   "angle": 0,
+   "rotate90": 0,
+   "aspect": "original",
+   "portrait": false
+  },
+  "masks": [
+   {
+    "id": "mask0001",
+    "name": "Sky",
+    "visible": true,
+    "amount": 100,
+    "components": [
+     {
+      "id": "comp0001",
+      "mode": "add",
+      "invert": false,
+      "kind": "linear",
+      "x0": 0.5,
+      "y0": 0.2,
+      "x1": 0.5,
+      "y1": 0.45
+     }
+    ],
+    "adjust": {
+     "temp": 0,
+     "tint": 0,
+     "exposure": -0.8,
+     "contrast": 0,
+     "highlights": 0,
+     "shadows": 0,
+     "whites": 0,
+     "blacks": 0,
+     "texture": 0,
+     "clarity": 0,
+     "dehaze": 0,
+     "hue": 0,
+     "saturation": 20,
+     "sharpness": 0,
+     "colorHue": 0,
+     "colorSat": 0
+    },
+    "edge": {
+     "offset": 0,
+     "feather": 0,
+     "smooth": 0
+    }
+   },
+   {
+    "id": "mask0002",
+    "name": "Spot",
+    "visible": true,
+    "amount": 100,
+    "components": [
+     {
+      "id": "comp0002",
+      "mode": "add",
+      "invert": false,
+      "kind": "radial",
+      "cx": 0.5,
+      "cy": 0.33,
+      "rx": 0.2,
+      "ry": 0.15,
+      "angle": 0,
+      "feather": 50
+     }
+    ],
+    "adjust": {
+     "temp": 0,
+     "tint": 0,
+     "exposure": 0.5,
+     "contrast": 15,
+     "highlights": 0,
+     "shadows": 0,
+     "whites": 0,
+     "blacks": 0,
+     "texture": 0,
+     "clarity": 0,
+     "dehaze": 0,
+     "hue": 0,
+     "saturation": 0,
+     "sharpness": 0,
+     "colorHue": 0,
+     "colorSat": 0
+    },
+    "edge": {
+     "offset": 0,
+     "feather": 0,
+     "smooth": 0
+    }
+   },
+   {
+    "id": "mask0003",
+    "name": "Brights",
+    "visible": true,
+    "amount": 100,
+    "components": [
+     {
+      "id": "comp0003",
+      "mode": "add",
+      "invert": false,
+      "kind": "luminance",
+      "lo": 50,
+      "hi": 100,
+      "smooth": 20
+     }
+    ],
+    "adjust": {
+     "temp": 0,
+     "tint": 0,
+     "exposure": 0,
+     "contrast": 0,
+     "highlights": -40,
+     "shadows": 0,
+     "whites": 0,
+     "blacks": 0,
+     "texture": 0,
+     "clarity": 0,
+     "dehaze": 0,
+     "hue": 0,
+     "saturation": 0,
+     "sharpness": 0,
+     "colorHue": 0,
+     "colorSat": 0
+    },
+    "edge": {
+     "offset": 0,
+     "feather": 0,
+     "smooth": 0
+    }
+   }
+  ],
+  "profileAmount": 100,
+  "colorMixer": {
+   "hue": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "saturation": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "luminance": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   }
+  },
+  "bwMix": {
+   "red": 0,
+   "orange": 0,
+   "yellow": 0,
+   "green": 0,
+   "aqua": 0,
+   "blue": 0,
+   "purple": 0,
+   "magenta": 0
+  },
+  "colorGrading": {
+   "shadows": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "midtones": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "highlights": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "global": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "blending": 50,
+   "balance": 0
+  },
+  "calibration": {
+   "shadowTint": 0,
+   "redHue": 0,
+   "redSaturation": 0,
+   "greenHue": 0,
+   "greenSaturation": 0,
+   "blueHue": 0,
+   "blueSaturation": 0
+  }
+ },
+ "legacyNoVersion": {
+  "schema": 1,
+  "app": "immich-raw@0.1.0",
+  "profile": "color",
+  "wb": {
+   "mode": "custom",
+   "temp": 6100,
+   "tint": 12
+  },
+  "basic": {
+   "exposure": 0.7,
+   "contrast": 25,
+   "highlights": -60,
+   "shadows": 45,
+   "whites": 10,
+   "blacks": -15,
+   "hdr": 0,
+   "texture": 20,
+   "clarity": 15,
+   "dehaze": 10,
+   "vibrance": 20,
+   "saturation": -10
+  },
+  "toneCurve": {
+   "parametric": {
+    "highlights": 0,
+    "lights": 0,
+    "darks": 0,
+    "shadows": 0,
+    "shadowSplit": 25,
+    "midtoneSplit": 50,
+    "highlightSplit": 75
+   },
+   "point": {
+    "master": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "red": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "green": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "blue": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ]
+   }
+  },
+  "detail": {
+   "sharpenAmount": 40,
+   "sharpenRadius": 1,
+   "sharpenDetail": 25,
+   "sharpenMasking": 0,
+   "nrLuminance": 0,
+   "nrLuminanceDetail": 50,
+   "nrLuminanceContrast": 0,
+   "nrColor": 25,
+   "nrColorDetail": 50,
+   "nrColorSmoothness": 50
+  },
+  "effects": {
+   "vignetteStyle": "highlight",
+   "vignetteAmount": 0,
+   "vignetteMidpoint": 50,
+   "vignetteRoundness": 0,
+   "vignetteFeather": 50,
+   "vignetteHighlights": 0,
+   "grainAmount": 0,
+   "grainSize": 25,
+   "grainRoughness": 50
+  },
+  "lens": {
+   "profile": true,
+   "lensId": "",
+   "removeCA": true,
+   "profileDistortion": 100,
+   "profileVignetting": 100,
+   "distortion": 0,
+   "vignetting": 0,
+   "vignetteMidpoint": 50,
+   "defringePurple": 0,
+   "defringePurpleLo": 30,
+   "defringePurpleHi": 70,
+   "defringeGreen": 0,
+   "defringeGreenLo": 40,
+   "defringeGreenHi": 60
+  },
+  "transform": {
+   "constrain": false,
+   "vertical": 0,
+   "horizontal": 0,
+   "rotate": 0,
+   "aspect": 0,
+   "scale": 100,
+   "offsetX": 0,
+   "offsetY": 0
+  },
+  "crop": {
+   "cx": 0.5,
+   "cy": 0.5,
+   "w": 1,
+   "h": 1,
+   "angle": 0,
+   "rotate90": 0,
+   "aspect": "original",
+   "portrait": false
+  },
+  "masks": [],
+  "profileAmount": 100,
+  "colorMixer": {
+   "hue": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "saturation": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "luminance": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   }
+  },
+  "bwMix": {
+   "red": 0,
+   "orange": 0,
+   "yellow": 0,
+   "green": 0,
+   "aqua": 0,
+   "blue": 0,
+   "purple": 0,
+   "magenta": 0
+  },
+  "colorGrading": {
+   "shadows": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "midtones": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "highlights": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "global": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "blending": 50,
+   "balance": 0
+  },
+  "calibration": {
+   "shadowTint": 0,
+   "redHue": 0,
+   "redSaturation": 0,
+   "greenHue": 0,
+   "greenSaturation": 0,
+   "blueHue": 0,
+   "blueSaturation": 0
+  }
+ },
+ "lensShading": {
+  "schema": 1,
+  "version": 1,
+  "app": "immich-raw@0.1.0",
+  "profile": "color",
+  "wb": {
+   "mode": "asShot",
+   "temp": 5500,
+   "tint": 0
+  },
+  "basic": {
+   "exposure": 0,
+   "contrast": 0,
+   "highlights": 0,
+   "shadows": 0,
+   "whites": 0,
+   "blacks": 0,
+   "hdr": 0,
+   "texture": 0,
+   "clarity": 0,
+   "dehaze": 0,
+   "vibrance": 0,
+   "saturation": 0
+  },
+  "toneCurve": {
+   "parametric": {
+    "highlights": 0,
+    "lights": 0,
+    "darks": 0,
+    "shadows": 0,
+    "shadowSplit": 25,
+    "midtoneSplit": 50,
+    "highlightSplit": 75
+   },
+   "point": {
+    "master": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "red": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "green": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ],
+    "blue": [
+     [
+      0,
+      0
+     ],
+     [
+      255,
+      255
+     ]
+    ]
+   }
+  },
+  "detail": {
+   "sharpenAmount": 40,
+   "sharpenRadius": 1,
+   "sharpenDetail": 25,
+   "sharpenMasking": 0,
+   "nrLuminance": 0,
+   "nrLuminanceDetail": 50,
+   "nrLuminanceContrast": 0,
+   "nrColor": 25,
+   "nrColorDetail": 50,
+   "nrColorSmoothness": 50
+  },
+  "effects": {
+   "vignetteStyle": "highlight",
+   "vignetteAmount": 0,
+   "vignetteMidpoint": 50,
+   "vignetteRoundness": 0,
+   "vignetteFeather": 50,
+   "vignetteHighlights": 0,
+   "grainAmount": 0,
+   "grainSize": 25,
+   "grainRoughness": 50
+  },
+  "lens": {
+   "profile": true,
+   "lensId": "",
+   "removeCA": true,
+   "profileDistortion": 100,
+   "profileVignetting": 70,
+   "distortion": 0,
+   "vignetting": 0,
+   "vignetteMidpoint": 50,
+   "defringePurple": 0,
+   "defringePurpleLo": 30,
+   "defringePurpleHi": 70,
+   "defringeGreen": 0,
+   "defringeGreenLo": 40,
+   "defringeGreenHi": 60,
+   "shading": true
+  },
+  "transform": {
+   "constrain": false,
+   "vertical": 0,
+   "horizontal": 0,
+   "rotate": 0,
+   "aspect": 0,
+   "scale": 100,
+   "offsetX": 0,
+   "offsetY": 0
+  },
+  "crop": {
+   "cx": 0.5,
+   "cy": 0.5,
+   "w": 1,
+   "h": 1,
+   "angle": 0,
+   "rotate90": 0,
+   "aspect": "original",
+   "portrait": false
+  },
+  "masks": [],
+  "profileAmount": 100,
+  "colorMixer": {
+   "hue": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "saturation": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   },
+   "luminance": {
+    "red": 0,
+    "orange": 0,
+    "yellow": 0,
+    "green": 0,
+    "aqua": 0,
+    "blue": 0,
+    "purple": 0,
+    "magenta": 0
+   }
+  },
+  "bwMix": {
+   "red": 0,
+   "orange": 0,
+   "yellow": 0,
+   "green": 0,
+   "aqua": 0,
+   "blue": 0,
+   "purple": 0,
+   "magenta": 0
+  },
+  "colorGrading": {
+   "shadows": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "midtones": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "highlights": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "global": {
+    "hue": 0,
+    "sat": 0,
+    "lum": 0
+   },
+   "blending": 50,
+   "balance": 0
+  },
+  "calibration": {
+   "shadowTint": 0,
+   "redHue": 0,
+   "redSaturation": 0,
+   "greenHue": 0,
+   "greenSaturation": 0,
+   "blueHue": 0,
+   "blueSaturation": 0
+  }
+ }
+}
