@@ -6,6 +6,28 @@ import { ALL_PARAMS, PARAMS, clampParam, getPath, setPath, type Band, type Wheel
 import { profileIdOf, type ProfileId } from './profiles.ts';
 
 export const RECIPE_SCHEMA = 1;
+
+/**
+ * The immich-raw edit version, saved in every recipe as `version` (recipes saved before the field
+ * existed count as version 1). Bump it with every breaking change: any change that would render a
+ * recipe saved by an older version differently (a slider's scale or default, a pipeline stage,
+ * a renamed field). Each bump needs a step in RECIPE_MIGRATIONS that rewrites a recipe of the old
+ * version so the new code renders it exactly as before, plus a fixture of the old version in
+ * packages/recipe/src/fixtures/versions/ (see CLAUDE.md).
+ */
+export const RECIPE_VERSION = 1;
+
+/** A stored recipe (plain JSON) as an older version wrote it. */
+export type StoredRecipe = Record<string, unknown>;
+
+/**
+ * Migration steps: RECIPE_MIGRATIONS[n] turns a recipe of version n into one of version n + 1
+ * that renders the same. Each step gets its own copy and returns plain JSON (normalizeRecipe
+ * validates the result). Never change a step once released: saved recipes depend on it.
+ */
+export const RECIPE_MIGRATIONS: Readonly<Record<number, (src: StoredRecipe) => StoredRecipe>> = {
+  // 1: (src) => ({ ...src, ... }),
+};
 export const RECIPE_KEY = 'raw-editor.recipe';
 export const RENDER_KEY = 'raw-editor.render';
 export const HISTORY_KEY = 'raw-editor.history';
@@ -233,6 +255,8 @@ export interface PendingSave {
 
 export interface Recipe {
   schema: typeof RECIPE_SCHEMA;
+  /** immich-raw edit version that wrote it (RECIPE_VERSION); older ones are migrated on load. */
+  version: number;
   app: string;
   decoder?: { name: string; version: string; demosaic: string };
   profile: ProfileId;
@@ -260,6 +284,7 @@ export const APP_ID = 'immich-raw@0.1.0';
 export function defaultRecipe(): Recipe {
   const r = {
     schema: RECIPE_SCHEMA,
+    version: RECIPE_VERSION,
     app: APP_ID,
     profile: 'color',
     wb: { mode: 'asShot', temp: PARAMS.temp.default, tint: PARAMS.tint.default },
@@ -396,14 +421,44 @@ export function isLinearCurve(points: CurvePoint[]): boolean {
   return points.every(([x, y]) => x === y) && points.length >= 2;
 }
 
-/** Upgrades older stored schemas in place. Only schema 1 exists so far. */
-function migrate(src: Record<string, unknown>): Record<string, unknown> {
-  return src;
+/**
+ * The edit version a stored recipe was saved with: its `version`, or 1 for recipes saved before
+ * the field existed. Anything unusable counts as 1 too.
+ */
+export function recipeVersionOf(input: unknown): number {
+  const v = isObject(input) ? input.version : undefined;
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : 1;
 }
 
-/** The parts of the recipe that change the rendered pixels. */
-export function renderRelevant(r: Recipe): Omit<Recipe, 'render' | 'pending' | 'app'> {
-  const { render: _render, pending: _pending, app: _app, ...rest } = r;
+/** True when the stored recipe was saved by a newer immich-raw than this one (it can't be migrated down). */
+export function isNewerRecipe(input: unknown): boolean {
+  return recipeVersionOf(input) > RECIPE_VERSION;
+}
+
+/**
+ * Brings a stored recipe up to RECIPE_VERSION by running every migration step from its version
+ * on. A recipe from a newer version is taken as it is (unknown fields get dropped later).
+ */
+export function migrateRecipe(src: StoredRecipe): StoredRecipe {
+  let out = src;
+  for (let v = recipeVersionOf(src); v < RECIPE_VERSION; v++) {
+    const step = RECIPE_MIGRATIONS[v];
+    if (!step) throw new Error(`No recipe migration from version ${v} to ${v + 1}`);
+    out = step(structuredClone(out));
+  }
+  return out;
+}
+
+function migrate(src: StoredRecipe): StoredRecipe {
+  return migrateRecipe(src);
+}
+
+/**
+ * The parts of the recipe that change the rendered pixels. `version` is left out: a migrated
+ * recipe renders the same, so its hash (and an existing render) stays valid.
+ */
+export function renderRelevant(r: Recipe): Omit<Recipe, 'render' | 'pending' | 'app' | 'version'> {
+  const { render: _render, pending: _pending, app: _app, version: _version, ...rest } = r;
   return rest;
 }
 
