@@ -6,6 +6,10 @@
 # platform, also when building images for other platforms (e.g. arm64).
 FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /src
+# The release shown on immich-plugin-loader's status page (plugin.json); the image workflow passes
+# the tag's version.
+ARG IMMICH_RAW_VERSION=dev
+ENV IMMICH_RAW_VERSION=$IMMICH_RAW_VERSION
 COPY . .
 RUN npm ci --no-audit --no-fund && npm run build
 

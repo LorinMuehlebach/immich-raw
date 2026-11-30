@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build && vite build --mode userscript"
+    "build": "vite build"
   },
   "exports": {
     "./raw": "./src/raw.ts",
     "./routes": "./src/routes.ts",
     "./handoff": "./src/handoff.ts"
+  },
+  "dependencies": {
+    "@immich-plugins/kit": "file:../../../immich-plugins/packages/kit"
   }
 }

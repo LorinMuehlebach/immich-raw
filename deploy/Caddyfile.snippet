@@ -3,8 +3,8 @@
 # Adding the button script needs the replace-response plugin, which is not in the standard
 # Caddy build:
 #   xcaddy build --with github.com/caddyserver/replace-response
-# Without it, keep only the /immich-raw/* handle and install the userscript instead
-# (packages/inject/dist/immich-raw.user.js); see deploy/README.md.
+# Without it, keep only the /immich-raw/* handle and add the button with immich-plugin-loader's
+# userscript instead; see deploy/README.md.
 
 {
   order replace after encode

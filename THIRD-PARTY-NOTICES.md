@@ -17,6 +17,7 @@ This software is based in part on the work of the Independent JPEG Group.
 | libraw-wasm (LibRaw built for WebAssembly) | 1.6.0, built without threads by [packages/libraw/build](packages/libraw/build) | ISC | https://github.com/ybouane/LibRaw-Wasm/tree/v1.6.0 | [libraw-wasm.txt](licenses/libraw-wasm.txt) |
 | Little CMS (inside `libraw.wasm`) | 2.19.1 | MIT | https://github.com/mm2/Little-CMS/tree/lcms2.19.1 | [little-cms.txt](licenses/little-cms.txt) |
 | IJG libjpeg (inside `libraw.wasm`) | 9f | IJG | https://www.ijg.org/ | [ijg-libjpeg.txt](licenses/ijg-libjpeg.txt) |
+| @immich-plugins/kit (the button runtime in `inject.js`; same author) | 0.1.0 | AGPL-3.0 | https://github.com/LorinMuehlebach/immich-plugins/tree/main/packages/kit | [LICENSE](LICENSE) |
 | @immich/sdk | 3.4.0 | AGPL-3.0 | https://github.com/immich-app/immich/tree/v3.4.0/packages/sdk | [LICENSE](LICENSE) |
 | @oazapfts/runtime (used by @immich/sdk) | 1.2.0 | MIT | https://github.com/oazapfts/oazapfts | [oazapfts.txt](licenses/oazapfts.txt) |
 | Svelte | 5.57.3 | MIT | https://github.com/sveltejs/svelte | [svelte.txt](licenses/svelte.txt) |

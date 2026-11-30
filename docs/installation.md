@@ -1,15 +1,20 @@
 # Installation
 
 immich-raw runs next to your own Immich. To look at it first without touching your Immich, start
-the [try-it demo](../deploy/demo/README.md). There are two ways to set it up:
+the [try-it demo](../deploy/demo/README.md). There are three ways to set it up:
 
-- **Quick setup (recommended):** one container goes in front of Immich, on Immich's port. It serves
-  the editor and passes everything else to Immich, adding the Edit RAW button on the way. Your
-  reverse proxy, the mobile apps and other clients keep working as before.
+- **With immich-plugin-loader (recommended):** the
+  [immich-plugins](https://github.com/LorinMuehlebach/immich-plugins) loader goes in front of
+  Immich, on Immich's port, and serves immich-raw (and other plugins, such as immich-video) under
+  their own paths. It adds their buttons to Immich's pages and passes everything else to Immich.
+- **Quick setup (until the next releases):** the immich-raw container itself goes in front of
+  Immich and passes everything else on, adding the Edit RAW button on the way. Use the loader
+  instead if you run another plugin too.
 - **Advanced setup:** your own reverse proxy sends `/immich-raw/` to the container and adds the
-  button itself (nginx or Caddy), or a browser userscript adds it.
+  button itself (nginx or Caddy).
 
-A second container, the culler, is optional in both.
+Your reverse proxy, the mobile apps and other clients keep working as before in all three. A
+second container, the culler, is optional in each.
 
 ## Requirements
 
@@ -32,7 +37,42 @@ The images are published on GitHub's container registry:
 - `ghcr.io/lorinmuehlebach/immich-raw` for x86-64 and ARM64;
 - `ghcr.io/lorinmuehlebach/immich-raw-culler` for x86-64.
 
+## With immich-plugin-loader (recommended)
+
+1. In the `docker-compose.yml` you run Immich with, add the loader and immich-raw:
+
+   ```yaml
+     immich-plugin-loader:
+       container_name: immich_plugin_loader
+       image: ghcr.io/lorinmuehlebach/immich-plugin-loader:latest
+       ports:
+         - '2283:80'
+       environment:
+         PLUGINS: immich-raw=http://immich-raw:80
+       depends_on:
+         - immich-server
+       restart: always
+
+     immich-raw:
+       container_name: immich_raw
+       image: ghcr.io/lorinmuehlebach/immich-raw:latest
+       restart: always
+   ```
+
+   More plugins are more entries in `PLUGINS`, separated by commas
+   (`immich-raw=http://immich-raw:80,immich-video=http://immich-video:80`).
+
+2. Take the port away from `immich-server` (remove or comment out its `ports:` lines), and start it:
+   `docker compose up -d`.
+
+`<your-immich>/immich-plugins/` shows whether each plugin is running, and the culler as an
+optional service of immich-raw. The loader's own documentation covers HTTPS, your own reverse
+proxy and its userscript.
+
 ## Quick setup
+
+This is the setup from before the loader. It keeps working for the next releases; with more than
+one plugin, use the loader instead.
 
 1. In the `docker-compose.yml` you run Immich with, add the immich-raw service:
 
@@ -128,10 +168,11 @@ server {
 
 **Caddy.** See [deploy/Caddyfile.snippet](../deploy/Caddyfile.snippet). Adding the button needs Caddy built
 with the `replace-response` plugin (`xcaddy build --with github.com/caddyserver/replace-response`).
-Without the plugin, keep only the `/immich-raw/*` route and use the userscript (step 3).
+Without the plugin, keep only the `/immich-raw/*` route and add the button with the loader's
+userscript (step 3).
 
 **Traefik and other proxies.** Route the path prefix `/immich-raw/` on your Immich host to the
-`immich-raw` container on port 80, then use the userscript for the button (step 3). With Traefik that
+`immich-raw` container on port 80, then add the button with the loader's userscript (step 3). With Traefik that
 means labels like these on the `immich-raw` service (an untested example; adjust the entry point and
 TLS settings to your setup):
 
@@ -148,15 +189,20 @@ The editor container sends `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-
 `Cross-Origin-Resource-Policy` headers. The editor doesn't need them today, but they are best passed
 through as they are.
 
-**3. Only if your proxy can't add the button: the userscript.**
+**3. Only if your proxy can't add the button: the loader's userscript.** immich-raw no longer
+ships its own userscript. The one from immich-plugins reads the loader's plugin list, so it needs
+the loader:
 
-1. Install a userscript extension: [Violentmonkey](https://violentmonkey.github.io) or
+1. Add `immich-plugin-loader` (see [above](#with-immich-plugin-loader-recommended), without its
+   `ports:`) and route `/immich-plugins/` to it as well as `/immich-raw/`.
+2. Install a userscript extension: [Violentmonkey](https://violentmonkey.github.io) or
    [Tampermonkey](https://www.tampermonkey.net).
-2. Open `https://<your-immich>/immich-raw/immich-raw.user.js`; the extension offers to install it.
-3. In the extension's editor, change `// @match https://immich.example.com/*` to your Immich address,
+3. Open `https://<your-immich>/immich-plugins/immich-plugins.user.js`; the extension offers to
+   install it.
+4. In the extension's editor, change `// @match https://immich.example.com/*` to your Immich address,
    keeping the trailing `/*`, and save.
 
-If both the proxy script and the userscript are active, only one button appears.
+If both the proxy script and the userscript are active, only one set of buttons appears.
 
 ## Check
 
@@ -164,7 +210,8 @@ If both the proxy script and the userscript are active, only one button appears.
 2. Click it. The editor opens at `<your-immich>/immich-raw/?asset=…` and shows the photo after a few
    seconds (the first open downloads the RAW).
 3. If the button doesn't appear, the script tag isn't being added: check the proxy setup above, or use
-   the userscript.
+   the loader's userscript. With the loader, `<your-immich>/immich-plugins/` says whether
+   immich-raw is reachable.
 
 ## Optional: the culler (auto-stack and best pick)
 

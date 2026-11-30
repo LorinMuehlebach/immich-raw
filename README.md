@@ -120,7 +120,7 @@ passes everything else to Immich, adding the Edit RAW button on the way.
 
 Port 2283 now leads to immich-raw, which passes everything on to Immich. The
 [installation guide](docs/installation.md) covers the rest: reverse proxies, your own nginx or Caddy,
-the userscript, the optional culler, updating, building the images and uninstalling.
+the userscript (immich-plugin-loader's), the optional culler, updating, building the images and uninstalling.
 
 ## Development
 

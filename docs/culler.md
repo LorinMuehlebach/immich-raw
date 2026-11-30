@@ -368,6 +368,6 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
 - **Filmstrip:** it lists RAWs only. Stacks of JPEGs can still be opened in the stack window from
   Immich's photo viewer.
 - **Compare stack and Auto-stack buttons:** they need the culler on the same address as Immich
-  (the immich-raw container or the proxy setup). With the userscript on another address they don't
-  show.
+  (the loader, the immich-raw container or the proxy setup). They don't show when the editor is
+  on another address than Immich.
 - **One library per container:** run one container per user.

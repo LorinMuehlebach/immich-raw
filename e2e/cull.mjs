@@ -315,15 +315,15 @@ try {
   await thumbs.nth(3).waitFor({ timeout: 60000 });
   await thumbs.first().hover();
   await thumbs.first().locator('[role="checkbox"]').click();
-  await immich.locator('[data-raw-editor-export]').waitFor({ timeout: 10000 });
+  await immich.locator('[data-immich-plugin="immich-raw:export"]').waitFor({ timeout: 10000 });
   await immich.waitForTimeout(1500);
-  check('one photo selected: no auto-stack button', (await immich.locator('[data-raw-editor-cull]').count()) === 0);
+  check('one photo selected: no auto-stack button', (await immich.locator('[data-immich-plugin="immich-raw:auto-stack"]').count()) === 0);
   for (const i of [1, 2, 3]) await thumbs.nth(i).click();
-  const cullButton = immich.locator('[data-raw-editor-cull]');
+  const cullButton = immich.locator('[data-immich-plugin="immich-raw:auto-stack"]');
   await cullButton.waitFor({ timeout: 15000 });
-  check('four selected: the auto-stack button, next to Export', (await immich.locator('[data-raw-editor-export] + [data-raw-editor-cull]').count()) === 1);
+  check('four selected: the auto-stack button, next to Export', (await immich.locator('[data-immich-plugin="immich-raw:export"] + [data-immich-plugin="immich-raw:auto-stack"]').count()) === 1);
   await immich.screenshot({ path: join(outDir, 'immich-auto-stack-button.png') });
-  const [cullPage] = await Promise.all([context.waitForEvent('page'), cullButton.click()]);
+  const [cullPage] = await Promise.all([context.waitForEvent('page'), cullButton.click({ modifiers: ['Shift'] })]);
   cullPage.on('pageerror', (e) => errors.push(e.message));
   await cullPage.locator('h2', { hasText: 'Auto-stack' }).waitFor({ timeout: 60000 });
   const cullHeading = (await cullPage.locator('h2').first().textContent())?.trim();
@@ -534,7 +534,7 @@ try {
 
   // From Immich's own viewer: the RAW + JPEG burst (b) is still stacked.
   await page.goto(`${BASE}/photos/${id.b0}`);
-  const stackButton = page.locator('[data-raw-editor-stack]');
+  const stackButton = page.locator('[data-immich-plugin="immich-raw:stack"]');
   await stackButton.waitFor({ timeout: 45000 });
   await page.waitForTimeout(800);
   if (await page.locator('[data-dialog-overlay][data-state="open"]').count()) await page.keyboard.press('Escape');
@@ -554,13 +554,13 @@ try {
   await page.goto(`${BASE}/photos/${id.c0}`);
   await page.locator('[data-testid="asset-viewer-navbar-actions"]').waitFor({ timeout: 45000 });
   await page.waitForTimeout(3000);
-  check('no Compare stack button on a photo outside a stack', (await page.locator('[data-raw-editor-stack]').count()) === 0);
+  check('no Compare stack button on a photo outside a stack', (await page.locator('[data-immich-plugin="immich-raw:stack"]').count()) === 0);
 
   // An exposure bracket's stack window: its shots belong together, so no "Delete others".
   const bracketRun = await startRun({ scope: { kind: 'assets', ids: ['e0', 'e1', 'e2'].map((k) => id[k]) }, dryRun: false });
   check('the bracket stacked on its own', bracketRun.status === 'done' && !!(await info(id.e0)).stack, bracketRun.summary);
   await page.goto(`${BASE}/photos/${id.e0}`);
-  const bracketButton = page.locator('[data-raw-editor-stack]');
+  const bracketButton = page.locator('[data-immich-plugin="immich-raw:stack"]');
   await bracketButton.waitFor({ timeout: 45000 });
   await page.waitForTimeout(800);
   if (await page.locator('[data-dialog-overlay][data-state="open"]').count()) await page.keyboard.press('Escape');

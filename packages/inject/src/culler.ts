@@ -1,6 +1,6 @@
 // Whether the culler (services/culler) works for the logged-in Immich user, for the auto-stack
 // button: its /me only answers the owner of the library it runs on. Not installed (the proxy's
-// HTML 404), someone else's library (403) or another origin (the userscript): no button.
+// HTML 404), someone else's library (403) or another origin: no button.
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
