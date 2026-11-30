@@ -11,7 +11,8 @@ weak shots aside and marks photos to delete, in one step, and its verdicts show 
   all of its files.
 - **A stack is one place:** ← → go from photo to photo, and a stack counts as one, shown by its
   best shot (or the one you last looked at) on a pile with its colour and place ("▣ 2/5"). On a
-  stack, its shots are listed in a column on the left, best first, and ↑ ↓ go through them.
+  stack, its shots are listed in a column on the left, best first, and ↑ ↓ go through them. While any stack is on show, the
+  column stays open (empty on a photo in no stack), so the photos keep their size.
   **Open stacks** (S) shows every shot in the grid instead.
 - **Grid, loupe, compare:** Space opens the photo you're on large, and Space or Esc goes back. C
   shows two side by side: in a stack, its best stays on the left and ↑ ↓ change the shot on the

@@ -73,6 +73,8 @@
   const index = $derived(Math.max(0, current ? seq.indexOf(current) : 0));
   const stackPos = $derived(currentEntry && current ? currentEntry.shots.indexOf(current) : -1);
   const inStack = $derived(!!currentEntry && currentEntry.shots.length > 1);
+  /** Any stack on show: the stack column stays open, also on single photos. */
+  const hasStacks = $derived(entries.some((e) => e.shots.length > 1));
   /**
    * Compare: in a stack its best stays on the left and the shot on show (↑ ↓) is on the right, the
    * second shot while the best is on show; else this photo and the next.
@@ -662,6 +664,14 @@
               <button onclick={() => unstack(e)} disabled={busy} title="Take the whole stack apart (Ctrl+Shift+G)">Unstack</button>
             </div>
           </aside>
+        {:else if hasStacks}
+          <!-- Kept open on photos in no stack, so the photos don't change size. -->
+          <aside class="stackcol empty" aria-label="This stack">
+            <div class="stack-head">
+              <strong>Not in a stack</strong>
+              <span class="dim small">Ctrl+G stacks chosen photos</span>
+            </div>
+          </aside>
         {/if}
 
         {#if view === 'grid'}
@@ -943,6 +953,9 @@
     border-right: 3px solid hsl(var(--hue) 60% 50%);
     background: var(--panel);
     min-height: 0;
+  }
+  .stackcol.empty {
+    border-right-color: var(--line);
   }
   .stack-head {
     display: flex;

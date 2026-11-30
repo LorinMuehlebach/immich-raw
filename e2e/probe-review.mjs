@@ -257,7 +257,10 @@ try {
   await ai.keyboard.press('ArrowDown');
   const down = await ai.locator('.stackcol .shot.current').getAttribute('aria-label');
   check('↓ goes to the next shot of the stack, and the grid shows it', /^2 of 3: DSC3/.test(down ?? '') && (await ai.locator('.cell.current .b.stack').innerText()) === '▣ 2/3', down);
+  const gridWidth = async () => (await ai.locator('main.grid').boundingBox())?.width;
+  const inStackWidth = await gridWidth();
   await ai.keyboard.press('ArrowLeft');
+  check('on a photo in no stack the stack column stays open (empty), the grid keeps its size', (await ai.locator('.stackcol.empty').count()) === 1 && (await gridWidth()) === inStackWidth, { inStackWidth, single: await gridWidth() });
   await ai.keyboard.press('ArrowRight');
   check('← → leave the stack and come back to the shot last looked at', /DSC3/.test((await ai.locator('.cell.current').getAttribute('aria-label')) ?? ''));
   await ai.keyboard.press('s');
