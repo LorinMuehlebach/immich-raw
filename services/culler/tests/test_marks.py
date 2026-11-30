@@ -12,6 +12,7 @@ from culler.config import Config, MarksConfig
 from culler.features import Analyzer
 from culler.marks import judge_mark
 from culler.models import ExposureStats, Features
+from culler.report import format_report
 from culler.runner import Runner
 from culler.store import Store
 
@@ -93,6 +94,10 @@ def test_single_photos_are_marked(scenes, tmp_path):
     immich, runner, store = setup(tmp_path, photos)
     _, report = run(runner, dry_run=True)
     assert report["counts"]["marked"] == {"dark": 1, "bright": 1, "unsharp": 1}
+    assert report["counts"]["released"] == 0  # they weren't in a stack
+    text = format_report(report)
+    assert "Marked for deletion: 1 too dark, 1 too bright, 1 unsharp" in text
+    assert "no longer in a stack" not in text and "dark.jpg" in text
     singles = {s["frameId"]: s["mark"] for s in report["singles"]}
     assert singles["dark"]["reason"] == "dark" and singles["dark"]["metrics"]["fromRaw"] is False
     assert singles["good"] is None and singles["sky"] is None and singles["fav"] is None and singles["stars"] is None
@@ -110,9 +115,9 @@ def test_single_photos_are_marked(scenes, tmp_path):
     }
     assert immich.rating("dark") is None  # a mark is no reject flag
     assert immich.meta["dark"]["raw-editor.cull"]["mark"] == "dark"
-    # Nothing to do the second time.
+    # Nothing to do the second time, and the marked singles still weren't in a stack.
     _, again = run(runner)
-    assert again["changes"] == []
+    assert again["changes"] == [] and again["counts"]["released"] == 0
     store.close()
 
 

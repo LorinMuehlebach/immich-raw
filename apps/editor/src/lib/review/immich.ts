@@ -42,12 +42,15 @@ async function filesWithTag(ids: string[], tagId: string): Promise<Set<string>> 
   const out = new Set<string>();
   for (let i = 0; i < ids.length; i += IDS_PER_SEARCH) {
     const chunk = ids.slice(i, i + IDS_PER_SEARCH);
-    let page: number | null = 1;
-    while (page) {
-      const res = await searchAssets({ metadataSearchDto: { filter: { tagIds: { any: [tagId] }, or: chunk.map((id) => ({ id: { eq: id } })) }, size: 1000, page } });
+    // With `filter`, Immich 3.3.6+ rejects the old `page` field: page with `cursor`.
+    let cursor: string | undefined;
+    do {
+      const res = await searchAssets({
+        metadataSearchDto: { filter: { tagIds: { any: [tagId] }, or: chunk.map((id) => ({ id: { eq: id } })) }, size: 1000, ...(cursor ? { cursor } : {}) },
+      });
       for (const a of res.assets.items) out.add(a.id);
-      page = res.assets.nextPage ? Number(res.assets.nextPage) : null;
-    }
+      cursor = res.assets.nextCursor ?? undefined;
+    } while (cursor);
   }
   return out;
 }
@@ -65,6 +68,10 @@ export async function loadReview(ids: string[]): Promise<Loaded> {
   const fileIds = files.map((f) => f.id);
   const tagged: Record<string, Set<string>> = {};
   for (const tag of relevant) tagged[tag.value] = await filesWithTag(fileIds, tag.id);
+  // Immich's tag search includes the tags under it: `<root>/Delete?` also finds the culler's
+  // `<root>/Delete?/Too dark`. The user's own mark is what is left without one of those.
+  const userMarked = tagged[t.userMark];
+  if (userMarked) for (const v of Object.values(t.marks)) for (const id of tagged[v] ?? []) userMarked.delete(id);
   const items = buildCaptures(files.map(reviewFile)).map((capture) => ({ capture, tags: captureTags(capture, tagged, root), suggested: null }));
   return { root, items };
 }

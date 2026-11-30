@@ -26,6 +26,7 @@ from culler.immich import ImmichClient, ImmichError
 from culler.marks import Mark, judge_mark
 from culler.models import RENDER_KEY, Asset, Features, Frame, Stack, extension, parse_time
 from culler.planner import (
+    SINGLE_PREFIX,
     AssetState,
     Before,
     CreateStack,
@@ -36,6 +37,7 @@ from culler.planner import (
     UpdatePrimary,
     culler_tags,
     detect_overrides,
+    is_mark_tag,
     op_to_json,
     plan_changes,
     plan_undo,
@@ -540,6 +542,16 @@ class Runner:
             st = next((s for a in f.asset_ids if (s := plan.states.get(a)) and s.meta and s.meta.get("mark")), None)
             if st:
                 marked[f.id] = {"reason": st.meta["mark"], "metrics": st.meta.get("markMetrics") or {}}
+
+        # Released: shots that were in a stack; not the singles here only for their mark.
+        def was_stacked(f: Frame) -> bool:
+            return any(
+                (a in prev and not prev[a].group_id.startswith(SINGLE_PREFIX))
+                or any(not is_mark_tag(root, t) for t in culler_tags(live.assets[a], root))
+                for a in f.asset_ids
+            )
+
+        report["counts"]["released"] = sum(1 for f in released if was_stacked(f))
         report["counts"]["marked"] = {
             r: sum(1 for m in marked.values() if m["reason"] == r) for r in ("dark", "bright", "unsharp")
         }

@@ -62,10 +62,14 @@ try {
     if (path === '/api/users/me') return route.fulfill({ json: { id: 'u', name: 'Test', email: 't@example.com' } });
     if (path === '/api/server/version') return route.fulfill({ json: { major: 3, minor: 4, patch: 0 } });
     if (path === '/api/search/metadata') {
+      // As Immich 3.4: the old `page` field can't be combined with `filter`.
+      if (body?.filter && body.page !== undefined) return route.fulfill({ status: 400, json: { message: 'Deprecated field page cannot be combined with filter' } });
       const f = body?.metadataSearchDto?.filter ?? body?.filter ?? {};
       const wanted = new Set((f.or ?? []).map((o) => o.id?.eq).filter(Boolean));
       let found = live().filter((a) => !wanted.size || wanted.has(a.id));
-      if (f.tagIds?.any) found = found.filter((a) => f.tagIds.any.some((t) => tagged[t]?.has(a.id)));
+      // As Immich: a tag also finds the photos of the tags under it.
+      const under = (t) => Object.keys(tags).filter((k) => tags[k] === tags[t] || tags[k].startsWith(`${tags[t]}/`));
+      if (f.tagIds?.any) found = found.filter((a) => f.tagIds.any.some((t) => under(t).some((k) => tagged[k]?.has(a.id))));
       return route.fulfill({ json: { assets: { items: found, total: found.length, count: found.length, nextPage: null, facets: [] }, albums: { items: [], total: 0, count: 0, facets: [] } } });
     }
     if (path === `/api/stacks/${STACK}`) return route.fulfill({ json: { id: STACK, primaryAssetId: id(2), assets: live().filter((a) => a.stack?.id === STACK) } });

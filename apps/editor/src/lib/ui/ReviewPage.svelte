@@ -167,7 +167,13 @@
         return { ...i, suggested: s };
       });
       const n = items.filter((i) => i.suggested && markOf(i)).length;
-      notice = n ? `The culler suggests ${n} photo${n === 1 ? '' : 's'} to delete. Nothing changed in Immich yet.` : 'The culler finds nothing to delete.';
+      const fresh = items.filter((i) => i.suggested && !i.tags.mark && !i.tags.userMark && !i.tags.kept).length;
+      const s = (k: number) => (k === 1 ? '' : 's');
+      notice = !n
+        ? 'The culler finds nothing to delete.'
+        : fresh
+          ? `The culler suggests ${n} photo${s(n)} to delete, ${fresh} not marked yet. Nothing changed in Immich.`
+          : `The culler suggests ${n} photo${s(n)} to delete, all already marked.`;
       if (n) setFilter('marked');
     } catch (e) {
       notice = e instanceof Error ? e.message : String(e);
