@@ -73,6 +73,8 @@ export interface RunCounts {
   /** Of the stacks: exposure brackets, and close calls. */
   brackets?: number;
   closeCalls?: number;
+  /** Photos marked for deletion, by reason. */
+  marked?: Partial<Record<'dark' | 'bright' | 'unsharp', number>>;
   changes: number;
   errors?: number;
 }
@@ -234,15 +236,28 @@ export function cullerStatus(refresh = false): Promise<CullerStatus | null> {
   return status;
 }
 
-export async function lookupCull(ids: string[]): Promise<Record<string, CullInfo> | null> {
-  if (!ids.length) return {};
-  const out: Record<string, CullInfo> = {};
+/** A mark for deletion as the culler keeps it (its lookup), by file id. */
+export interface CullMark {
+  reason: 'dark' | 'bright' | 'unsharp';
+  metrics: Record<string, unknown>;
+  frameId: string;
+}
+
+/** The culler's verdicts of these files (those in a stack it made) and its marks for deletion. */
+export async function lookupCullAll(ids: string[]): Promise<{ items: Record<string, CullInfo>; marks: Record<string, CullMark> } | null> {
+  const out = { items: {} as Record<string, CullInfo>, marks: {} as Record<string, CullMark> };
   for (let i = 0; i < ids.length; i += 2000) {
-    const res = await call<{ items: Record<string, CullInfo> }>('POST', '/assets/lookup', { ids: ids.slice(i, i + 2000) });
+    const res = await call<{ items: Record<string, CullInfo>; marks?: Record<string, CullMark> }>('POST', '/assets/lookup', { ids: ids.slice(i, i + 2000) });
     if (!res) return null;
-    Object.assign(out, res.items);
+    Object.assign(out.items, res.items);
+    Object.assign(out.marks, res.marks ?? {});
   }
   return out;
+}
+
+export async function lookupCull(ids: string[]): Promise<Record<string, CullInfo> | null> {
+  if (!ids.length) return {};
+  return (await lookupCullAll(ids))?.items ?? null;
 }
 
 const runId = (r: { runId: string } | null): string => {

@@ -482,7 +482,7 @@ async function stacking() {
   const first = bursts.find((a) => a.originalFileName === 'burst_a0.dng');
   await undoCullerRuns(); // in case an earlier run stopped half-way
 
-  // Immich: every burst selected, the Auto-stack button outlined, then its page with a preview.
+  // Immich: every burst selected, then the cull view with Auto cull.
   await newPage();
   await page.goto(`${BASE}/albums/${albumId}`);
   const thumbs = page.locator('[data-thumbnail-focus-container]');
@@ -494,14 +494,21 @@ async function stacking() {
   await cull.waitFor({ timeout: 15000 });
   await page.waitForTimeout(1000);
   const [cullPage] = await Promise.all([ctx.waitForEvent('page'), cull.click()]);
-  // Auto-stack is the cull view's Stacks view.
-  await cullPage.getByRole('button', { name: /Stacks$/ }).click({ timeout: 60000 });
-  await cullPage.locator('h2', { hasText: 'Auto-stack' }).waitFor({ timeout: 60000 });
-  await cullPage.getByRole('button', { name: 'Preview', exact: true }).click();
-  await cullPage.locator('section.result .stack-row').first().waitFor({ timeout: 180000 });
+  // The cull view: Auto cull, then a stack open in its column (the second shot, ↓).
+  const autoCull = cullPage.getByRole('button', { name: '✦ Auto cull' });
+  await autoCull.click({ timeout: 60000 });
+  await cullPage.waitForFunction(() => /Auto cull:/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 300000 });
+  await cullPage.locator('.cell.pile').first().click();
+  await cullPage.keyboard.press('ArrowDown');
   await cullPage.waitForTimeout(2000);
-  await cullPage.screenshot({ path: imagePath('stacking', 'auto-stack-page'), type: 'jpeg', quality: 85 });
-  console.log(`wrote ${imagePath('stacking', 'auto-stack-page')}`);
+  await cullPage.screenshot({ path: imagePath('stacking', 'cull-view'), type: 'jpeg', quality: 85 });
+  console.log(`wrote ${imagePath('stacking', 'cull-view')}`);
+  // Back as it was, for the editor's Auto-stack… below.
+  const undo = cullPage.getByRole('button', { name: 'Undo', exact: true });
+  if (await undo.count()) {
+    await undo.click();
+    await cullPage.waitForFunction(() => /Undone/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 120000 });
+  }
   await cullPage.close();
 
   // The editor: Auto-stack… on the album, then the stacks in the filmstrip.

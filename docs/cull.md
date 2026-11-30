@@ -3,14 +3,18 @@
 Select photos in Immich (in the timeline, an album or a person's page) and click **Cull with
 immich-raw** (an image with a check mark) in the selection bar. The page shows the selection to
 decide on, photo by photo, and to clear out what isn't worth keeping. It works without the
-[culler](culler.md); with it, the AI stacks bursts, picks the best of each and marks photos to
-delete, and its verdicts show on every photo.
+[culler](culler.md); with it, **✦ Auto cull** stacks the bursts, picks the best of each, sets the
+weak shots aside and marks photos to delete, in one step, and its verdicts show on every photo.
 
 - **One item per shot:** a RAW, its camera JPEG and the editor's JPEGs of it are one item (the
   same name, the same camera, at most 2 s apart, or in one Immich stack). Everything you do goes on
-  all of its files. Other shots of a stack are items of their own.
+  all of its files.
+- **A stack is one place:** ← → go from photo to photo, and a stack counts as one, shown by its
+  best shot (or the one you last looked at) on a pile with its colour and place ("▣ 2/5"). On a
+  stack, its shots are listed in a column on the left, best first, and ↑ ↓ go through them.
+  **Open stacks** (S) shows every shot in the grid instead.
 - **Grid, loupe, compare:** Space opens the photo you're on large, and Space or Esc goes back. C
-  shows it next to the following one. Z, or a click on the photo, zooms in (3×) at that point, on
+  shows it next to the next shot of its stack (or the next photo). Z, or a click on the photo, zooms in (3×) at that point, on
   Immich's full-size image (on both photos when comparing).
 - **Histogram and clipping:** the loupe shows the brightness histogram of Immich's preview. J
   shows the clipped parts on the photo: red blown, blue black.
@@ -19,34 +23,50 @@ delete, and its verdicts show on every photo.
 
 | Key | |
 |---|---|
-| ← → ↑ ↓, Home, End | Move (↑ ↓ by a row in the grid) |
+| ← → , Home, End | The photo (or stack) before or after; Shift+← → chooses them too |
+| ↑ ↓ | Through the shots of a stack |
+| Page Up / Down | A row up or down in the grid |
+| Ctrl-click, Shift-click | Choose photos: the keys below then act on all of them |
 | Tab | The next photo nothing was decided about |
 | P / X / U / 0–5 | Pick, reject, neither, stars: as in the editor's [filmstrip](workflow.md#filmstrip) |
 | K | Keep: tags it `Culling/Keep`, takes its marks for deletion off; the culler never marks it again |
 | D | Mark for deletion (`Culling/Delete?`), or take a mark off (also the culler's, which then never comes back) |
 | Delete | Move to Immich's trash (asks first) |
 | B | With the culler: make this shot the best of its stack (the culler keeps your choice) |
-| S | Collapse stacks: only the shot in front of each stack |
+| Ctrl+G | Stack the chosen photos |
+| Ctrl+Shift+G | Take the stack apart |
+| O | Take this shot out of its stack |
+| S | Open stacks: every shot in the grid |
 
 "Decided" means picked, rejected, starred, kept or marked by you.
 
-## AI: stacks, best shots and marks
+## AI: Auto cull
 
-With the [culler](culler.md) set up for you, the page shows what it decided, on every photo:
+With the [culler](culler.md) set up for you, **✦ Auto cull** does it all in one step on the
+selected photos: it stacks bursts and re-takes, picks the best of each stack, sets the weak shots
+aside and marks the photos too dark, too bright or unsharp. **⚙** next to it sets what counts (the
+same choices as **Auto-stack…** in the editor). **Undo** takes back the last Auto cull or change
+of the stacks, then the one before it. Then, on every photo:
 
-- **Stacks:** the shots of a stack have a bar of the same colour on top and their place in it
-  ("2/5", best first). **Collapse stacks** (S) shows only each stack's front shot, with how many
-  are in it.
 - **Verdicts:** ★ best, ◐ runner-up, ± exposure bracket, a red ✕ for a shot set aside, with the
   reason (lighting, sharpness, closed eyes). The loupe lists the measurements ("sharpness 54 % of
-  best", "−1.5 EV vs best"), and **★ Make best** (B) puts the shot in front.
+  best", "−1.5 EV vs best"), and **★ Make best** (B) in the stack column puts the shot in front.
 - **Filters:** **Close calls** (the best and the next shot nearly tied: worth a look) and **Set
   aside by AI**.
-- **✦ Stacks** is auto-stack ([Stacking and best pick](stacking.md#from-immichs-selection)):
-  choose what counts, **Preview**, then **Stack and pick the best**. It also marks photos too
-  dark, too bright or unsharp. A preview shows on the photos with a dashed outline, so you can
-  look through it in the grid and loupe before anything changes in Immich; once applied, the
-  page reads the stacks, picks and marks back from Immich.
+
+![The cull view after Auto cull: a stack open in its column, its second shot on show](images/stacking/cull-view.jpg)
+
+## Changing the stacks
+
+- **Take out** (O) takes the shot on show out of its stack; **Unstack** (Ctrl+Shift+G) takes the
+  whole stack apart. Auto cull then leaves those photos alone, until **Also restack shots taken
+  out of a stack** under ⚙ is checked for a run.
+- **Stack by hand:** choose photos with Ctrl-click (⌘-click) or Shift-click, or Shift+← →, then
+  **▣ Stack** or Ctrl+G. Chosen stacks come along whole; with one of the culler's stacks among
+  them, the others join it and it ranks them.
+- With the culler, it remembers these changes for later runs ([Your changes win](culler.md#your-changes-win)),
+  and Undo takes them back. Without it, they are Immich stacks (the shot on show in front), and
+  Unstack or Take out work on Immich's stacks too.
 
 ## Marked for deletion
 
@@ -54,8 +74,6 @@ With the [culler](culler.md) set up for you, the page shows what it decided, on 
 then the culler's (too dark, too bright, unsharp; [how it decides](culler.md#marks-for-deletion)),
 each with what was measured ("brightest 1 %: 0.1 % of white (RAW)").
 
-- A **Preview** in ✦ Stacks shows the culler's marks too, with a dashed outline, without changing
-  anything in Immich.
 - **Move all … shown to trash…** trashes the whole list after asking. K on a photo first keeps it
   out.
 - **Undo trash** brings back the last trashed photos. They also stay in Immich's trash (30 days by

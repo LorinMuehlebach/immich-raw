@@ -51,33 +51,12 @@ the lines to the culler's settings file ([Your picks](culler.md#your-picks)).
 ## From Immich's selection
 
 Select photos in Immich (in the timeline, an album or a person's page) and click **Cull with
-immich-raw** in the selection bar. It opens the [cull view](cull.md); its **✦ Stacks** view is
-auto-stack, with the same checkboxes as **Auto-stack…** in the editor. What it proposes or did
-also shows on the photos in the cull view's grid, loupe and compare (see
-[the cull view → AI](cull.md#ai-stacks-best-shots-and-marks)). Old links to the auto-stack page
-open the cull view on Stacks.
-
-- **Preview** shows the result and changes nothing. Every stack is a row, with its preferred shot
-  large and all its shots beside it. Single photos come between the stacks, all in the order taken.
-- **Close calls** come first: a box above the rows lists the stacks whose best and next shot nearly
-  tied, and a click on one shows its row.
-- **−** on a shot takes it out of its stack, and it becomes a single photo.
-- A click on a single photo offers the stack taken just before it and the one just after it, and
-  adds it to the one you pick.
-- On a preview these edits show in a new preview at once. **Stack and pick the best** then makes
-  the stacks with them (it applies the preview on show, if it has the current choices).
-- After stacking, each edit changes the stacks in Immich at once. A click on a stack opens it in
-  the stack window, to check the pick or delete the others.
-- The culler remembers the edits for later runs ([Your changes win](culler.md#your-changes-win)).
-- **Undo** undoes the last change, then the one before it, down to the stacking itself. After a
-  change in the stack window it is off (undo goes newest run first).
-- **Photos taken out of stacks before** are left alone, and the summary says how many. **Include
-  previously stacked pictures** (unchecked at first), or **Include them** in the summary, includes
-  them; only stacking with it makes the culler forget that you took them apart.
-- The button shows only when the culler works for you: on the same address as Immich, and run with
-  your API key.
-
-![The auto-stack page: a row per stack, and the single photos between them](images/stacking/auto-stack-page.jpg)
+immich-raw** in the selection bar. It opens the [cull view](cull.md): **✦ Auto cull** there
+stacks, picks the best and marks photos to delete in one step, with the same checkboxes as
+**Auto-stack…** in the editor (under ⚙). A stack is one place in its grid: ← → go from photo to
+photo, ↑ ↓ through the stack's shots. Stacks can be taken apart, a shot taken out, and photos
+stacked by hand; see [the cull view → Changing the stacks](cull.md#changing-the-stacks). Old links
+to the auto-stack page open the cull view.
 
 ## The stack window
 

@@ -325,95 +325,51 @@ try {
   await immich.screenshot({ path: join(outDir, 'immich-cull-button.png') });
   const [cullPage] = await Promise.all([context.waitForEvent('page'), cullButton.click()]);
   cullPage.on('pageerror', (e) => errors.push(e.message));
-  // The cull view; auto-stack is its Stacks view (the AI).
-  await cullPage.getByRole('button', { name: /Stacks$/ }).click({ timeout: 60000 });
-  await cullPage.locator('h2', { hasText: 'Auto-stack' }).waitFor({ timeout: 60000 });
-  const cullHeading = (await cullPage.locator('h2').first().textContent())?.trim();
-  const boxes = await cullPage.locator('fieldset.choices input[type="checkbox"]').count();
-  const previouslyStacked = cullPage.getByLabel('Include previously stacked pictures');
-  const forceShown = (await previouslyStacked.count()) === 1 && !(await previouslyStacked.isChecked());
-  check('the cull view opens, and its Stacks view has the options, "include previously stacked" unchecked', cullHeading === 'Auto-stack 4 selected photos' && boxes === 6 && forceShown, {
-    cullHeading,
-    boxes,
-    forceShown,
-  });
-
-  const result = cullPage.locator('section.result');
-  const resultText = async () => (await result.textContent().catch(() => ''))?.replace(/\s+/g, ' ').trim();
-  await cullPage.getByRole('button', { name: 'Preview', exact: true }).click();
-  await result.or(cullPage.locator('.err')).first().waitFor({ timeout: 180000 });
-  const previewText = await resultText();
-  const stackRows = result.locator('.stack-row');
-  const previewShots = await stackRows.first().locator('.shot').count();
-  const previewSingles = await result.locator('.singles-row .single img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('alt')));
-  check(
-    'Preview: one stack row with all 3 shots, the single photo in its own row, nothing changed yet',
-    /Preview: 1 stack from 4 photos/.test(previewText) &&
-      /Best of 3/.test(previewText) &&
-      (await stackRows.count()) === 1 &&
-      previewShots === 3 &&
-      previewSingles.length === 1 &&
-      /c0/.test(previewSingles[0] ?? '') &&
-      !(await info(id.d0)).stack,
-    { previewText, previewShots, previewSingles },
-  );
-  await cullPage.screenshot({ path: join(outDir, 'auto-stack-preview.png') });
-  const peopleFirst = cullPage.getByLabel("People's exposure counts most");
-  await peopleFirst.uncheck();
-  check('a changed option drops the preview made with the other one', (await result.count()) === 0);
-  await peopleFirst.check();
-
-  const stackedLead = result.locator('.lead-pic:not([disabled])');
-  await cullPage.getByRole('button', { name: 'Stack and pick the best' }).click();
-  await stackedLead.or(cullPage.locator('.err')).first().waitFor({ timeout: 180000 });
-  const pageRun = ((await culler('GET', '/runs?limit=5')).body?.runs ?? []).find((r) => !r.dryRun && r.origin === 'ui');
+  // The cull view: Auto cull stacks, picks and marks in one step; a stack is one place in the grid.
+  const notice = () => cullPage.locator('.notice');
+  const settle = (text) => cullPage.waitForFunction((t) => new RegExp(t).test(document.querySelector('.notice')?.textContent ?? '') && !document.querySelector('.progress'), text, { timeout: 180000 });
+  const lastPageRun = async () => ((await culler('GET', '/runs?limit=5')).body?.runs ?? []).find((r) => !r.dryRun && r.origin === 'ui');
+  const autoCull = cullPage.getByRole('button', { name: '✦ Auto cull' });
+  await autoCull.waitFor({ timeout: 60000 });
+  await cullPage.getByRole('button', { name: 'Auto cull options' }).click();
+  const boxes = await cullPage.locator('.options fieldset.choices input[type="checkbox"]').count();
+  const restack = cullPage.getByLabel('Also restack shots taken out of a stack');
+  check('the cull view has Auto cull, its options and "restack" unchecked', boxes === 6 && (await restack.count()) === 1 && !(await restack.isChecked()), { boxes });
+  await autoCull.click();
+  await settle('Auto cull:');
+  const pageRun = await lastPageRun();
   if (pageRun) cleanup.runs.push(pageRun.id);
-  const doneText = await resultText();
+  const doneText = (await notice().innerText()).replace(/\s+/g, ' ');
   const dStack = await stackOf('d0');
   check(
-    'Stack and pick the best: the burst is a stack in Immich, the single photo is not',
-    /Done: 1 stack from 4 photos/.test(doneText) && dStack?.assets?.length === 3 && !(await info(id.c0)).stack,
+    'Auto cull: the burst is a stack in Immich, the single photo is not, and the grid shows the stack as one place',
+    /1 stack from 4 photos/.test(doneText) && dStack?.assets?.length === 3 && !(await info(id.c0)).stack && (await cullPage.locator('.cell').count()) === 2 && (await cullPage.locator('.cell.pile').count()) === 1,
     { doneText, files: dStack?.assets?.length },
   );
-  await cullPage.screenshot({ path: join(outDir, 'auto-stack-done.png') });
-  await stackedLead.first().click();
-  const pageStack = cullPage.locator('.window[role="dialog"]');
-  await pageStack.locator('.pos').waitFor({ timeout: 60000 });
-  const pageStackTitle = (await pageStack.locator('h2').textContent())?.trim();
-  check('a stack opens in the stack window', pageStackTitle === 'Stack · 3 shots', { pageStackTitle });
-  await cullPage.keyboard.press('Escape');
-  await pageStack.waitFor({ state: 'detached', timeout: 5000 });
+  await cullPage.locator('.cell.pile').click();
+  const column = cullPage.locator('.stackcol .shot');
+  await cullPage.keyboard.press('ArrowDown');
+  check('the stack column lists its 3 shots, ↓ goes to the second', (await column.count()) === 3 && /^2 of 3/.test((await cullPage.locator('.stackcol .shot.current').getAttribute('aria-label')) ?? ''));
+  await cullPage.screenshot({ path: join(outDir, 'cull-view-stack.png') });
 
-  // Edit the stack: take a shot out (−), add the single photo to it (click it, pick the stack).
-  const settled = () => cullPage.locator('.progress').waitFor({ state: 'detached', timeout: 180000 });
-  const keyOf = (name) => /burst_([a-z]\d)/.exec(name ?? '')?.[1];
-  const outShot = stackRows.first().locator('.shot:not(.best)').first();
-  const outKey = keyOf(await outShot.locator('img').getAttribute('alt'));
-  await outShot.locator('.minus').click();
-  await cullPage.locator('.stack-row .shot').nth(2).waitFor({ state: 'detached', timeout: 180000 });
-  await settled();
+  // Take a shot out (O), then add the single photo to the stack (Ctrl-click, Ctrl+G).
+  const keyOf = (label) => /burst_([a-z]\d)/.exec(label ?? '')?.[1];
+  const outKey = keyOf(await cullPage.locator('.stackcol .shot.current').getAttribute('aria-label'));
+  await cullPage.keyboard.press('o');
+  await settle('out of its stack');
   const keptD = ['d0', 'd1', 'd2'].filter((k) => k !== outKey);
   const afterOut = await stackOf(keptD[0]);
-  check(
-    '− takes a shot out of the stack in Immich, and it shows as a single photo',
-    !!outKey && afterOut?.assets?.length === 2 && !(await info(id[outKey])).stack && (await result.locator(`.singles-row img[alt*="${outKey}"]`).count()) === 1,
-    { outKey, files: afterOut?.assets?.length },
-  );
-  await result.locator('.singles-row .single .pic', { has: cullPage.locator('img[alt*="c0"]') }).click();
-  const choose = result.locator('.choose');
-  await choose.waitFor({ timeout: 5000 });
-  await cullPage.screenshot({ path: join(outDir, 'auto-stack-choose.png') });
-  const choiceCount = await choose.locator('button').count();
-  await choose.locator('button').first().click();
-  await cullPage.locator('.stack-row .shot img[alt*="c0"]').waitFor({ timeout: 180000 });
-  await settled();
+  check('O takes the shot out of the stack in Immich', !!outKey && afterOut?.assets?.length === 2 && !(await info(id[outKey])).stack && (await cullPage.locator('.cell').count()) === 3, {
+    outKey,
+    files: afterOut?.assets?.length,
+  });
+  const c0Cell = cullPage.locator('.cell[aria-label*="burst_c0"]');
+  await c0Cell.click();
+  await cullPage.locator('.cell.pile').click({ modifiers: ['Control'] });
+  await cullPage.keyboard.press('Control+g');
+  await settle('Stacked');
   const afterAdd = await stackOf(keptD[0]);
-  check(
-    'clicking a single photo offers the stack next to it, and adds it to that stack in Immich',
-    choiceCount >= 1 && afterAdd?.assets?.length === 3 && afterAdd.assets.some((a) => a.id === id.c0),
-    { choiceCount, files: afterAdd?.assets?.map((a) => nameOf[a.id]) },
-  );
-  await cullPage.screenshot({ path: join(outDir, 'auto-stack-edited.png') });
+  check('Ctrl+G adds the chosen single photo to the stack in Immich', afterAdd?.assets?.length === 3 && afterAdd.assets.some((a) => a.id === id.c0), { files: afterAdd?.assets?.map((a) => nameOf[a.id]) });
   const remembered = await startRun({ scope: { kind: 'assets', ids: ['c0', 'd0', 'd1', 'd2'].map((k) => id[k]) }, dryRun: true });
   const againGroups = (remembered.report?.groups ?? []).map((g) => g.frames.map((f) => nameOf[f.frameId] ?? f.frameId).sort());
   const againOut = remembered.report?.singles?.find((x) => nameOf[x.frameId] === outKey);
@@ -423,54 +379,47 @@ try {
     { againGroups, out: againOut },
   );
 
-  // Undo, newest first: the addition, the removal, then the stacking.
+  // Undo, newest first: the addition, the removal, then Auto cull.
   const undoRuns = async () => ((await culler('GET', '/runs?limit=50')).body?.runs ?? []).filter((r) => r.origin === 'undo' && r.status === 'done').length;
   for (let i = 0; i < 3; i++) {
     const before = await undoRuns();
-    await cullPage.getByRole('button', { name: 'Undo' }).click();
+    await cullPage.getByRole('button', { name: 'Undo', exact: true }).click();
     for (let t = 0; t < 240 && (await undoRuns()) === before; t++) await sleep(500);
-    await settled();
+    await settle('Undone');
   }
-  await cullPage.locator('p.ok', { hasText: 'Undone' }).or(cullPage.locator('.err')).first().waitFor({ timeout: 120000 });
   const afterUndo = await Promise.all(['c0', 'd0', 'd1', 'd2'].map((k) => info(id[k])));
   check(
-    'Undo on the page takes the stack apart again',
-    afterUndo.every((a) => !a.stack && cullTags(a).length === 0),
+    'Undo takes it all back',
+    afterUndo.every((a) => !a.stack && cullTags(a).length === 0) && (await cullPage.getByRole('button', { name: 'Undo', exact: true }).count()) === 0,
     afterUndo.map((a) => ({ n: nameOf[a.id], stack: !!a.stack, tags: cullTags(a) })),
   );
 
-  // A stack taken apart in Immich is left alone, and the page says so and can include it.
-  const selIds = ['c0', 'd0', 'd1', 'd2'].map((k) => id[k]);
-  await startRun({ scope: { kind: 'assets', ids: selIds }, dryRun: false });
-  await api('DELETE', `/stacks/${(await info(id.d0)).stack?.id}`);
-  await cullPage.evaluate(
-    (ids) => localStorage.setItem('immich-raw.export.e2e-apart', JSON.stringify({ ids, context: 'timeline', expected: ids.length, returnPath: '/photos', createdAt: Date.now() })),
-    selIds,
-  );
-  await cullPage.goto(`${BASE}/immich-raw/?cull=e2e-apart`); // old auto-stack links open the cull view on Stacks
-  await cullPage.getByRole('button', { name: 'Preview', exact: true }).click();
-  const note = cullPage.locator('section.result .note');
-  await note.or(cullPage.locator('.err')).first().waitFor({ timeout: 180000 });
-  const noteText = (await note.textContent().catch(() => ''))?.replace(/\s+/g, ' ');
-  check('a stack taken apart in Immich: left alone, and the page says so', /0 stacks from 4 photos/.test(await resultText()) && /3 shots were left alone/.test(noteText), {
-    result: await resultText(),
-  });
-  await cullPage.screenshot({ path: join(outDir, 'auto-stack-taken-apart.png') });
-  await note.getByRole('button', { name: 'Include them' }).click();
-  await result.locator('.stack-row').or(cullPage.locator('.err')).first().waitFor({ timeout: 180000 });
-  const included = await resultText();
-  check(
-    'Include them: the preview stacks them again, nothing changed yet',
-    /Preview: 1 stack from 4 photos/.test(included) && (await cullPage.getByLabel('Include previously stacked pictures').isChecked()) && !(await info(id.d0)).stack,
-    { included },
-  );
-  await cullPage.getByRole('button', { name: 'Stack and pick the best' }).click();
-  await stackedLead.or(cullPage.locator('.err')).first().waitFor({ timeout: 180000 });
-  const forcedRun = ((await culler('GET', '/runs?limit=5')).body?.runs ?? []).find((r) => !r.dryRun && r.origin === 'apply');
+  // Unstack (Ctrl+Shift+G): Auto cull leaves those photos alone, until "restack" is checked.
+  await autoCull.click();
+  await settle('Auto cull:');
+  const second = await lastPageRun();
+  if (second) cleanup.runs.push(second.id);
+  await cullPage.locator('.cell.pile').click();
+  await cullPage.keyboard.press('Control+Shift+g');
+  await settle('apart');
+  const unstacked = await lastPageRun();
+  if (unstacked) cleanup.runs.push(unstacked.id);
+  check('Ctrl+Shift+G takes the stack apart in Immich', !(await info(id.d0)).stack && (await cullPage.locator('.cell.pile').count()) === 0);
+  await autoCull.click();
+  await settle('Auto cull:');
+  check('Auto cull then leaves them alone', !(await info(id.d0)).stack && /0 stacks from 4 photos/.test(await notice().innerText()), { text: await notice().innerText() });
+  await cullPage.getByRole('button', { name: 'Auto cull options' }).click();
+  await restack.check();
+  await autoCull.click();
+  await settle('Auto cull:');
+  const forcedRun = await lastPageRun();
   if (forcedRun) cleanup.runs.push(forcedRun.id);
-  check('applying that preview stacks them', (await stackOf('d0'))?.assets?.length === 3 && forcedRun?.force === true, { force: forcedRun?.force });
-  await cullPage.getByRole('button', { name: 'Undo' }).click();
-  await cullPage.locator('p.ok', { hasText: 'Undone' }).or(cullPage.locator('.err')).first().waitFor({ timeout: 120000 });
+  check('with "restack" checked, Auto cull stacks them again', (await stackOf('d0'))?.assets?.length === 3 && forcedRun?.force === true, { force: forcedRun?.force });
+  const oldLink = `${BASE}/immich-raw/?cull=e2e-apart`;
+  await cullPage.evaluate((ids) => localStorage.setItem('immich-raw.export.e2e-apart', JSON.stringify({ ids, context: 'timeline', expected: ids.length, returnPath: '/photos', createdAt: Date.now() })), ['c0', 'd0', 'd1', 'd2'].map((k) => id[k]));
+  await cullPage.goto(oldLink);
+  await cullPage.locator('.cell').first().waitFor({ timeout: 60000 });
+  check('old auto-stack links open the cull view', (await cullPage.locator('.cell.pile').count()) === 1);
   await cullPage.close();
   await immich.close();
 

@@ -1,12 +1,12 @@
 // The cull view's reading and writing of Immich: the selected photos with the other files of their
 // stacks, the tags that matter (marks, keep, rejects), and what the keys do. Trashing goes to
 // Immich's trash (restorable there for 30 days by default) and can be undone here.
-import { deleteAssets, getAllTags, getStack, restoreAssets, searchAssets, tagAssets, untagAssets, upsertTags, type AssetResponseDto } from '@immich/sdk';
+import { createStack, deleteAssets, deleteStack, getAllTags, getStack, removeAssetFromStack, restoreAssets, searchAssets, tagAssets, untagAssets, upsertTags, type AssetResponseDto } from '@immich/sdk';
 import { mapLimit } from '../export/album-plan.ts';
 import { assetsById } from '../export/album.ts';
-import { cullerStatus, lookupCull, makeBest, waitForRun, type CullerStatus } from '../immich/culler.ts';
+import { cullerStatus, lookupCullAll, makeBest, startRun, undoRun, waitForRun, type CullerStatus, type CullOptions, type CullRun, type RunEdits } from '../immich/culler.ts';
 import { applyFlag, immichFlags, type FlagAction } from '../immich/shot-flags.ts';
-import { aiFromLookup, buildCaptures, captureTags, reviewTags, type Capture, type ReviewFile, type ReviewItem } from './review.ts';
+import { aiFromLookup, buildCaptures, captureTags, frameIdOf, reviewTags, stackEdits, type Capture, type Entry, type ReviewFile, type ReviewItem } from './review.ts';
 
 const IDS_PER_SEARCH = 200;
 
@@ -81,8 +81,13 @@ export async function loadReview(ids: string[]): Promise<Loaded> {
   const ownRejects = tagged[t.reject];
   if (ownRejects) for (const [v, ids] of Object.entries(tagged)) if (v.startsWith(`${t.reject}/`)) for (const id of ids) ownRejects.delete(id);
   // The culler's stacks and verdicts, as applied.
-  const info = culler ? ((await lookupCull(fileIds).catch(() => null)) ?? {}) : {};
-  const items = buildCaptures(files.map(reviewFile)).map((capture) => ({ capture, tags: captureTags(capture, tagged, root), suggested: null, ai: aiFromLookup(capture, info) }));
+  const looked = culler && fileIds.length ? await lookupCullAll(fileIds).catch(() => null) : null;
+  const info = looked?.items ?? {};
+  const marks = looked?.marks ?? {};
+  const items = buildCaptures(files.map(reviewFile)).map((capture) => {
+    const m = capture.fileIds.map((id) => marks[id]).find(Boolean);
+    return { capture, tags: captureTags(capture, tagged, root), ai: aiFromLookup(capture, info), ...(m ? { cullMark: { metrics: m.metrics, frameId: m.frameId } } : {}) };
+  });
   const selected = new Set(ids);
   return { root, items, culler, found: files.filter((f) => selected.has(f.id)).length };
 }
@@ -156,4 +161,69 @@ export class ReviewActions {
 export async function makeBestOf(groupId: string, c: Capture): Promise<void> {
   const run = await waitForRun(await makeBest(groupId, c.showId));
   if (run.status !== 'done') throw new Error(run.error ?? 'The culler could not change the stack.');
+}
+
+// ---- stacks: the culler's (it remembers every change for later runs), else Immich's own ----------
+
+/** Waits for a culler run; throws when it failed. */
+async function finish(runId: string, onProgress?: (r: CullRun) => void): Promise<CullRun> {
+  const run = await waitForRun(runId, onProgress);
+  if (run.status !== 'done') throw new Error(run.error ?? 'The culler could not do it.');
+  return run;
+}
+
+/**
+ * Auto cull: stacks the bursts and re-takes of these photos, picks the best of each stack, sets the
+ * weak shots aside and marks the photos to delete (too dark, too bright, unsharp), in one run.
+ * `force`: also the shots taken out of a stack before.
+ */
+export async function autoCull(ids: string[], options: CullOptions, force: boolean, onProgress?: (r: CullRun) => void): Promise<CullRun> {
+  return finish(await startRun({ kind: 'assets', ids }, false, { options, force }), onProgress);
+}
+
+/** An edit of the stacks, run on just the photos it touches (the culler adds the rest of their stacks). */
+async function editRun(shots: ReviewItem[], options: CullOptions, edits: RunEdits): Promise<CullRun> {
+  const ids = [...new Set(shots.flatMap((i) => i.capture.fileIds))];
+  const run = await finish(await startRun({ kind: 'assets', ids }, false, { options, edits }));
+  const ignored = run.report?.edits?.ignored ?? [];
+  if (ignored.length) throw new Error(`The culler couldn't: ${[...new Set(ignored.map((x) => x.why))].join('; ')}`);
+  return run;
+}
+
+export interface StackChange {
+  /** The culler's run (it can be undone), or null for a change of Immich's own stacks. */
+  run: CullRun | null;
+}
+
+/** Stacks these entries (2 or more): through the culler, else as an Immich stack (the first shot in front). */
+export async function stackEntries(entries: Entry[], culler: boolean, options: CullOptions): Promise<StackChange> {
+  const shots = entries.flatMap((e) => e.shots);
+  if (culler) return { run: await editRun(shots, options, stackEdits(entries)) };
+  const first = shots[0]!.capture;
+  const ids = [first.showId, ...shots.flatMap((i) => i.capture.fileIds).filter((id) => id !== first.showId)];
+  await createStack({ stackCreateDto: { assetIds: [...new Set(ids)] } });
+  return { run: null };
+}
+
+/** Takes a stack apart. The culler then leaves its shots alone (unless asked to include them). */
+export async function unstackEntry(e: Entry, options: CullOptions): Promise<StackChange> {
+  if (e.groupId) return { run: await editRun(e.shots, options, { remove: e.shots.map(frameIdOf), join: {} }) };
+  if (e.stackId) await deleteStack({ id: e.stackId });
+  return { run: null };
+}
+
+/** Takes one shot out of its stack. */
+export async function takeOut(e: Entry, shot: ReviewItem, options: CullOptions): Promise<StackChange> {
+  if (e.groupId) return { run: await editRun(e.shots, options, { remove: [frameIdOf(shot)], join: {} }) };
+  if (e.stackId) {
+    if (e.shots.length <= 2) await deleteStack({ id: e.stackId });
+    else for (const id of shot.capture.fileIds) await removeAssetFromStack({ id: e.stackId, assetId: id });
+  }
+  return { run: null };
+}
+
+/** Undoes a culler run (Auto cull or an edit of the stacks); returns its notes. */
+export async function undoCull(runId: string): Promise<string[]> {
+  const run = await finish(await undoRun(runId));
+  return run.summary?.notes ?? [];
 }

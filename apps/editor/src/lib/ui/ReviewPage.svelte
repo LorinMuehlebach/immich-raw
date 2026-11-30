@@ -1,41 +1,29 @@
 <script lang="ts">
-  // The cull view Immich's "Cull with immich-raw" button opens (?review=<key>; ?cull=<key>, the old
-  // auto-stack page, opens it on Stacks): the selected photos, one item per capture (RAW, camera
-  // JPEG and edits together), in a grid, one large (loupe) or two side by side (compare). Keys as
-  // in the editor's filmstrip (P pick, X reject, U neither, 0-5 stars) plus K keep, D mark for
-  // deletion, Delete to trash. With the culler (AI), "Stacks" stacks bursts and picks the best
-  // (auto-stack), and its verdicts show on every photo: the stack, best / runner-up / set aside and
-  // why, close calls, and the marks for deletion (too dark, too bright, unsharp).
+  // The cull view Immich's "Cull with immich-raw" button opens (?review=<key>; ?cull=<key> too, the
+  // old auto-stack link): the selected photos, one item per capture (RAW, camera JPEG and edits
+  // together), in a grid, one large (loupe) or two side by side (compare). A stack is one place:
+  // ← → go from photo to photo, ↑ ↓ through the stack's shots (best first), shown in the stack
+  // column. Keys as in the editor's filmstrip (P pick, X reject, U neither, 0-5 stars) plus K keep,
+  // D mark for deletion, Delete to trash. "Auto cull" (the culler, AI) stacks the bursts, picks the
+  // best of each, sets weak shots aside and marks the photos to delete, in one step; its stacks can
+  // be taken apart (Ctrl+Shift+G), a shot taken out (O), and photos stacked by hand (Ctrl+G).
   import type { SelectionHandoff } from '@immich-raw/inject/handoff';
   import { onMount, tick } from 'svelte';
   import { readHandoff } from '../handoff.ts';
   import { apiUrl, getSession, initApi } from '../immich/api.ts';
   import type { FlagAction } from '../immich/shot-flags.ts';
-  import { badgeFor, describeMetrics } from '../immich/cull-view.ts';
-  import type { CullerStatus, CullRun } from '../immich/culler.ts';
-  import { loadReview, makeBestOf, ReviewActions } from '../review/immich.ts';
-  import {
-    collapseStacks,
-    counts,
-    FILTERS,
-    fromReport,
-    MARK_LABEL,
-    markDetail,
-    markOf,
-    nextUnreviewed,
-    stackMarks,
-    visible,
-    type Capture,
-    type ReviewFilter,
-    type ReviewItem,
-  } from '../review/review.ts';
-  import AutoStackPanel from './AutoStackPanel.svelte';
+  import { badgeFor, describeMetrics, describeRun, runPhase } from '../immich/cull-view.ts';
+  import { loadCullOptions, saveCullOptions, type CullerStatus, type CullOptions, type CullRun } from '../immich/culler.ts';
+  import { autoCull, loadReview, makeBestOf, ReviewActions, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
+  import { buildEntries, counts, FILTERS, MARK_LABEL, markDetail, markOf, nextUnreviewed, visible, type Capture, type Entry, type ReviewFilter, type ReviewItem } from '../review/review.ts';
+  import CullOptionsFields from './CullOptionsFields.svelte';
   import { previewUrl, thumbUrl } from './images.ts';
 
-  type View = 'grid' | 'loupe' | 'compare' | 'stacks';
+  type View = 'grid' | 'loupe' | 'compare';
 
   const params = new URLSearchParams(location.search);
   const handoffKey = params.get('review') ?? params.get('cull') ?? '';
+  const undoKey = `immich-raw.cull-undo.${handoffKey}`;
 
   let status = $state<'loading' | 'auth' | 'ready' | 'error'>('loading');
   let handoff = $state.raw<SelectionHandoff | null>(null);
@@ -46,33 +34,61 @@
   let items = $state.raw<ReviewItem[]>([]);
   let filter = $state<ReviewFilter>('all');
   let currentId = $state<string | null>(null);
-  let view = $state<View>(params.has('cull') ? 'stacks' : 'grid');
+  /** The shot last looked at in each stack (by entry key): the one the stack shows. */
+  let front = $state.raw<Record<string, string>>({});
+  /** Photos chosen with Ctrl/Shift-click (capture ids), to stack or flag together. */
+  let selected = $state.raw<ReadonlySet<string>>(new Set());
+  let view = $state<View>('grid');
   let culler = $state.raw<CullerStatus | null>(null);
-  /** Only the shot in front of each stack (S). */
-  let collapsed = $state(false);
+  /** Every shot of every stack in the grid (S), instead of one place per stack. */
+  let expanded = $state(false);
   let zoomed = $state(false);
   let origin = $state<[number, number]>([0.5, 0.5]);
   let clipping = $state(false);
   let notice = $state('');
   let busy = $state(false);
+  /** A culler run going on: where it is. */
+  let running = $state<string | null>(null);
+  let options = $state<CullOptions>(loadCullOptions());
+  /** Auto cull also stacks the shots taken out of a stack before. */
+  let force = $state(false);
+  let showOptions = $state(false);
+  /** The culler runs of this page that can be undone, newest last. */
+  let undoable = $state.raw<string[]>([]);
   let confirmAsk = $state<{ text: string; button: string; run: () => Promise<void> } | null>(null);
   let lastTrash = $state.raw<{ ids: string[]; items: ReviewItem[] } | null>(null);
   let grid = $state<HTMLElement>();
   let actions: ReviewActions | null = null;
 
   const backUrl = $derived(handoff?.returnPath ?? '/');
-  const marks = $derived(stackMarks(items));
-  const shown = $derived(collapsed ? collapseStacks(visible(items, filter), marks) : visible(items, filter));
+  const entries = $derived(buildEntries(visible(items, filter)));
+  const entryOf = $derived(new Map(entries.flatMap((e) => e.shots.map((i) => [i.capture.id, e] as const))));
+  /** The shot a stack shows: the one on show, else the one last looked at, else its best. */
+  const frontOf = (e: Entry) => e.shots.find((i) => i.capture.id === currentId) ?? e.shots.find((i) => i.capture.id === front[e.key]) ?? e.shots[0]!;
+  /** What the grid shows and ← → go through: one shot per stack, or every shot (S). */
+  const seq = $derived(expanded ? entries.flatMap((e) => e.shots) : entries.map(frontOf));
   const tally = $derived(counts(items));
-  const index = $derived(Math.max(0, shown.findIndex((i) => i.capture.id === currentId)));
-  const current = $derived(shown[index] ?? null);
-  const partner = $derived(shown[index + 1] ?? null);
-  const markedShown = $derived(filter === 'marked' ? shown : []);
+  const current = $derived((currentId ? entryOf.get(currentId)?.shots.find((i) => i.capture.id === currentId) : null) ?? seq[0] ?? null);
+  const currentEntry = $derived(current ? (entryOf.get(current.capture.id) ?? null) : null);
+  const index = $derived(Math.max(0, current ? seq.indexOf(current) : 0));
+  const stackPos = $derived(currentEntry && current ? currentEntry.shots.indexOf(current) : -1);
+  /** Compare: in a stack, the next shot of the stack; else the next photo. */
+  const partner = $derived(
+    currentEntry && currentEntry.shots.length > 1 ? (currentEntry.shots[stackPos + 1] ?? currentEntry.shots[stackPos - 1] ?? null) : (seq[index + 1] ?? null),
+  );
+  const inStack = $derived(!!currentEntry && currentEntry.shots.length > 1);
+  const chosenEntries = $derived(entries.filter((e) => e.shots.some((i) => selected.has(i.capture.id))));
+  const markedShown = $derived(filter === 'marked' ? seq : []);
 
   onMount(async () => {
     document.title = 'Cull · immich-raw';
     initApi();
     handoff = readHandoff(handoffKey);
+    try {
+      undoable = JSON.parse(sessionStorage.getItem(undoKey) ?? '[]') as string[];
+    } catch {
+      undoable = [];
+    }
     try {
       if (!(await getSession())) {
         status = 'auth';
@@ -85,7 +101,6 @@
       items = loaded.items;
       culler = loaded.culler;
       found = loaded.found;
-      if (view === 'stacks' && !culler) view = 'grid';
       actions = new ReviewActions(root, (id) => items.find((i) => i.capture.id === id)?.capture);
       currentId = items[0]!.capture.id;
       status = 'ready';
@@ -110,13 +125,21 @@
       notice = label;
     } catch (e) {
       notice = `${label} failed: ${e instanceof Error ? e.message : String(e)}`;
-      if (handoff) items = (await loadReview(handoff.ids).catch(() => ({ items }))).items;
+      await refresh();
     } finally {
       busy = false;
+      running = null;
     }
   }
 
+  /** What the keys act on: the photos chosen with Ctrl/Shift-click, else the one on show. */
+  function targets(): ReviewItem[] {
+    if (selected.size) return items.filter((i) => selected.has(i.capture.id));
+    return current ? [current] : [];
+  }
+
   function flag(target: ReviewItem[], action: FlagAction) {
+    if (!target.length) return;
     const ids = target.map((i) => i.capture.id);
     update(ids, (i) => {
       const c: Capture = { ...i.capture };
@@ -133,19 +156,21 @@
   }
 
   function keep(target: ReviewItem[]) {
+    if (!target.length) return;
     const on = !target.every((i) => i.tags.kept);
     update(
       target.map((i) => i.capture.id),
-      (i) => (on ? { ...i, tags: { ...i.tags, kept: true, userMark: false, mark: null }, suggested: null } : { ...i, tags: { ...i.tags, kept: false } }),
+      (i) => (on ? { ...i, tags: { ...i.tags, kept: true, userMark: false, mark: null } } : { ...i, tags: { ...i.tags, kept: false } }),
     );
     void act(on ? 'Kept: never marked for deletion again' : 'Keep taken off', () => actions!.keep(target.map((i) => i.capture), on));
   }
 
   function mark(target: ReviewItem[]) {
+    if (!target.length) return;
     const on = !target.every((i) => markOf(i) !== null);
     update(
       target.map((i) => i.capture.id),
-      (i) => (on ? { ...i, tags: { ...i.tags, userMark: true, kept: false } } : { ...i, tags: { ...i.tags, userMark: false, mark: null }, suggested: null }),
+      (i) => (on ? { ...i, tags: { ...i.tags, userMark: true, kept: false } } : { ...i, tags: { ...i.tags, userMark: false, mark: null } }),
     );
     void act(on ? 'Marked for deletion' : 'Mark taken off', () => actions!.mark(target.map((i) => i.capture), on));
   }
@@ -159,11 +184,12 @@
       button: 'Move to trash',
       run: async () => {
         const gone = new Set(target.map((i) => i.capture.id));
-        const nextId = shown.slice(index).find((i) => !gone.has(i.capture.id))?.capture.id ?? shown.findLast((i) => !gone.has(i.capture.id))?.capture.id ?? null;
+        const nextId = seq.slice(index).find((i) => !gone.has(i.capture.id))?.capture.id ?? seq.findLast((i) => !gone.has(i.capture.id))?.capture.id ?? null;
         await act(`Moved ${what} to the trash`, async () => {
           const ids = await actions!.trash(target.map((i) => i.capture));
           lastTrash = { ids, items: target };
           items = items.filter((i) => !gone.has(i.capture.id));
+          selected = new Set();
           currentId = nextId;
           if (!items.length) view = 'grid';
         });
@@ -192,31 +218,114 @@
     if (!items.some((i) => i.capture.id === currentId)) currentId = items[0]?.capture.id ?? null;
   }
 
-  /** A result of the Stacks view: a preview shows on the photos as suggestions; an applied run is read back from Immich. */
-  function onRun(run: CullRun | null, stacked: boolean) {
-    if (!run || stacked) {
-      void refresh();
+  // ---- the AI: auto cull, and the stacks ------------------------------------------------------------
+
+  function remember(run: CullRun | null) {
+    if (!run || !(run.summary?.changes ?? 0)) return;
+    undoable = [...undoable, run.id];
+    try {
+      sessionStorage.setItem(undoKey, JSON.stringify(undoable));
+    } catch {
+      // storage blocked: Undo works until the page is left
+    }
+  }
+
+  /** Auto cull: stack, pick the best, set aside and mark for deletion, in one step. */
+  function runAuto() {
+    if (!culler || !handoff || busy) return;
+    showOptions = false;
+    running = 'Auto cull: starting…';
+    let done = '';
+    void act('Auto cull', async () => {
+      const run = await autoCull(handoff!.ids, options, force, (r) => (running = `Auto cull: ${runPhase(r)}`));
+      remember(run);
+      force = false;
+      await refresh();
+      done = describeRun(run.summary);
+      expanded = false;
+    }).then(() => {
+      if (done) notice = `Auto cull: ${done}. ↑ ↓ go through a stack; Ctrl+Shift+G takes one apart.`;
+    });
+  }
+
+  /** A change of the stacks, then the photos read again; `focus`: the shot to show after it. */
+  function changeStacks(label: string, work: () => Promise<StackChange>, focus: string | null) {
+    if (busy) return;
+    running = `${label}…`;
+    void act(label, async () => {
+      remember((await work()).run);
+      await refresh();
+      selected = new Set();
+      if (focus && items.some((i) => i.capture.id === focus)) currentId = focus;
+    });
+  }
+
+  /** Ctrl+G: the chosen photos (with their stacks) become one stack. */
+  function stackChosen() {
+    const chosen = chosenEntries;
+    if (chosen.length < 2) {
+      notice = 'Choose two or more photos to stack: Ctrl-click (⌘-click) or Shift-click them, or Shift+← →.';
       return;
     }
-    const { ai, marks: found } = fromReport(run.report, true);
-    items = items.map((i) => ({
-      ...i,
-      ai: i.capture.fileIds.map((id) => ai.get(id)).find(Boolean) ?? i.ai ?? null,
-      suggested: i.capture.fileIds.map((id) => found.get(id)).find(Boolean) ?? null,
-    }));
-    const n = items.filter((i) => i.suggested && !i.tags.mark && !i.tags.userMark && !i.tags.kept).length;
-    const toDelete = n ? `, and ${n} more photo${n === 1 ? '' : 's'} to delete,` : '';
-    notice = `Preview: the proposed stacks and best shots${toDelete} show on the photos (dashed). Nothing changed in Immich yet.`;
+    const n = chosen.reduce((k, e) => k + e.shots.length, 0);
+    changeStacks(`Stacked ${n} photos`, () => stackEntries(chosen, !!culler, options), current?.capture.id ?? null);
+  }
+
+  /** Ctrl+Shift+G: the stack on show is taken apart. */
+  function unstack(e: Entry | null) {
+    if (!e || e.shots.length < 2) return;
+    changeStacks(`Took the stack of ${e.shots.length} apart${e.groupId ? ' (Auto cull leaves these photos alone now)' : ''}`, () => unstackEntry(e, options), current?.capture.id ?? null);
+  }
+
+  /** O: the shot on show leaves its stack. */
+  function takeOutCurrent() {
+    const e = currentEntry;
+    const shot = current;
+    if (!e || !shot || e.shots.length < 2) return;
+    changeStacks(`Took ${shot.capture.name} out of its stack`, () => takeOut(e, shot, options), shot.capture.id);
   }
 
   /** B: this shot goes in front of its stack. */
   function makeBest(i: ReviewItem | null) {
     const ai = i?.ai;
-    if (!i || !ai || ai.preview || ai.role === 'best') return;
+    if (!i || !ai || ai.role === 'best' || busy) return;
     void act('Made the best of its stack', async () => {
       await makeBestOf(ai.groupId, i.capture);
       await refresh();
     });
+  }
+
+  async function undo() {
+    const top = undoable.at(-1);
+    if (!top || busy) return;
+    running = 'Undoing…';
+    let notes: string[] = [];
+    await act('Undone', async () => {
+      notes = await undoCull(top);
+      undoable = undoable.slice(0, -1);
+      try {
+        sessionStorage.setItem(undoKey, JSON.stringify(undoable));
+      } catch {
+        // storage blocked
+      }
+      await refresh();
+    });
+    if (notes.length) notice = `Undone. ${notes.join(' ')}`;
+  }
+
+  function setOptions(o: CullOptions) {
+    options = o;
+    saveCullOptions(o);
+  }
+
+  // ---- moving around ------------------------------------------------------------------------------
+
+  /** Shows this shot (and remembers it as the one its stack shows). */
+  function show(id: string) {
+    currentId = id;
+    zoomed = false;
+    const e = entryOf.get(id);
+    if (e && e.shots.length > 1) front = { ...front, [e.key]: id };
   }
 
   function setFilter(f: ReviewFilter) {
@@ -225,13 +334,28 @@
     if (!list.some((i) => i.capture.id === currentId)) currentId = list[0]?.capture.id ?? null;
   }
 
-  async function go(to: number) {
-    if (!shown.length) return;
-    const i = Math.max(0, Math.min(shown.length - 1, to));
-    currentId = shown[i]!.capture.id;
-    zoomed = false;
+  async function reveal() {
     await tick();
-    grid?.querySelector<HTMLElement>(`[data-id="${currentId}"]`)?.scrollIntoView({ block: 'nearest' });
+    grid?.querySelector<HTMLElement>('.cell.current')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** ← →: the photo (or stack) before or after; with Shift the choice grows. */
+  function go(to: number, extend = false) {
+    if (!seq.length) return;
+    const i = Math.max(0, Math.min(seq.length - 1, to));
+    if (extend && current) selected = new Set([...selected, current.capture.id, seq[i]!.capture.id]);
+    else if (!extend) selected = new Set();
+    show(seq[i]!.capture.id);
+    void reveal();
+  }
+
+  /** ↑ ↓: the shot before or after in the stack. */
+  function stackStep(d: number) {
+    if (!currentEntry || stackPos < 0) return;
+    const next = currentEntry.shots[stackPos + d];
+    if (!next) return;
+    show(next.capture.id);
+    void reveal();
   }
 
   function columns(): number {
@@ -240,26 +364,51 @@
     return Math.max(1, Math.round(grid.clientWidth / first.offsetWidth));
   }
 
+  function clickCell(e: MouseEvent, i: ReviewItem) {
+    if (e.ctrlKey || e.metaKey) {
+      const next = new Set(selected);
+      if (!next.size && current) next.add(current.capture.id);
+      if (next.has(i.capture.id)) next.delete(i.capture.id);
+      else next.add(i.capture.id);
+      selected = next;
+    } else if (e.shiftKey && current) {
+      const [a, b] = [index, seq.indexOf(i)].sort((x, y) => x - y);
+      selected = new Set([...selected, ...seq.slice(a, b + 1).map((x) => x.capture.id)]);
+    } else selected = new Set();
+    show(i.capture.id);
+  }
+
   function onKey(e: KeyboardEvent) {
-    if (status !== 'ready' || view === 'stacks' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (status !== 'ready') return;
     if ((e.target as HTMLElement)?.closest('input, select, textarea')) return;
     if (confirmAsk) {
       if (e.key === 'Escape') confirmAsk = null;
       return;
     }
-    const cur = current ? [current] : [];
     const k = e.key;
+    // Ctrl+G stacks the chosen photos, Ctrl+Shift+G takes the stack apart (as in Lightroom).
+    if ((e.ctrlKey || e.metaKey) && (k === 'g' || k === 'G')) {
+      e.preventDefault();
+      if (e.shiftKey) unstack(currentEntry);
+      else stackChosen();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     let handled = true;
-    if (k === 'ArrowRight') void go(index + 1);
-    else if (k === 'ArrowLeft') void go(index - 1);
-    else if (k === 'ArrowDown') void go(index + (view === 'grid' ? columns() : 1));
-    else if (k === 'ArrowUp') void go(index - (view === 'grid' ? columns() : 1));
-    else if (k === 'Home') void go(0);
-    else if (k === 'End') void go(shown.length - 1);
-    else if (k === 'Tab') void go(nextUnreviewed(shown, index));
+    if (k === 'ArrowRight') go(index + 1, e.shiftKey);
+    else if (k === 'ArrowLeft') go(index - 1, e.shiftKey);
+    else if (k === 'ArrowDown') stackStep(1);
+    else if (k === 'ArrowUp') stackStep(-1);
+    else if (k === 'PageDown') go(index + (view === 'grid' ? columns() : 1));
+    else if (k === 'PageUp') go(index - (view === 'grid' ? columns() : 1));
+    else if (k === 'Home') go(0);
+    else if (k === 'End') go(seq.length - 1);
+    else if (k === 'Tab') go(nextUnreviewed(seq, index));
     else if (k === ' ' || k === 'Enter') view = view === 'grid' ? 'loupe' : 'grid';
     else if (k === 'Escape') {
-      if (zoomed) zoomed = false;
+      if (selected.size) selected = new Set();
+      else if (zoomed) zoomed = false;
+      else if (showOptions) showOptions = false;
       else view = 'grid';
     } else if (k === 'g' || k === 'G') view = 'grid';
     else if (k === 'c' || k === 'C') view = view === 'compare' ? 'loupe' : 'compare';
@@ -267,15 +416,18 @@
       if (view === 'grid') view = 'loupe';
       zoomed = !zoomed;
     } else if (k === 'j' || k === 'J') clipping = !clipping;
-    else if (/^[0-5]$/.test(k)) flag(cur, { kind: 'rate', rating: Number(k) });
-    else if (k === 'p' || k === 'P') flag(cur, { kind: 'pick' });
-    else if (k === 'x' || k === 'X') flag(cur, { kind: 'reject' });
-    else if (k === 'u' || k === 'U') flag(cur, { kind: 'clear' });
-    else if (k === 'k' || k === 'K') keep(cur);
+    else if (/^[0-5]$/.test(k)) flag(targets(), { kind: 'rate', rating: Number(k) });
+    else if (k === 'p' || k === 'P') flag(targets(), { kind: 'pick' });
+    else if (k === 'x' || k === 'X') flag(targets(), { kind: 'reject' });
+    else if (k === 'u' || k === 'U') flag(targets(), { kind: 'clear' });
+    else if (k === 'k' || k === 'K') keep(targets());
     else if (k === 'b' || k === 'B') makeBest(current);
-    else if (k === 's' || k === 'S') collapsed = !collapsed;
-    else if (k === 'd' || k === 'D') mark(cur);
-    else if (k === 'Delete' || k === 'Backspace') askTrash(cur);
+    else if (k === 'o' || k === 'O') takeOutCurrent();
+    else if (k === 's' || k === 'S') {
+      expanded = !expanded;
+      void reveal();
+    } else if (k === 'd' || k === 'D') mark(targets());
+    else if (k === 'Delete' || k === 'Backspace') askTrash(targets());
     else handled = false;
     if (handled) e.preventDefault();
   }
@@ -342,18 +494,22 @@
 
 <svelte:window onkeydown={onKey} />
 
-{#snippet badges(i: ReviewItem)}
+{#snippet badges(i: ReviewItem, pile = false)}
   {@const m = markOf(i)}
   {@const ai = i.ai ? badgeFor(i.ai) : null}
-  {@const st = marks.get(i.capture.id)}
+  {@const e = entryOf.get(i.capture.id)}
   <span class="badges">
-    {#if st}<span class="b stack" style:--hue={st.hue} title={collapsed ? `Stack of ${st.size} (S shows all)` : `Shot ${st.index} of ${st.size} in this stack`}>{collapsed ? `▣ ${st.size}` : `${st.index}/${st.size}`}</span>{/if}
-    {#if ai}<span class="b ai {ai.tone}" class:suggested={i.ai?.preview} title={`AI: ${ai.label}${i.ai?.preview ? ' (preview)' : ''}`}>{ai.icon}</span>{/if}
+    {#if e && e.shots.length > 1}
+      <span class="b stack" style:--hue={e.hue} title={pile ? `Stack of ${e.shots.length}: ↑ ↓ go through it (S shows every shot)` : `Shot ${e.shots.indexOf(i) + 1} of ${e.shots.length} in this stack`}
+        >{pile ? '▣ ' : ''}{e.shots.indexOf(i) + 1}/{e.shots.length}</span
+      >
+    {/if}
+    {#if ai}<span class="b ai {ai.tone}" title={`AI: ${ai.label}`}>{ai.icon}</span>{/if}
     {#if i.capture.favorite}<span class="b pick" title="Picked">♥</span>{/if}
     {#if i.tags.ownReject || (i.tags.rejected && i.ai?.role !== 'rejected')}<span class="b reject" title={i.tags.ownReject ? 'Rejected by you' : 'Rejected'}>✕</span>{/if}
     {#if i.capture.rating}<span class="b stars" title="{i.capture.rating} stars">{stars(i.capture.rating)}</span>{/if}
     {#if i.tags.kept}<span class="b keep" title="Kept: never marked for deletion">✓</span>{/if}
-    {#if m}<span class="b mark" class:suggested={!i.tags.userMark && !i.tags.mark} title={m === 'user' ? MARK_LABEL.user : `${MARK_LABEL[m]}: ${markDetail(m, i.suggested?.metrics)}${!i.tags.mark ? ' (suggested, not tagged yet)' : ''}`}>🗑 {MARK_LABEL[m]}</span>{/if}
+    {#if m}<span class="b mark" title={m === 'user' ? MARK_LABEL.user : MARK_LABEL[m]}>🗑 {MARK_LABEL[m]}</span>{/if}
   </span>
 {/snippet}
 
@@ -390,14 +546,32 @@
         {/each}
       </nav>
       <span class="spacer"></span>
-      <button class="collapse" class:active={collapsed} onclick={() => (collapsed = !collapsed)} title="Show only the shot in front of each stack (S)">Collapse stacks</button>
+      {#if culler}
+        <div class="auto">
+          <button
+            class="primary"
+            onclick={runAuto}
+            disabled={busy}
+            title="AI: stack the bursts and re-takes, pick the best of each, set the weak shots aside and mark the photos to delete (too dark, too bright, unsharp). Undo takes it back."
+            >✦ Auto cull</button
+          >
+          <button class="gear" class:active={showOptions} onclick={() => (showOptions = !showOptions)} title="What Auto cull takes into account" aria-label="Auto cull options">⚙</button>
+          {#if showOptions}
+            <div class="options" role="dialog" aria-label="Auto cull options">
+              <CullOptionsFields {options} status={culler} disabled={busy} onChange={setOptions} />
+              <label title="Shots you took out of a stack (here or in Immich) are left alone by Auto cull; this stacks them again">
+                <input type="checkbox" bind:checked={force} disabled={busy} /> Also restack shots taken out of a stack
+              </label>
+            </div>
+          {/if}
+        </div>
+        {#if undoable.length}<button onclick={undo} disabled={busy} title="Take back the last Auto cull or change of the stacks">Undo</button>{/if}
+      {/if}
+      <button class="collapse" class:active={expanded} onclick={() => ((expanded = !expanded), reveal())} title="Show every shot of every stack (S)">Open stacks</button>
       <div class="views" role="group" aria-label="View">
         <button class:active={view === 'grid'} onclick={() => (view = 'grid')} title="Grid (G)">Grid</button>
         <button class:active={view === 'loupe'} onclick={() => (view = 'loupe')} title="One photo (Space)">Loupe</button>
-        <button class:active={view === 'compare'} onclick={() => (view = 'compare')} title="This photo and the next side by side (C)">Compare</button>
-        {#if culler}
-          <button class:active={view === 'stacks'} onclick={() => (view = 'stacks')} title="AI: stack bursts and re-takes, pick the best of each, mark photos to delete (auto-stack)">✦ Stacks</button>
-        {/if}
+        <button class:active={view === 'compare'} onclick={() => (view = 'compare')} title="This shot and the next of its stack (or the next photo) side by side (C)">Compare</button>
       </div>
     {/if}
   </header>
@@ -421,72 +595,115 @@
     </main>
   {:else}
     <div class="bar">
-      <span class="dim">{shown.length ? `${index + 1} of ${shown.length}` : 'Nothing here'} · {tally.all - tally.unreviewed} of {tally.all} decided</span>
+      <span class="dim">{seq.length ? `${index + 1} of ${seq.length}` : 'Nothing here'} · {tally.all - tally.unreviewed} of {tally.all} decided</span>
       {#if handoff && handoff.expected > found}<span class="dim">· {handoff.expected - found} selected photos could not be read</span>{/if}
-      {#if notice}<span class="notice" role="status">{notice}</span>{/if}
+      {#if running}<span class="progress" role="status">{running}</span>{:else if notice}<span class="notice" role="status">{notice}</span>{/if}
       {#if lastTrash}<button class="small" onclick={undoTrash} disabled={busy}>Undo trash</button>{/if}
       <span class="spacer"></span>
+      {#if selected.size}
+        <span class="chosen">{selected.size} chosen</span>
+        <button onclick={stackChosen} disabled={busy || chosenEntries.length < 2} title="Make the chosen photos one stack (Ctrl+G)">▣ Stack</button>
+        <button class="small" onclick={() => (selected = new Set())} title="Esc">Clear</button>
+      {/if}
       {#if markedShown.length}
         <button class="danger" onclick={() => askTrash(markedShown)} disabled={busy}>Move all {markedShown.length} shown to trash…</button>
       {/if}
-      <span class="keys dim">P pick · X reject · U neither · 0–5 stars · K keep · D mark · Del trash · Tab next undecided · Z zoom · J clipping</span>
+      <span class="keys dim">← → photos · ↑ ↓ stack · P pick · X reject · 0–5 stars · K keep · D mark · Del trash · Ctrl+G stack · O take out · S open stacks · Tab next undecided</span>
     </div>
 
-    {#if view === 'stacks' && culler && handoff}
-      <main class="stacks-view">
-        <AutoStackPanel {handoff} {handoffKey} {culler} {onRun} />
-      </main>
-    {:else if !shown.length}
+    {#if !seq.length}
       <main class="center"><p class="dim">No photos {filter === 'all' ? 'left' : `in "${FILTERS.find((f) => f.id === filter)?.label}"`}.</p></main>
-    {:else if view === 'grid'}
-      <main class="grid" bind:this={grid}>
-        {#each shown as i, n (i.capture.id)}
-          {@const st = marks.get(i.capture.id)}
-          <button class="cell" class:current={i.capture.id === currentId} class:dimmed={i.tags.rejected || i.ai?.role === 'rejected'} class:stacked={!!st} style:--hue={st?.hue} data-id={i.capture.id} onclick={() => (currentId = i.capture.id)} ondblclick={() => ((currentId = i.capture.id), (view = 'loupe'))} aria-label={`${n + 1}: ${i.capture.name}`}>
-            <img src={thumbUrl(i.capture.showId)} alt="" loading="lazy" draggable="false" />
-            {@render badges(i)}
-          </button>
-        {/each}
-      </main>
     {:else}
-      <main class="stage" class:two={view === 'compare' && partner}>
-        {#if current}
-          <section class="pane">{@render photo(current)}</section>
-        {/if}
-        {#if view === 'compare' && partner}
-          <section class="pane">{@render photo(partner)}</section>
-        {/if}
-        {#if current}
-          {@const m = markOf(current)}
-          <aside class="info">
-            {#if histogram}
-              <div class="histo" title="Brightness of the preview (J shows clipped parts: red blown, blue black)">
-                {#each histogram as v, k (k)}<span style:height={`${Math.max(1, v * 100)}%`} class:edge={k === 0 || k === 63}></span>{/each}
-              </div>
-            {/if}
-            {#if current.ai}
-              {@const ab = badgeFor(current.ai)}
-              <div class="ai-info">
-                <p class="ai-head">{ab?.icon} AI: {ab?.label}{current.ai.groupSize ? ` (${current.ai.rank} of ${current.ai.groupSize})` : ''}{current.ai.preview ? ' · preview' : ''}</p>
-                {#each describeMetrics(current.ai) as line (line)}<p class="dim small">{line}</p>{/each}
-                {#if !current.ai.preview && current.ai.role !== 'best' && current.ai.role !== 'bracket'}
-                  <button onclick={() => makeBest(current)} title="Put this shot in front of its stack (B)">★ Make best</button>
-                {/if}
-              </div>
-            {/if}
-            {#if m}
-              <p class="why">🗑 {MARK_LABEL[m]}{m !== 'user' ? `: ${markDetail(m, current.suggested?.metrics)}` : ''}{m !== 'user' && !current.tags.mark ? ' (suggested)' : ''}</p>
-            {/if}
-            <div class="acts">
-              <button onclick={() => flag([current], { kind: 'pick' })} title="Pick (P)">♥ Pick</button>
-              <button onclick={() => flag([current], { kind: 'reject' })} title="Reject (X)">✕ Reject</button>
-              <button onclick={() => keep([current])} class:active={current.tags.kept} title="Keep: never marked for deletion (K)">✓ Keep</button>
-              <button onclick={() => mark([current])} class:active={!!m} title="Mark for deletion, or take the mark off (D)">🗑 Mark</button>
-              <button class="danger" onclick={() => askTrash([current])} title="Move to Immich's trash (Delete)">Trash…</button>
+      <div class="body">
+        {#if inStack && currentEntry && current}
+          {@const e = currentEntry}
+          <aside class="stackcol" style:--hue={e.hue} aria-label="This stack">
+            <div class="stack-head">
+              <strong>Stack · {e.shots.length} shots</strong>
+              <span class="dim small">{e.groupId ? (e.shots[0]?.ai?.closeCall ? 'AI · close call' : 'AI') : 'Immich stack'} · ↑ ↓</span>
+            </div>
+            <ol class="shots">
+              {#each e.shots as s, k (s.capture.id)}
+                {@const sb = s.ai ? badgeFor(s.ai) : null}
+                <li>
+                  <button class="shot" class:current={s === current} class:dimmed={s.tags.rejected || s.ai?.role === 'rejected'} onclick={() => show(s.capture.id)} aria-label={`${k + 1} of ${e.shots.length}: ${s.capture.name}`}>
+                    <img src={thumbUrl(s.capture.showId)} alt="" loading="lazy" draggable="false" />
+                    <span class="shot-tag">{k + 1}{sb ? ` ${sb.icon}` : ''}{s.capture.favorite ? ' ♥' : ''}{markOf(s) ? ' 🗑' : ''}</span>
+                  </button>
+                </li>
+              {/each}
+            </ol>
+            <div class="stack-acts">
+              {#if current.ai && current.ai.role !== 'best' && current.ai.role !== 'bracket'}
+                <button onclick={() => makeBest(current)} disabled={busy} title="Put this shot in front of its stack (B)">★ Make best</button>
+              {/if}
+              <button onclick={takeOutCurrent} disabled={busy} title="Take this shot out of the stack (O)">Take out</button>
+              <button onclick={() => unstack(e)} disabled={busy} title="Take the whole stack apart (Ctrl+Shift+G)">Unstack</button>
             </div>
           </aside>
         {/if}
-      </main>
+
+        {#if view === 'grid'}
+          <main class="grid" bind:this={grid}>
+            {#each seq as i, n (i.capture.id)}
+              {@const e = entryOf.get(i.capture.id)}
+              {@const pile = !expanded && !!e && e.shots.length > 1}
+              <button
+                class="cell"
+                class:current={i === current}
+                class:chosen={selected.has(i.capture.id)}
+                class:dimmed={i.tags.rejected || i.ai?.role === 'rejected'}
+                class:stacked={!!e && e.shots.length > 1}
+                class:pile
+                style:--hue={e?.hue}
+                data-id={i.capture.id}
+                onclick={(ev) => clickCell(ev, i)}
+                ondblclick={() => (show(i.capture.id), (view = 'loupe'))}
+                aria-label={`${n + 1}: ${i.capture.name}${pile ? ` (stack of ${e!.shots.length})` : ''}`}
+              >
+                <img src={thumbUrl(i.capture.showId)} alt="" loading="lazy" draggable="false" />
+                {@render badges(i, pile)}
+              </button>
+            {/each}
+          </main>
+        {:else}
+          <main class="stage" class:two={view === 'compare' && partner}>
+            {#if current}
+              <section class="pane">{@render photo(current)}</section>
+            {/if}
+            {#if view === 'compare' && partner}
+              <section class="pane">{@render photo(partner)}</section>
+            {/if}
+            {#if current}
+              {@const m = markOf(current)}
+              <aside class="info">
+                {#if histogram}
+                  <div class="histo" title="Brightness of the preview (J shows clipped parts: red blown, blue black)">
+                    {#each histogram as v, k (k)}<span style:height={`${Math.max(1, v * 100)}%`} class:edge={k === 0 || k === 63}></span>{/each}
+                  </div>
+                {/if}
+                {#if current.ai}
+                  {@const ab = badgeFor(current.ai)}
+                  <div class="ai-info">
+                    <p class="ai-head">{ab?.icon} AI: {ab?.label}{current.ai.groupSize ? ` (${current.ai.rank} of ${current.ai.groupSize})` : ''}</p>
+                    {#each describeMetrics(current.ai) as line (line)}<p class="dim small">{line}</p>{/each}
+                  </div>
+                {/if}
+                {#if m}
+                  <p class="why">🗑 {MARK_LABEL[m]}{m !== 'user' ? `: ${markDetail(m, current.cullMark?.metrics)}` : ''}</p>
+                {/if}
+                <div class="acts">
+                  <button onclick={() => flag([current], { kind: 'pick' })} title="Pick (P)">♥ Pick</button>
+                  <button onclick={() => flag([current], { kind: 'reject' })} title="Reject (X)">✕ Reject</button>
+                  <button onclick={() => keep([current])} class:active={current.tags.kept} title="Keep: never marked for deletion (K)">✓ Keep</button>
+                  <button onclick={() => mark([current])} class:active={!!m} title="Mark for deletion, or take the mark off (D)">🗑 Mark</button>
+                  <button class="danger" onclick={() => askTrash([current])} title="Move to Immich's trash (Delete)">Trash…</button>
+                </div>
+              </aside>
+            {/if}
+          </main>
+        {/if}
+      </div>
     {/if}
   {/if}
 
@@ -674,9 +891,6 @@
   .b.ai.rejected {
     background: rgba(200, 50, 50, 0.85);
   }
-  .b.ai.suggested {
-    outline: 1px dashed #ccc;
-  }
   .cell.stacked {
     border-top: 3px solid hsl(var(--hue) 60% 50%);
   }
@@ -684,11 +898,121 @@
     border-color: var(--accent, #4a90d9);
     border-top-color: hsl(var(--hue) 60% 50%);
   }
-  .stacks-view {
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .body > main {
+    flex: 1;
+    min-width: 0;
+  }
+  .stackcol {
+    width: 150px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-right: 3px solid hsl(var(--hue) 60% 50%);
+    background: var(--panel);
+    min-height: 0;
+  }
+  .stack-head {
+    display: flex;
+    flex-direction: column;
+    color: var(--text-bright);
+  }
+  .shots {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     overflow: auto;
     display: flex;
-    justify-content: center;
-    padding: 24px 16px;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+  }
+  .shot {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 4px;
+    background: #000;
+    overflow: hidden;
+    display: block;
+  }
+  .shot img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .shot.current {
+    border-color: var(--accent, #4a90d9);
+  }
+  .shot.dimmed img {
+    opacity: 0.45;
+  }
+  .shot-tag {
+    position: absolute;
+    left: 3px;
+    bottom: 3px;
+    font-size: 11px;
+    background: rgba(0, 0, 0, 0.7);
+    color: #fff;
+    border-radius: 3px;
+    padding: 0 4px;
+  }
+  .stack-acts {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .cell.pile {
+    box-shadow:
+      3px -3px 0 -1px hsl(var(--hue) 45% 35%),
+      6px -6px 0 -2px hsl(var(--hue) 45% 25%);
+    margin: 6px 6px 0 0;
+  }
+  .cell.chosen {
+    outline: 2px dashed var(--accent, #4a90d9);
+    outline-offset: 1px;
+  }
+  .chosen {
+    color: var(--text-bright);
+  }
+  .progress {
+    color: var(--accent, #4a90d9);
+  }
+  .auto {
+    position: relative;
+    display: flex;
+    gap: 2px;
+  }
+  .primary {
+    background: var(--accent, #4a90d9);
+    color: #fff;
+  }
+  .gear.active {
+    border-color: var(--accent, #4a90d9);
+  }
+  .options {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 5;
+    width: 320px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
   }
   .ai-info p {
     margin: 2px 0;
@@ -701,10 +1025,6 @@
   }
   .b.mark {
     background: #8a1f1f;
-  }
-  .b.mark.suggested {
-    background: rgba(138, 31, 31, 0.55);
-    outline: 1px dashed #e88;
   }
   .stage {
     display: grid;
@@ -821,6 +1141,9 @@
     }
     .keys {
       display: none;
+    }
+    .stackcol {
+      width: 96px;
     }
   }
 </style>

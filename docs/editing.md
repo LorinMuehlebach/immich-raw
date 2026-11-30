@@ -171,7 +171,7 @@ What's different from a RAW:
   Immich's full-size JPEG of the photo and says so every time; without full-size previews turned
   on in Immich's settings, that's the 1440 px preview. Safari reads HEIC itself.
 - Wide-gamut colours (Display P3 on phones) are reduced to sRGB.
-- The filmstrip lists RAWs only, and the stack window and the cull view's Stacks open only RAWs in
+- The filmstrip lists RAWs only, and the stack window opens only RAWs in
   the editor. Open such a photo from Immich instead.
 
 Saving works as for a RAW: the edit is stored with the photo, and the JPEG of your edit is stacked

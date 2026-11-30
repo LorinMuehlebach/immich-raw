@@ -1,8 +1,9 @@
 // The cull view (?review=<key>) against a mocked Immich: five captures (a RAW + JPEG pair in one
 // stack, a marked dark photo, a photo the user marked, a kept one, a plain one), the keys, keep,
-// mark, trash and undo. First without the culler (its API answers 404: marks come from tags), then
-// with a mocked culler: its stacks and verdicts on the photos, the AI filters, collapsed stacks,
-// B (make best), and a preview from the Stacks view (auto-stack) showing on the photos.
+// mark, trash and undo, stacking by hand as an Immich stack. First without the culler (its API
+// answers 404: marks come from tags), then with a mocked culler: a stack is one place (← → between
+// photos, ↑ ↓ through the stack in its column), the AI filters, B (make best), Auto cull in one
+// step and its Undo, taking a shot out (O), stacking by hand (Ctrl+G) and taking a stack apart.
 // Usage: node e2e/probe-review.mjs [screenshot.png]   (needs `npx playwright-core install chromium` once)
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -50,21 +51,20 @@ const lookup = {
   [id(4)]: verdict('g1', id(4), 'runner-up', null, 2, 3, true),
   [id(6)]: verdict('g1', id(6), 'rejected', 'blur', 3, 3, true),
 };
-const frame = (n, name, role, reason, rank, extra = {}) => ({ frameId: id(n), name, assetIds: [id(n)], faceId: id(n), taken: null, role, reason, rank, pinned: false, metrics: {}, ...extra });
-const runs = {
-  'r-best': { id: 'r-best', status: 'done', dryRun: false, summary: { changes: 1 }, report: { groups: [], singles: [] } },
-  'r-prev': {
-    id: 'r-prev',
-    status: 'done',
-    dryRun: true,
-    summary: { photos: 6, frames: 5, groups: 1, changes: 3 },
-    report: {
-      counts: { photos: 6, frames: 5, groups: 1 },
-      groups: [{ id: 'g2', primaryId: id(2), closeCall: false, frames: [frame(1, 'DSC1.ARW', 'best', null, 1, { assetIds: [id(1), id(2)], faceId: id(2) }), frame(3, 'DSC2.JPG', 'rejected', 'lighting', 2, { mark: { reason: 'dark', metrics: { high: -9 } } })] }],
-      singles: [],
-    },
-  },
-};
+const runs = { 'r-best': { id: 'r-best', status: 'done', dryRun: false, summary: { changes: 1 }, report: { groups: [], singles: [] } } };
+let runNo = 0;
+/** A culler run on the mocked stack g1: its edits change the lookup as the culler would. */
+function cullRun(body) {
+  const edits = body.edits ?? { remove: [], join: {} };
+  for (const f of edits.remove) delete lookup[f];
+  for (const f of Object.keys(edits.join)) lookup[f] = verdict('g1', f, 'runner-up', null, 9, 0, false);
+  const members = Object.values(lookup).filter((v) => v.groupId === 'g1');
+  if (members.length < 2) for (const v of members) delete lookup[v.frameId];
+  members.sort((x, y) => x.rank - y.rank).forEach((v, k) => Object.assign(v, { rank: k + 1, groupSize: members.length }));
+  const rid = `r-${++runNo}`;
+  runs[rid] = { id: rid, status: 'done', dryRun: false, summary: { photos: 6, frames: 5, groups: 1, changes: 2, marked: { dark: 1 } }, report: { edits: { ignored: [] } } };
+  return rid;
+}
 async function culler(route, method, path, body) {
   if (!cullerOn) return route.fulfill({ status: 404, json: {} });
   const p = path.replace(/^.*\/culler\/api\/v1/, '');
@@ -77,8 +77,14 @@ async function culler(route, method, path, body) {
     return route.fulfill({ json: { runId: 'r-best' } });
   }
   if (p === '/runs' && method === 'POST') {
-    calls.push(['run', body.dryRun]);
-    return route.fulfill({ json: { runId: 'r-prev' } });
+    calls.push(['run', body]);
+    return route.fulfill({ json: { runId: cullRun(body) } });
+  }
+  const undo = /^\/runs\/([^/]+)\/undo$/.exec(p);
+  if (undo) {
+    calls.push(['undo', undo[1]]);
+    runs['r-undo'] = { id: 'r-undo', status: 'done', dryRun: false, summary: { changes: 2, notes: [] }, report: null };
+    return route.fulfill({ json: { runId: 'r-undo' } });
   }
   const run = /^\/runs\/([^/?]+)$/.exec(p);
   if (run && runs[run[1]]) return route.fulfill({ json: runs[run[1]] });
@@ -117,6 +123,10 @@ try {
       const under = (t) => Object.keys(tags).filter((k) => tags[k] === tags[t] || tags[k].startsWith(`${tags[t]}/`));
       if (f.tagIds?.any) found = found.filter((a) => f.tagIds.any.some((t) => under(t).some((k) => tagged[k]?.has(a.id))));
       return route.fulfill({ json: { assets: { items: found, total: found.length, count: found.length, nextPage: null, facets: [] }, albums: { items: [], total: 0, count: 0, facets: [] } } });
+    }
+    if (path === '/api/stacks' && method === 'POST') {
+      calls.push(['stack', body.assetIds]);
+      return route.fulfill({ json: { id: 'stack-new', primaryAssetId: body.assetIds[0], assets: [] } });
     }
     if (path === `/api/stacks/${STACK}`) return route.fulfill({ json: { id: STACK, primaryAssetId: id(2), assets: live().filter((a) => a.stack?.id === STACK) } });
     if (path === '/api/tags' && method === 'GET') return route.fulfill({ json: Object.entries(tags).map(([i, value]) => ({ id: i, value, name: value.split('/').at(-1) })) });
@@ -214,7 +224,15 @@ try {
   check('C shows two side by side', (await page.locator('.stage .pane').count()) === 2);
   await page.locator('.histo').waitFor({ timeout: 10000 });
   check('the loupe shows a histogram', (await page.locator('.histo span').count()) === 64);
-  check('without the culler: no AI filters and no Stacks view', (await page.getByRole('button', { name: /^Close calls/ }).count()) === 0 && (await page.getByRole('button', { name: /Stacks$/ }).count()) === 0);
+  check('without the culler: no AI filters and no Auto cull', (await page.getByRole('button', { name: /^Close calls/ }).count()) === 0 && (await page.getByRole('button', { name: /Auto cull/ }).count()) === 0);
+  // Stacking by hand without the culler: an Immich stack, the shot on show in front.
+  await page.keyboard.press('g');
+  await page.locator('.cell').nth(1).click();
+  await page.locator('.cell').nth(2).click({ modifiers: ['Control'] });
+  await page.keyboard.press('Control+g');
+  await page.waitForFunction(() => /Stacked/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 15000 });
+  const made = calls.find((c) => c[0] === 'stack');
+  check('Ctrl+G stacks the chosen photos in Immich', made?.[1]?.[0] === id(3) && made[1].length === 2, JSON.stringify(made));
 
   // ---- With the culler (AI).
   cullerOn = true;
@@ -230,34 +248,66 @@ try {
   await ai.goto(`${editor.base}?review=k2`);
   await ai.locator('.cell').first().waitFor({ timeout: 60000 });
   const aiCount = async (label) => Number(await ai.getByRole('button', { name: new RegExp(`^${label}`) }).locator('.n').innerText());
-  check("the AI's verdicts show on the photos", (await ai.locator('.cell .b.ai').count()) === 3 && (await ai.locator('.cell .b.stack', { hasText: '1/3' }).count()) === 1);
+  const cellNames = async () => ai.locator('.cell').evaluateAll((cs) => cs.map((c) => c.getAttribute('aria-label')));
+  const settle = async (text) => ai.waitForFunction((t) => new RegExp(t).test(document.querySelector('.notice')?.textContent ?? ''), text, { timeout: 15000 });
+  check('a stack is one place in the grid, its best in front', (await ai.locator('.cell').count()) === 3 && (await ai.locator('.cell.pile .b.stack', { hasText: '▣ 1/3' }).count()) === 1, JSON.stringify(await cellNames()));
   check('AI filters: close calls and set aside', (await aiCount('Close calls')) === 3 && (await aiCount('Set aside by AI')) === 1);
+  await ai.keyboard.press('End');
+  check('on a stack, its column lists the shots, best first', (await ai.locator('.stackcol .shot').count()) === 3 && /DSC4/.test((await ai.locator('.stackcol .shot').first().getAttribute('aria-label')) ?? ''));
+  await ai.keyboard.press('ArrowDown');
+  const down = await ai.locator('.stackcol .shot.current').getAttribute('aria-label');
+  check('↓ goes to the next shot of the stack, and the grid shows it', /^2 of 3: DSC3/.test(down ?? '') && (await ai.locator('.cell.current .b.stack').innerText()) === '▣ 2/3', down);
+  await ai.keyboard.press('ArrowLeft');
+  await ai.keyboard.press('ArrowRight');
+  check('← → leave the stack and come back to the shot last looked at', /DSC3/.test((await ai.locator('.cell.current').getAttribute('aria-label')) ?? ''));
   await ai.keyboard.press('s');
-  check('S collapses a stack to its best', (await ai.locator('.cell').count()) === 3 && (await ai.locator('.cell .b.stack', { hasText: '▣ 3' }).count()) === 1);
+  check('S opens the stacks: every shot', (await ai.locator('.cell').count()) === 5);
   await ai.keyboard.press('s');
-  // B on the set-aside shot (DSC5) makes it the best.
-  await ai.getByRole('button', { name: /^Set aside by AI/ }).click();
+
+  // B on the set-aside shot (DSC5, the last of the stack) makes it the best.
   await ai.keyboard.press('Space');
+  await ai.keyboard.press('ArrowDown');
   await ai.locator('.ai-head').waitFor({ timeout: 10000 });
   const head = await ai.locator('.ai-head').innerText();
   await ai.keyboard.press('b');
-  await ai.waitForFunction(() => /Made the best/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 15000 });
+  await settle('Made the best');
   check('B makes the shot the best of its stack', /Rejected: not sharp/.test(head) && calls.some((c) => c[0] === 'best' && c[1] === id(6)), head);
-  await ai.getByRole('button', { name: /^All/ }).click();
-  await ai.getByRole('button', { name: 'Grid' }).click();
-  const best = await ai.locator('.cell', { has: ai.locator('.b.ai.best') }).getAttribute('aria-label');
-  check('the grid shows the new best', /DSC5/.test(best ?? ''), best);
+  await ai.keyboard.press('g');
+  check('the grid shows the new best on the stack', /DSC5/.test((await ai.locator('.cell.pile').getAttribute('aria-label')) ?? ''));
 
-  // Stacks view (auto-stack): Preview, and the proposal shows on the photos.
-  await ai.getByRole('button', { name: /Stacks$/ }).click();
-  await ai.getByRole('heading', { name: /Auto-stack 5 selected photos/ }).waitFor({ timeout: 10000 });
-  check('the Stacks view is the auto-stack panel', (await ai.locator('fieldset.choices input[type="checkbox"]').count()) > 0);
-  await ai.getByRole('button', { name: 'Preview', exact: true }).click();
-  await ai.locator('section.result').waitFor({ timeout: 15000 });
-  await ai.getByRole('button', { name: 'Grid' }).click();
-  const dashed = await ai.locator('.cell .b.ai.suggested').count();
-  const pairBest = await ai.locator('.cell', { hasText: '' }).first().locator('.b.ai.best').count();
-  check('the preview shows on the photos (dashed), with its mark', dashed === 2 && pairBest === 1 && (await ai.locator('.cell .b.mark.suggested, .cell .b.mark').count()) >= 1 && /Preview:/.test(await ai.locator('.notice').innerText()), { dashed, pairBest });
+  // Auto cull: one applied run with the options, then Undo.
+  await ai.getByRole('button', { name: '✦ Auto cull' }).click();
+  await settle('Auto cull:');
+  const auto = calls.findLast((c) => c[0] === 'run')?.[1];
+  check('Auto cull stacks and marks in one applied run of the selection', auto?.dryRun === false && auto.scope.ids.length === 5 && !!auto.options && /1 marked for deletion/.test(await ai.locator('.notice').innerText()), JSON.stringify(auto));
+  await ai.getByRole('button', { name: 'Undo' }).click();
+  await settle('Undone');
+  check('Undo takes the run back', calls.some((c) => c[0] === 'undo' && c[1] === `r-${runNo}`));
+
+  // O: the shot on show leaves its stack (the culler remembers it).
+  await ai.locator('.cell.pile').click();
+  await ai.keyboard.press('ArrowDown');
+  const outName = await ai.locator('.stackcol .shot.current').getAttribute('aria-label');
+  await ai.keyboard.press('o');
+  await settle('out of its stack');
+  const out = calls.findLast((c) => c[0] === 'run')?.[1];
+  check('O takes the shot out of its stack', out?.edits?.remove?.length === 1 && (await ai.locator('.cell').count()) === 4 && (await ai.locator('.stackcol .shot').count()) === 0, JSON.stringify({ outName, edits: out?.edits }));
+
+  // Ctrl+G: the single photo DSC2 joins the stack.
+  await ai.locator('.cell').nth(1).click();
+  await ai.locator('.cell.pile').click({ modifiers: ['Control'] });
+  check('Ctrl-click chooses photos', (await ai.locator('.cell.chosen').count()) === 2);
+  await ai.keyboard.press('Control+g');
+  await settle('Stacked');
+  const joined = calls.findLast((c) => c[0] === 'run')?.[1];
+  check('Ctrl+G adds the chosen photo to the stack', JSON.stringify(Object.keys(joined?.edits?.join ?? {})) === JSON.stringify([id(3)]) && (await ai.locator('.cell.pile .b.stack').innerText()).endsWith('/3'), JSON.stringify(joined?.edits));
+
+  // Unstack: the whole stack taken apart.
+  await ai.locator('.cell.pile').click();
+  await ai.getByRole('button', { name: 'Unstack' }).click();
+  await settle('apart');
+  const apart = calls.findLast((c) => c[0] === 'run')?.[1];
+  check('Unstack takes every shot out', apart?.edits?.remove?.length === 3 && (await ai.locator('.cell.pile').count()) === 0 && (await ai.locator('.cell').count()) === 5, JSON.stringify(apart?.edits));
   if (process.argv[2]) await ai.screenshot({ path: process.argv[2] });
 } finally {
   await browser.close();

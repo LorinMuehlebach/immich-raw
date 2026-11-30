@@ -2,18 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   arrangeGroups,
   badgeFor,
-  closeCallRows,
   describeMetrics,
   describeRun,
-  layoutRows,
   metricRows,
-  NO_EDITS,
   runPhase,
-  sameEdits,
-  stackChoices,
   tooltipFor,
-  withJoin,
-  withRemove,
   type MetricRow,
 } from './cull-view.ts';
 import type { CullInfo, CullRun, ReportFrame, ReportSingle } from './culler.ts';
@@ -196,59 +189,6 @@ describe('runs in words', () => {
   });
 });
 
-describe('the auto-stack page rows', () => {
-  const at = (min: number) => `2026-10-03T11:${String(min).padStart(2, '0')}:00Z`;
-  const frame = (id: string, min: number, rank: number, role: ReportFrame['role'], reason: ReportFrame['reason'] = null): ReportFrame => ({
-    frameId: id,
-    name: `${id}.RAF`,
-    assetIds: [id, `${id}j`],
-    faceId: `${id}j`,
-    taken: at(min),
-    role,
-    reason,
-    rank,
-    pinned: false,
-    metrics: {},
-  });
-  const single = (id: string, min: number): ReportSingle => ({ frameId: id, name: `${id}.RAF`, assetIds: [id], faceId: id, taken: at(min), leftAlone: null, pending: false });
-  const report = {
-    groups: [
-      { id: 'g2', primaryId: null, frames: [frame('b2', 31, 1, 'best'), frame('b1', 30, 2, 'rejected', 'blur')] },
-      { id: 'g1', primaryId: null, frames: [frame('a3', 13, 1, 'best'), frame('a1', 10, 2, 'runner-up'), frame('a2', 12, 3, 'rejected', 'lighting')] },
-    ],
-    singles: [single('s3', 40), single('s1', 5), single('s2', 20), single('s2b', 21)],
-  };
-
-  it('puts stacks and single shots in the order taken, single shots side by side', () => {
-    const rows = layoutRows(report);
-    expect(rows.map((r) => (r.kind === 'stack' ? r.groupId : r.singles.map((s) => s.frameId).join('+')))).toEqual(['s1', 'g1', 's2+s2b', 'g2', 's3']);
-    const g1 = rows[1]!;
-    expect(g1.kind === 'stack' && g1.shots.map((f) => f.frameId)).toEqual(['a1', 'a2', 'a3']);
-    expect(g1).toMatchObject({ best: { frameId: 'a3' }, runnerUps: 1, rejected: { lighting: 1, blur: 0, eyes: 0 }, taken: at(10), frameIds: ['a1', 'a2', 'a3'] });
-    expect(layoutRows(null)).toEqual([]);
-  });
-
-  it('offers the stacks before and after a single shot', () => {
-    const rows = layoutRows(report);
-    const ids = (c: ReturnType<typeof stackChoices>) => [c.before?.groupId ?? null, c.after?.groupId ?? null];
-    expect(ids(stackChoices(rows, 's2b'))).toEqual(['g1', 'g2']);
-    expect(ids(stackChoices(rows, 's1'))).toEqual([null, 'g1']);
-    expect(ids(stackChoices(rows, 's3'))).toEqual(['g2', null]);
-    expect(ids(stackChoices(rows, 'a1'))).toEqual([null, null]);
-  });
-
-  it('keeps one edit per shot: taking out undoes adding, and the other way round', () => {
-    const added = withJoin(NO_EDITS, 's1', ['a1', 'a2', 's1']);
-    expect(added).toEqual({ remove: [], join: { s1: ['a1', 'a2'] } });
-    const out = withRemove(withRemove(added, 's1'), 's1');
-    expect(out).toEqual({ remove: ['s1'], join: {} });
-    expect(withJoin(out, 's1', ['b1'])).toEqual({ remove: [], join: { s1: ['b1'] } });
-    expect(sameEdits({ remove: ['b', 'a'], join: { x: ['y'] } }, { remove: ['a', 'b'], join: { x: ['y'] } })).toBe(true);
-    expect(sameEdits(NO_EDITS, null)).toBe(true);
-    expect(sameEdits(NO_EDITS, out)).toBe(false);
-  });
-});
-
 describe('brackets, close calls and where sharpness was measured', () => {
   const row = (rows: MetricRow[], label: string) => rows.find((r) => r.label === label)?.value;
 
@@ -293,31 +233,5 @@ describe('brackets, close calls and where sharpness was measured', () => {
     expect(describeRun({ groups: 4, photos: 20, runnerUps: 2, closeCalls: 1, brackets: 2 })).toBe(
       '4 stacks from 20 photos · 2 runner-ups · 1 close call · 2 exposure brackets (kept whole)',
     );
-  });
-
-  it('lists the close calls of a run first, and marks brackets', () => {
-    const f = (id: string, min: number, rank: number, role: ReportFrame['role']): ReportFrame => ({
-      frameId: id,
-      name: id,
-      assetIds: [id],
-      faceId: id,
-      taken: `2026-10-03T11:${String(min).padStart(2, '0')}:00Z`,
-      role,
-      reason: null,
-      rank,
-      pinned: false,
-      metrics: {},
-    });
-    const rows = layoutRows({
-      groups: [
-        { id: 'close', primaryId: null, closeCall: true, frames: [f('c1', 20, 1, 'best'), f('c2', 21, 2, 'runner-up')] },
-        { id: 'plain', primaryId: null, frames: [f('p1', 10, 1, 'best'), f('p2', 11, 2, 'runner-up')] },
-        { id: 'aeb', primaryId: null, kind: 'bracket', frames: [f('e1', 30, 1, 'bracket'), f('e2', 30, 2, 'bracket'), f('e3', 30, 3, 'bracket')] },
-      ],
-    });
-    expect(rows.map((r) => (r.kind === 'stack' ? r.groupId : ''))).toEqual(['plain', 'close', 'aeb']); // still in the order taken
-    expect(closeCallRows(rows).map((r) => r.groupId)).toEqual(['close']);
-    const aeb = rows[2]!;
-    expect(aeb.kind === 'stack' && [aeb.bracket, aeb.best.frameId, aeb.runnerUps]).toEqual([true, 'e1', 0]);
   });
 });
