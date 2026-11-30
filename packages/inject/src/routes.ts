@@ -1,8 +1,8 @@
 // Links into the editor. Which Immich page shows which asset (parseViewerRoute, pageContext, …)
-// comes from @immich-plugins/kit and is re-exported here for the editor.
-import { isSafeReturnPath } from '@immich-plugins/kit/routes';
+// comes from @immich-frontend-plugins/kit and is re-exported here for the editor.
+import { isSafeReturnPath } from '@immich-frontend-plugins/kit/routes';
 
-export { isExcludedPath, isSafeReturnPath, pageContext, parseViewerRoute, type ViewerRoute } from '@immich-plugins/kit/routes';
+export { isExcludedPath, isSafeReturnPath, pageContext, parseViewerRoute, type ViewerRoute } from '@immich-frontend-plugins/kit/routes';
 
 export function editorUrl(base: string, rawId: string, context: string, returnPath: string, copyId: string | null = null): string {
   const params = new URLSearchParams({ asset: rawId, ctx: context });

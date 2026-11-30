@@ -11,6 +11,6 @@
     "./handoff": "./src/handoff.ts"
   },
   "dependencies": {
-    "@immich-plugins/kit": "file:../../../immich-plugins/packages/kit"
+    "@immich-frontend-plugins/kit": "file:../../../immich-plugins/packages/kit"
   }
 }

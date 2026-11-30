@@ -8,10 +8,10 @@
 // (this container's own pass-through) registerPlugin starts the runtime bundled with the kit.
 // The runtime places the buttons, keeps them across Immich's re-renders, leaves out shared
 // links, trash and the locked folder, and reads the full selection.
-import { withHandoff } from '@immich-plugins/kit/handoff';
-import { openPluginPage } from '@immich-plugins/kit/pwa';
-import { refreshPlugin, registerPlugin, type ClickContext, type SelectedAssets, type ViewerRoute } from '@immich-plugins/kit/register';
-import { serviceAvailable } from '@immich-plugins/kit/services';
+import { withHandoff } from '@immich-frontend-plugins/kit/handoff';
+import { openPluginPage } from '@immich-frontend-plugins/kit/pwa';
+import { refreshPlugin, registerPlugin, type ClickContext, type SelectedAssets, type ViewerRoute } from '@immich-frontend-plugins/kit/register';
+import { serviceAvailable } from '@immich-frontend-plugins/kit/services';
 import { createCullerCheck } from './culler.ts';
 import { HANDOFF_PREFIX } from './handoff.ts';
 import { createEditTargetResolver } from './raw.ts';
