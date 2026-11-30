@@ -1,5 +1,11 @@
 # HTTPS on your home network
 
+> **With immich-plugin-loader** (the recommended setup in [docs/installation.md](../../docs/installation.md)),
+> use its HTTPS container instead: the same steps, with DuckDNS or Cloudflare, in front of the
+> loader ([immich-plugins: deploy/https](https://github.com/LorinMuehlebach/immich-plugins/blob/main/deploy/https/README.md)).
+> An `https.env` made with this guide works there unchanged. This guide is for the quick setup
+> (the immich-raw container on port 2283), until that setup is removed.
+
 Over HTTPS the editor keeps recently opened RAWs, AI Upscale can use the graphics card, and Chrome
 and Edge export into a folder ([Export speed](../../docs/export-speed.md#what-https-adds)). On a
 plain `http://192.168.x.x:2283` address it can do none of that.

@@ -1,9 +1,9 @@
 // WebGL2 renderer: fitted preview from a <= 2560 px proxy, 1:1 zoom regions and
 // full-resolution tiled export. All three run the same pass chain (see shaders.ts),
 // and share one cached analysis per recipe/frame, so they match.
-import { canonicalJson, defaultRecipe, isMaskRefined, isPartRefined, type BrushComponent, type PolygonComponent, type ProfileId, type Recipe } from '@immich-raw/recipe';
+import { canonicalJson, defaultRecipe, isMaskRefined, isPartRefined, type BrushComponent, type PolygonComponent, type Recipe } from '@immich-raw/recipe';
 import { BrushRasterizer, packBrushAtlas, packMaskAtlas, type MaskMap } from './brush.ts';
-import { cubeTexels, hueSatTexels, profileExposureEv, profileUniforms, profileWhitePoint, resolveProfile, toGlMat3, type ProfileLooks, type ProfileRender } from './color/index.ts';
+import { cubeTexels, hueSatTexels, type CubeLut, profileExposureEv, profileUniforms, profileWhitePoint, resolveProfile, toGlMat3, type ProfileLook, type ProfileLooks, type ProfileRender } from './color/index.ts';
 import { OUTPUT_SPACE_INFO, SRGB8, type OutputColor } from './color/output-spaces.ts';
 import type { Pixels } from './export/pixels.ts';
 import { buildCurveLut, isCurveNeutral, LUT_SIZE } from './curves.ts';
@@ -11,12 +11,14 @@ import { estimateDehaze } from './dehaze.ts';
 import { Denoiser, effectsUniforms, nrPlan } from './effects.ts';
 import { applyAffine, cropViewFrame, editFrame, invertAffine, type Affine, type FrameInfo } from './geometry.ts';
 import { GLContext, type Program, type Target } from './gl.ts';
+import type { ShadingGrid } from '@immich-raw/lens';
 import { NO_LENS, defringeUniforms, lensModel, lensSourcePoint, lensUniforms, type LensData, type LensModel } from './lens.ts';
 import { MaskRefiner } from './mask-refine.ts';
 import { colorFeature, maskFrameScale, maskUniforms, type MaskResources } from './masks.ts';
 import { histogramOf, type Histogram, type ScopeImage } from './scopes.ts';
 import { PolygonRasterizer, polygonKey } from './polygon.ts';
 import * as S from './shaders.ts';
+import { DEFAULT_ANCHORS, toneAnchors, type ToneAnchors } from './tone-windows.ts';
 import { developUniforms, finishUniforms, lookUniforms, STATIC_UNIFORMS, type CameraInfo } from './uniforms.ts';
 
 export interface SourceImage {
@@ -104,7 +106,7 @@ interface ChainTargets {
 }
 
 type Programs = Record<
-  'prepare' | 'linear' | 'analysis' | 'box' | 'coef' | 'blurL' | 'tone' | 'blur' | 'finish' | 'present' | 'thumb',
+  'prepare' | 'linear' | 'lensBlur' | 'analysis' | 'box' | 'coef' | 'blurL' | 'tone' | 'blur' | 'finish' | 'present' | 'thumb',
   Program
 >;
 
@@ -163,8 +165,19 @@ export class Renderer {
   private dummy3d: WebGLTexture;
   /** Downloaded profile data (Fujifilm film looks); see setProfileLooks. */
   private looks: ProfileLooks = {};
-  /** Uploaded profile textures by profile (look table, tone curve, film LUT). */
-  private profileTex = new Map<ProfileId, { look?: WebGLTexture; curve?: WebGLTexture; film?: WebGLTexture }>();
+  /** The photo's black and white point for the tone sliders (tone-windows.ts), cached per what it depends on. */
+  private anchorCache: { key: string; anchors: ToneAnchors } | null = null;
+  /** Uploaded profile textures by look key (look table, tone curve, film LUT). */
+  private profileTex = new Map<string, { look?: WebGLTexture; curve?: WebGLTexture; film?: WebGLTexture }>();
+  /** Depth map of the loaded photo (0 near .. 255 far over the decoded image) for Lens Blur. */
+  private depthTex: WebGLTexture | null = null;
+  private depthVersion = '';
+  /** Lens shading texture (DNG GainMap) of the loaded photo, if it has one. */
+  private shadeTex: WebGLTexture | null = null;
+  /** The creative LUTs this browser has, by id (recipe.lut); see setCreativeLuts. */
+  private creativeLuts: ReadonlyMap<string, CubeLut> = new Map();
+  /** Uploaded creative LUT textures, by id. */
+  private creativeLutTex = new Map<string, WebGLTexture>();
   /** The photo's own starting settings (e.g. its in-camera film look): what "before" shows. */
   private photoDefaults: Recipe | null = null;
   /** Zoom source cache: a region of a source image uploaded as RGBA16F. */
@@ -203,6 +216,7 @@ export class Renderer {
     this.p = {
       prepare: c.program(S.FS_PREPARE),
       linear: c.program(S.FS_LINEAR),
+      lensBlur: c.program(S.FS_LENS_BLUR),
       analysis: c.program(S.FS_ANALYSIS),
       box: c.program(S.FS_BOX),
       coef: c.program(S.FS_GUIDED_COEF),
@@ -217,6 +231,7 @@ export class Renderer {
     this.refiner = new MaskRefiner(c);
     this.dummy = c.texture(1, 1, gl.RGBA16F);
     this.dummy3d = c.texture3d(1, 1, 1, new Float32Array([0, 1, 1, 1]));
+    this.ctx.setShared('uShadeTex', this.dummy);
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.lost = true;
@@ -237,6 +252,7 @@ export class Renderer {
     const gl = this.gl;
     this.camera = camera;
     this.cpuSource = img;
+    this.setDepthMap(null);
     this.brushKey = NO_KEY;
     this.aiMaps = new Map();
     this.aiKey = NO_KEY;
@@ -254,6 +270,7 @@ export class Renderer {
     this.proxyWidth = pw;
     this.proxyHeight = ph;
     this.analysisCache = null;
+    this.anchorCache = null;
   }
 
   private uploadRgb16(img: SourceImage, x: number, y: number, w: number, h: number, into?: WebGLTexture): WebGLTexture {
@@ -292,6 +309,33 @@ export class Renderer {
     this.lensVersion++;
     this.lensCache = null;
     this.analysisCache = null;
+    this.uploadShading(data.profile?.shading ?? null);
+  }
+
+  /** The lens shading grid (DNG GainMap) as a texture every pass that samples the lens can read. */
+  private uploadShading(grid: ShadingGrid | null): void {
+    const gl = this.gl;
+    if (this.shadeTex) gl.deleteTexture(this.shadeTex);
+    this.shadeTex = null;
+    if (grid) {
+      const rgba = new Float32Array(grid.width * grid.height * 4);
+      for (let i = 0; i < grid.width * grid.height; i++) {
+        rgba[i * 4] = grid.gains[i * 3]!;
+        rgba[i * 4 + 1] = grid.gains[i * 3 + 1]!;
+        rgba[i * 4 + 2] = grid.gains[i * 3 + 2]!;
+        rgba[i * 4 + 3] = 1;
+      }
+      const tex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, grid.width, grid.height, 0, gl.RGBA, gl.FLOAT, rgba);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.shadeTex = tex;
+    }
+    // Always something bound: an unbound sampler would read another unit's texture.
+    this.ctx.setShared('uShadeTex', this.shadeTex ?? this.dummy);
   }
 
   /** Profile data that is downloaded rather than built in (the Fujifilm film looks). */
@@ -299,6 +343,66 @@ export class Renderer {
     this.looks = looks;
     this.freeProfileTextures();
     this.analysisCache = null;
+  }
+
+  /**
+   * The creative LUTs that can render, by id. Textures of LUTs no longer in the map are freed;
+   * the others stay uploaded.
+   */
+  setCreativeLuts(luts: ReadonlyMap<string, CubeLut>): void {
+    this.creativeLuts = luts;
+    for (const [id, tex] of this.creativeLutTex) {
+      if (luts.get(id) === undefined) {
+        this.gl.deleteTexture(tex);
+        this.creativeLutTex.delete(id);
+      }
+    }
+  }
+
+  /**
+   * The photo's depth map for Lens Blur (from the AI worker: 0 near .. 255 far over the decoded
+   * image), or null. `version` changes whenever the map does.
+   */
+  setDepthMap(map: { width: number; height: number; data: Uint8Array; version: string } | null): void {
+    if ((map?.version ?? '') === this.depthVersion) return;
+    const gl = this.gl;
+    if (this.depthTex) gl.deleteTexture(this.depthTex);
+    this.depthTex = null;
+    this.depthVersion = map?.version ?? '';
+    if (!map) return;
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, map.width, map.height, 0, gl.RED, gl.UNSIGNED_BYTE, map.data);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.depthTex = tex;
+  }
+
+  /** The recipe has Lens Blur but no depth map is loaded, so it renders without it. */
+  depthMissing(recipe: Recipe): boolean {
+    return lensBlurOn(recipe) && !this.depthTex;
+  }
+
+  /** The recipe names a creative LUT that isn't in this browser, so it renders without it. */
+  creativeLutMissing(recipe: Recipe): boolean {
+    return !!recipe.lut && !this.creativeLuts.has(recipe.lut.id);
+  }
+
+  private creativeLutTexture(recipe: Recipe): WebGLTexture | null {
+    const id = recipe.lut?.id;
+    if (!id) return null;
+    const cube = this.creativeLuts.get(id);
+    if (!cube) return null;
+    let tex = this.creativeLutTex.get(id);
+    if (!tex) {
+      tex = this.ctx.texture3d(cube.size, cube.size, cube.size, cubeTexels(cube));
+      this.creativeLutTex.set(id, tex);
+    }
+    return tex;
   }
 
   /** What renders for the recipe's profile (Color when a downloaded look is missing). */
@@ -329,7 +433,8 @@ export class Renderer {
   /** The profile's textures, uploaded once per profile. */
   private profileTextures(p: ProfileRender): { look?: WebGLTexture; curve?: WebGLTexture; film?: WebGLTexture } {
     if (!p.look) return {};
-    let t = this.profileTex.get(p.id);
+    const key = p.look.key ?? p.id;
+    let t = this.profileTex.get(key);
     if (t) return t;
     const gl = this.gl;
     const { lookTable, toneLut, filmLut } = p.look;
@@ -348,7 +453,7 @@ export class Renderer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
     if (filmLut) t.film = this.ctx.texture3d(filmLut.size, filmLut.size, filmLut.size, cubeTexels(filmLut));
-    this.profileTex.set(p.id, t);
+    this.profileTex.set(key, t);
     return t;
   }
 
@@ -408,8 +513,21 @@ export class Renderer {
     }
   }
 
-  private baseUniforms(recipe: Recipe, camera: CameraInfo, frame: FrameInfo, an: Analysis['dehaze'] | null) {
-    const u = developUniforms(recipe, camera, this.profileFor(recipe));
+  /**
+   * The photo's black and white point, which the tone sliders work relative to (tone-windows.ts).
+   * Measured from the preview proxy and kept until the white balance, crop, profile or
+   * calibration changes; the default points when no tone slider (or mask) needs them.
+   */
+  private toneAnchorsFor(recipe: Recipe): ToneAnchors {
+    const b = recipe.basic;
+    if (!b.shadows && !b.highlights && !b.whites && !b.blacks && recipe.masks.length === 0) return DEFAULT_ANCHORS;
+    const key = canonicalJson({ wb: recipe.wb, crop: recipe.crop, transform: recipe.transform, calibration: recipe.calibration, profile: recipe.profile, profileAmount: recipe.profileAmount, lens: recipe.lens });
+    if (this.anchorCache?.key !== key) this.anchorCache = { key, anchors: toneAnchors(this.toneSamples(recipe)) ?? DEFAULT_ANCHORS };
+    return this.anchorCache.anchors;
+  }
+
+  private baseUniforms(recipe: Recipe, camera: CameraInfo, frame: FrameInfo, an: Analysis['dehaze'] | null, anchors: ToneAnchors = this.toneAnchorsFor(recipe)) {
+    const u = developUniforms(recipe, camera, this.profileFor(recipe), anchors);
     return {
       ...u,
       uCamToWork: toGlMat3(u.uCamToWork),
@@ -723,7 +841,7 @@ export class Renderer {
     const w = Math.max(8, Math.round(frame.width * s));
     const h = Math.max(8, Math.round(frame.height * s));
     const t = this.target('an.stats', w, h, gl.RGBA32F);
-    this.ctx.draw(this.p.linear, t, { uSrc: proxy.tex, uTrans: this.dummy }, { ...this.baseUniforms(r, camera, frame, null), uFramePx: [w, h] });
+    this.ctx.draw(this.p.linear, t, { uSrc: proxy.tex, uTrans: this.dummy }, { ...this.baseUniforms(r, camera, frame, null, DEFAULT_ANCHORS), uFramePx: [w, h] });
     const px = new Float32Array(w * h * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, px);
@@ -797,7 +915,21 @@ export class Renderer {
     // Noise reduction on the linear image. blurA/blurB are free until the sharpening blur,
     // so they serve as its scratch targets and hold the result for the tone pass.
     const nr = nrPlan(recipe.detail, scale, recipe.basic.exposure, camera.iso);
-    const lin = nr ? this.denoiser.run(nr, T.lin, T.blurA, T.blurB) : T.lin;
+    let lin = nr ? this.denoiser.run(nr, T.lin, T.blurA, T.blurB) : T.lin;
+    if (lensBlurOn(recipe) && this.depthTex) {
+      // Into whichever scratch target doesn't hold the image now; free until the sharpening blur.
+      const dst = lin === T.blurA ? T.blurB : T.blurA;
+      const lb = recipe.lensBlur!;
+      // About 1 % of the diagonal at Amount 100; kept inside the export tiles' apron.
+      const maxR = Math.min((lb.amount / 100) * 0.01 * Math.hypot(framePx[0], framePx[1]), (APRON - 2) * scale);
+      this.ctx.draw(
+        this.p.lensBlur,
+        dst,
+        { uTex: lin.tex, uDepth: this.depthTex },
+        { ...u, uFocus: [lb.focus[0] / 100, lb.focus[1] / 100], uMaxR: maxR, uHex: lb.bokeh === 'hexagon' ? 1 : 0, uSamples: outPx ? 96 : 48 },
+      );
+      lin = dst;
+    }
 
     const b = recipe.basic;
     const useBlurL = b.clarity !== 0 || b.texture !== 0 || uses.detail;
@@ -809,6 +941,8 @@ export class Renderer {
     const lut = this.curveLut(recipe);
     const prof = this.profileFor(recipe);
     const pt = this.profileTextures(prof);
+    const userLut = this.creativeLutTexture(recipe);
+    const userLutAmount = (recipe.lut?.amount ?? 0) / 100;
     this.ctx.draw(
       tone,
       T.dev,
@@ -822,12 +956,15 @@ export class Renderer {
         uLookTable: pt.look ?? this.dummy3d,
         uProfileCurveTex: pt.curve ?? this.dummy,
         uFilmLutTex: pt.film ?? this.dummy3d,
+        uUserLutTex: userLut ?? this.dummy3d,
       },
       {
         ...u,
         ...lookUniforms(recipe),
         ...defringeUniforms(recipe),
-        ...profileUniforms(prof, recipe.profileAmount),
+        ...profileUniforms(prof, recipe.profileAmount, camera.baselineExposure),
+        uUserLut: userLut && userLutAmount > 0 ? 1 : 0,
+        uUserLutAmount: userLutAmount,
         uUseBlurL: useBlurL ? 1 : 0,
         uCurve: lut ? 1 : 0,
         uDetailBands: [b.clarity / 100, b.texture / 100],
@@ -1278,7 +1415,20 @@ export class Renderer {
     this.proxy = null;
     this.analysisCache = null;
     this.freeProfileTextures();
+    for (const tex of this.creativeLutTex.values()) this.gl.deleteTexture(tex);
+    this.creativeLutTex.clear();
+    if (this.shadeTex) this.gl.deleteTexture(this.shadeTex);
+    this.shadeTex = null;
+    this.ctx.setShared('uShadeTex', null);
+    if (this.depthTex) this.gl.deleteTexture(this.depthTex);
+    this.depthTex = null;
+    this.depthVersion = '';
   }
+}
+
+/** Lens Blur does something. */
+export function lensBlurOn(recipe: Recipe): boolean {
+  return !!recipe.lensBlur && recipe.lensBlur.amount > 0;
 }
 
 /** Default settings (or the photo's own starting settings) with the current crop: what "before" shows. */

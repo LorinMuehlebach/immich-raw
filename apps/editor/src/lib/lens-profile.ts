@@ -58,6 +58,16 @@ export function pickLensProfile(db: LensfunDb | null, q: LensQuery, dngLens: Len
   const auto = db ? lensfunCorrection(db, q) : null;
   const chosen = db && lensId ? lensfunCorrection(db, q, { lens: lensId }) : null;
   const lf = chosen ?? auto;
+  // Lens shading (GainMap) is the sensor's, not the lens profile's: it stays whichever profile applies.
+  const shading = dngLens?.shading ?? null;
+  const lensPart = dngLens && (dngLens.geometry || dngLens.vignetting) ? dngLens : null;
+  if (!lensPart && shading) {
+    if (lf) return { profile: { ...lf.correction, shading }, label: `Lensfun: ${lf.lens}${chosen ? '' : ` (for ${lf.camera})`}, lens shading from the DNG`, auto, chosen };
+    return { profile: { source: 'DNG opcodes', geometry: null, vignetting: null, shading }, label: 'Lens shading from the DNG', auto, chosen };
+  }
+  if (lensPart && chosen && shading) {
+    return { profile: { ...chosen.correction, shading }, label: `Lensfun: ${chosen.lens}, lens shading from the DNG`, auto, chosen };
+  }
   if (dngLens && !chosen) {
     const vig = dngLens.vignetting ?? lf?.correction.vignetting ?? null;
     return {

@@ -1,7 +1,7 @@
 // Setting groups, as in Lightroom's Copy Settings dialog. One table used by copy/paste,
 // presets, the XMP import report and panel resets.
 import { getPath, setPath } from './params.ts';
-import type { Recipe } from './recipe.ts';
+import { normalizeCreativeLut, normalizeLensBlur, type Recipe } from './recipe.ts';
 
 export type GroupId =
   | 'profile'
@@ -30,12 +30,12 @@ export interface SettingGroup {
 }
 
 export const GROUPS: SettingGroup[] = [
-  { id: 'profile', label: 'Profile', paths: ['profile', 'profileAmount'], defaultOn: true },
+  { id: 'profile', label: 'Profile', paths: ['profile', 'profileAmount', 'lut'], defaultOn: true },
   { id: 'wb', label: 'White Balance', paths: ['wb'], defaultOn: true },
   {
     id: 'tone',
     label: 'Basic Tone',
-    paths: ['basic.exposure', 'basic.contrast', 'basic.highlights', 'basic.shadows', 'basic.whites', 'basic.blacks'],
+    paths: ['basic.exposure', 'basic.contrast', 'basic.highlights', 'basic.shadows', 'basic.whites', 'basic.blacks', 'basic.hdr'],
     defaultOn: true,
   },
   {
@@ -61,12 +61,19 @@ export const GROUPS: SettingGroup[] = [
   },
   { id: 'lens', label: 'Lens Corrections', paths: ['lens'], defaultOn: true },
   { id: 'transform', label: 'Transform', paths: ['transform'], defaultOn: false },
-  { id: 'effects', label: 'Effects', paths: ['effects'], defaultOn: true },
+  { id: 'effects', label: 'Effects', paths: ['effects', 'lensBlur'], defaultOn: true },
   { id: 'calibration', label: 'Calibration', paths: ['calibration'], defaultOn: true },
   { id: 'crop', label: 'Crop & Straighten', paths: ['crop'], defaultOn: false },
   // Masks are drawn for one photo's content, so Lightroom leaves them out by default too.
   { id: 'masks', label: 'Masking', paths: ['masks'], defaultOn: false },
 ];
+
+/**
+ * Optional recipe fields: a patch holds null for "none", so a preset or paste made without one
+ * takes it off rather than leaving the photo's own.
+ */
+const OPTIONAL: Record<string, (v: unknown) => unknown> = { lut: normalizeCreativeLut, lensBlur: normalizeLensBlur };
+const OPTIONAL_PATHS = new Set(Object.keys(OPTIONAL));
 
 export const DEFAULT_GROUPS: GroupId[] = GROUPS.filter((g) => g.defaultOn).map((g) => g.id);
 
@@ -80,6 +87,7 @@ export function pickGroups(recipe: Recipe, groups: readonly GroupId[]): Settings
     for (const path of g.paths) {
       const v = getPath(recipe, path);
       if (v !== undefined) setPath(patch, path, structuredClone(v));
+      else if (OPTIONAL_PATHS.has(path)) setPath(patch, path, null);
     }
   }
   return patch;
@@ -106,6 +114,13 @@ export function applyPatch(recipe: Recipe, patch: SettingsPatch): Recipe {
     for (const path of g.paths) {
       const v = getPath(patch, path);
       if (v === undefined) continue;
+      if (OPTIONAL_PATHS.has(path)) {
+        // Whole, and only when valid: null (or anything unusable) takes it off.
+        const value = OPTIONAL[path]!(v);
+        if (value) setPath(recipe, path, value);
+        else delete (recipe as unknown as Record<string, unknown>)[path];
+        continue;
+      }
       const cur = getPath(recipe, path);
       if (isPlainObject(v) && isPlainObject(cur)) mergeInto(cur, v);
       else setPath(recipe, path, structuredClone(v));

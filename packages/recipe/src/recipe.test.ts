@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PARAMS } from './params.ts';
-import { FUJI_PROFILE_IDS, PROFILES, isProfileId, profileInfo } from './profiles.ts';
+import { FUJI_PROFILE_IDS, PROFILES, isProfileId, profileIdOf, profileInfo } from './profiles.ts';
 import { canonicalJson, defaultRecipe, isDefaultRecipe, normalizeRecipe, recipeHash } from './recipe.ts';
 
 describe('defaultRecipe', () => {
@@ -16,6 +16,17 @@ describe('defaultRecipe', () => {
 });
 
 describe('normalizeRecipe', () => {
+  it('applies DNG lens shading in new edits only (older ones were saved without it)', () => {
+    expect(defaultRecipe().lens.shading).toBe(true);
+    expect(normalizeRecipe({}).lens.shading).toBe(true);
+    const old = normalizeRecipe({ schema: 1, lens: { profile: true, removeCA: true } });
+    expect(old.lens.profile).toBe(true);
+    expect('shading' in old.lens).toBe(false);
+    expect(normalizeRecipe({ schema: 1 }).lens.shading).toBeUndefined();
+    expect(normalizeRecipe({ schema: 1, lens: { profile: true, shading: true } }).lens.shading).toBe(true);
+    expect('shading' in normalizeRecipe({ schema: 1, lens: { profile: true, shading: 'yes' } }).lens).toBe(false);
+  });
+
   it('fills missing fields and clamps out-of-range numbers', () => {
     const r = normalizeRecipe({ basic: { exposure: 9, shadows: -40 }, profile: 'nope', crop: { w: 2, rotate90: 5 } });
     expect(r.basic.exposure).toBe(PARAMS.exposure.max);
@@ -102,11 +113,11 @@ describe('tone curve', () => {
 });
 
 describe('profiles', () => {
-  it('lists every profile once, in both groups', () => {
+  it('lists every profile once, in its group', () => {
     const ids = PROFILES.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(PROFILES.filter((p) => p.group === 'fuji').map((p) => p.id)).toEqual([...FUJI_PROFILE_IDS]);
-    expect(PROFILES.filter((p) => p.group === 'basic').map((p) => p.id)).toEqual(['color', 'vivid', 'portrait', 'landscape', 'neutral', 'monochrome', 'linear']);
+    expect(PROFILES.filter((p) => p.group === 'basic').map((p) => p.id)).toEqual(['color', 'standard', 'vivid', 'portrait', 'landscape', 'neutral', 'monochrome', 'linear']);
     expect(isProfileId('fuji-classic-chrome')).toBe(true);
     expect(isProfileId('fuji-acros')).toBe(false);
     expect(isProfileId(3)).toBe(false);
@@ -115,6 +126,16 @@ describe('profiles', () => {
   it('gives an Amount to the looks only', () => {
     expect(PROFILES.filter((p) => p.amount).map((p) => p.id)).toEqual(['vivid', 'portrait', 'landscape', ...FUJI_PROFILE_IDS]);
     expect(profileInfo('fuji-provia')).toMatchObject({ label: 'Provia/Standard', download: true });
+    // Color and Standard are built in and have no Amount.
+    expect(profileInfo('color')).toMatchObject({ label: 'Color', download: false, amount: false });
+    expect(profileInfo('standard')).toMatchObject({ label: 'Standard', download: false, amount: false });
+  });
+
+  it('reads the names an earlier version stored for Color and Standard', () => {
+    expect(profileIdOf('adobe-color')).toBe('color');
+    expect(profileIdOf('adobe-standard')).toBe('standard');
+    expect(profileIdOf('fuji-acros')).toBeNull();
+    expect(normalizeRecipe({ profile: 'adobe-standard' }).profile).toBe('standard');
   });
 
   it('keeps every known profile when normalising, and defaults the Amount to 100', () => {
@@ -125,5 +146,51 @@ describe('profiles', () => {
     expect(normalizeRecipe({ profileAmount: 500 }).profileAmount).toBe(200);
     expect(normalizeRecipe({ profileAmount: -5 }).profileAmount).toBe(0);
     expect(normalizeRecipe({ profileAmount: 140 }).profileAmount).toBe(140);
+  });
+});
+
+describe('creative LUT', () => {
+  const id = 'a'.repeat(64);
+
+  it('is absent by default and keeps older recipes hashing as before', async () => {
+    const r = defaultRecipe();
+    expect(r.lut).toBeUndefined();
+    expect(canonicalJson(r)).not.toContain('lut');
+    expect(isDefaultRecipe(r)).toBe(true);
+  });
+
+  it('is kept when valid, clamped and trimmed', () => {
+    expect(normalizeRecipe({ lut: { id, name: '  Teal & Orange.cube ', amount: 140 } }).lut).toEqual({ id, name: 'Teal & Orange.cube', amount: 100 });
+    expect(normalizeRecipe({ lut: { id, amount: 40 } }).lut).toEqual({ id, name: 'LUT', amount: 40 });
+    expect(normalizeRecipe({ lut: { id } }).lut?.amount).toBe(100);
+  });
+
+  it('is dropped without a proper id', () => {
+    expect(normalizeRecipe({ lut: { id: 'x', name: 'a' } }).lut).toBeUndefined();
+    expect(normalizeRecipe({ lut: null }).lut).toBeUndefined();
+    expect(normalizeRecipe({ lut: { id: id.toUpperCase() } }).lut).toBeUndefined();
+  });
+
+  it('makes a recipe not default', () => {
+    expect(isDefaultRecipe(normalizeRecipe({ lut: { id } }))).toBe(false);
+  });
+});
+
+describe('Lens Blur', () => {
+  it('is off by default and normalised when stored', async () => {
+    const { normalizeLensBlur } = await import('./recipe.ts');
+    expect(defaultRecipe().lensBlur).toBeUndefined();
+    expect(normalizeRecipe({ lensBlur: { amount: 150, focus: [60, 20.2], bokeh: 'star' } }).lensBlur).toEqual({ amount: 100, focus: [20, 60], bokeh: 'circle' });
+    expect(normalizeLensBlur({ bokeh: 'hexagon' })).toEqual({ amount: 50, focus: [0, 20], bokeh: 'hexagon' });
+    expect(normalizeLensBlur(null)).toBeUndefined();
+  });
+
+  it('is reset with the Effects group', async () => {
+    const { applyPatch, pickGroups } = await import('./groups.ts');
+    const r = defaultRecipe();
+    r.lensBlur = { amount: 80, focus: [10, 30], bokeh: 'circle' };
+    expect('lensBlur' in applyPatch(r, pickGroups(defaultRecipe(), ['effects']))).toBe(false);
+    const withBlur = pickGroups({ ...defaultRecipe(), lensBlur: { amount: 80, focus: [10, 30], bokeh: 'hexagon' } }, ['effects']);
+    expect(applyPatch(defaultRecipe(), withBlur).lensBlur).toEqual({ amount: 80, focus: [10, 30], bokeh: 'hexagon' });
   });
 });

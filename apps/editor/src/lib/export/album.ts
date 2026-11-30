@@ -68,14 +68,14 @@ async function albumAssets(albumId: string): Promise<AssetResponseDto[]> {
   }
 }
 
-/** The assets with these ids (trash left out), in capture order. */
-async function assetsById(ids: string[]): Promise<AssetResponseDto[]> {
+/** The assets with these ids (trash left out), in capture order; `withExif` adds their EXIF. */
+export async function assetsById(ids: string[], withExif = false): Promise<AssetResponseDto[]> {
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += IDS_PER_SEARCH) chunks.push(ids.slice(i, i + IDS_PER_SEARCH));
   const found = await mapLimit(chunks, 2, async (chunk) => {
     try {
       const res = await searchAssets({
-        metadataSearchDto: { filter: { trashedAt: { eq: null }, or: chunk.map((id) => ({ id: { eq: id } })) }, size: PAGE_SIZE },
+        metadataSearchDto: { filter: { trashedAt: { eq: null }, or: chunk.map((id) => ({ id: { eq: id } })) }, size: PAGE_SIZE, ...(withExif ? { withExif: true } : {}) },
       });
       return res.assets.items;
     } catch {

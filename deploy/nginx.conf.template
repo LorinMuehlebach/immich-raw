@@ -4,9 +4,11 @@
 # - /immich-raw/culler/   the optional culler service (CULLER_URL)
 # - everything else       Immich (IMMICH_URL), with the "Edit RAW" button script added to its pages
 #
-# Drop-in setup: the container takes Immich's port and passes everything through, so nothing
-# else needs changing. With your own reverse proxy sending only /immich-raw/ here
-# (immich-nginx.snippet.conf, Caddyfile.snippet), the pass-through is simply never used.
+# Behind immich-plugin-loader (the recommended setup), or your own reverse proxy sending only
+# /immich-raw/ here (immich-nginx.snippet.conf, Caddyfile.snippet), the pass-through is never used;
+# the loader reaches the culler through /immich-raw/culler/ here and checks its health.
+# Quick setup (until the next releases): the container takes Immich's port and passes everything
+# through. That pass-through will be removed (immich-plugins docs/plan.md, phase 6).
 #
 # ${IMMICH_URL} and ${CULLER_URL} are filled in from the environment when the container starts
 # (the nginx image's template step; see deploy/Dockerfile).

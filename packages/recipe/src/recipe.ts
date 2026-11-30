@@ -2,10 +2,32 @@
 // Immich under RECIPE_KEY; the rendered JPEG carries RENDER_KEY pointing back to it.
 import { sha256 } from '@noble/hashes/sha2.js';
 import { normalizeMasks, type Mask } from './masks.ts';
-import { ALL_PARAMS, PARAMS, clampParam, getPath, setPath, type Band, type Wheel } from './params.ts';
-import { isProfileId, type ProfileId } from './profiles.ts';
+import { ALL_PARAMS, LENS_BLUR_AMOUNT, LUT_AMOUNT, PARAMS, clampParam, getPath, setPath, type Band, type Wheel } from './params.ts';
+import { profileIdOf, type ProfileId } from './profiles.ts';
 
 export const RECIPE_SCHEMA = 1;
+
+/**
+ * The immich-raw edit version, saved in every recipe as `version` (recipes saved before the field
+ * existed count as version 1). Bump it with every breaking change: any change that would render a
+ * recipe saved by an older version differently (a slider's scale or default, a pipeline stage,
+ * a renamed field). Each bump needs a step in RECIPE_MIGRATIONS that rewrites a recipe of the old
+ * version so the new code renders it exactly as before, plus a fixture of the old version in
+ * packages/recipe/src/fixtures/versions/ (see CLAUDE.md).
+ */
+export const RECIPE_VERSION = 1;
+
+/** A stored recipe (plain JSON) as an older version wrote it. */
+export type StoredRecipe = Record<string, unknown>;
+
+/**
+ * Migration steps: RECIPE_MIGRATIONS[n] turns a recipe of version n into one of version n + 1
+ * that renders the same. Each step gets its own copy and returns plain JSON (normalizeRecipe
+ * validates the result). Never change a step once released: saved recipes depend on it.
+ */
+export const RECIPE_MIGRATIONS: Readonly<Record<number, (src: StoredRecipe) => StoredRecipe>> = {
+  // 1: (src) => ({ ...src, ... }),
+};
 export const RECIPE_KEY = 'raw-editor.recipe';
 export const RENDER_KEY = 'raw-editor.render';
 export const HISTORY_KEY = 'raw-editor.history';
@@ -29,6 +51,8 @@ export interface BasicParams {
   shadows: number;
   whites: number;
   blacks: number;
+  /** HDR range compression, 0..100 (merged brackets, or a RAW with more range than the screen). */
+  hdr: number;
   texture: number;
   clarity: number;
   dehaze: number;
@@ -106,6 +130,11 @@ export interface LensParams {
   profileVignetting: number;
   /** Measure and remove lateral chromatic aberration from the photo itself. */
   removeCA: boolean;
+  /**
+   * Apply the lens shading a DNG carries (GainMap opcodes; phones, drones) with the profile.
+   * Absent = off: edits saved before immich-raw applied it keep rendering as they were saved.
+   */
+  shading?: true;
   /** Manual: -100 (barrel) .. 100 (pincushion) correction. */
   distortion: number;
   /** Manual vignetting: -100 darkens .. 100 lightens the corners; midpoint 0..100. */
@@ -223,6 +252,55 @@ export interface RenderRef {
   renderedAt: string;
 }
 
+/**
+ * A creative LUT: a .cube file the user imported, applied in display sRGB after the profile and
+ * before Color Grading. The file itself stays in the browser it was imported in (the editor's LUT
+ * library); the recipe names it by the SHA-256 of its table, so the same table imported again,
+ * on another computer too, is found again.
+ */
+export interface CreativeLut {
+  /** SHA-256 (hex) of the table: LUT_3D_SIZE and every value, as float32 little-endian. */
+  id: string;
+  /** Its name when it was picked (the file name), shown when the table isn't here. */
+  name: string;
+  /** 0..100 %. */
+  amount: number;
+}
+
+export const LUT_NAME_MAX = 120;
+
+/** A valid creative LUT from stored JSON, or undefined. */
+export function normalizeCreativeLut(input: unknown): CreativeLut | undefined {
+  if (!isObject(input) || typeof input.id !== 'string' || !/^[0-9a-f]{64}$/.test(input.id)) return undefined;
+  const name = typeof input.name === 'string' && input.name.trim() ? input.name.trim().slice(0, LUT_NAME_MAX) : 'LUT';
+  return { id: input.id, name, amount: clampParam(LUT_AMOUNT, typeof input.amount === 'number' ? input.amount : LUT_AMOUNT.default) };
+}
+
+/**
+ * Lens Blur (Lightroom's): blur that grows with the distance from the in-focus depths, from the
+ * depth the AI sees in the photo (the Depth Range model).
+ */
+export interface LensBlur {
+  /** 0..100: the strongest blur, at most about 1 % of the photo's diagonal. */
+  amount: number;
+  /** In-focus depths, 0 (nearest) .. 100 (farthest), lo <= hi. */
+  focus: [number, number];
+  /** Shape of out-of-focus highlights. */
+  bokeh: 'circle' | 'hexagon';
+}
+
+export const LENS_BLUR_DEFAULT: LensBlur = { amount: 50, focus: [0, 20], bokeh: 'circle' };
+
+/** A valid Lens Blur from stored JSON, or undefined (off). */
+export function normalizeLensBlur(input: unknown): LensBlur | undefined {
+  if (!isObject(input)) return undefined;
+  const amount = clampParam(LENS_BLUR_AMOUNT, typeof input.amount === 'number' ? input.amount : LENS_BLUR_DEFAULT.amount);
+  const f = Array.isArray(input.focus) && input.focus.length === 2 && input.focus.every((v) => typeof v === 'number' && Number.isFinite(v)) ? (input.focus as number[]) : LENS_BLUR_DEFAULT.focus;
+  const q = (v: number) => Math.round(Math.min(100, Math.max(0, v)) * 2) / 2;
+  const [a, b] = [q(f[0]!), q(f[1]!)];
+  return { amount, focus: [Math.min(a, b), Math.max(a, b)], bokeh: input.bokeh === 'hexagon' ? 'hexagon' : 'circle' };
+}
+
 export interface PendingSave {
   recipeHash: string;
   checksum?: string;
@@ -231,11 +309,17 @@ export interface PendingSave {
 
 export interface Recipe {
   schema: typeof RECIPE_SCHEMA;
+  /** immich-raw edit version that wrote it (RECIPE_VERSION); older ones are migrated on load. */
+  version: number;
   app: string;
   decoder?: { name: string; version: string; demosaic: string };
   profile: ProfileId;
   /** Profile Amount in % (0..200): how strongly a look-based profile applies. */
   profileAmount: number;
+  /** A creative LUT on top of the profile; absent when none (older recipes hash as before). */
+  lut?: CreativeLut;
+  /** Lens Blur; absent when off. */
+  lensBlur?: LensBlur;
   wb: WhiteBalance;
   basic: BasicParams;
   toneCurve: ToneCurveParams;
@@ -258,6 +342,7 @@ export const APP_ID = 'immich-raw@0.1.0';
 export function defaultRecipe(): Recipe {
   const r = {
     schema: RECIPE_SCHEMA,
+    version: RECIPE_VERSION,
     app: APP_ID,
     profile: 'color',
     wb: { mode: 'asShot', temp: PARAMS.temp.default, tint: PARAMS.tint.default },
@@ -268,7 +353,7 @@ export function defaultRecipe(): Recipe {
     },
     detail: {},
     effects: { vignetteStyle: 'highlight' },
-    lens: { profile: true, lensId: '', removeCA: true },
+    lens: { profile: true, lensId: '', removeCA: true, shading: true },
     transform: { constrain: false },
     crop: { cx: 0.5, cy: 0.5, w: 1, h: 1, angle: 0, rotate90: 0, aspect: 'original', portrait: false },
     masks: [],
@@ -313,7 +398,11 @@ export function normalizeRecipe(input: unknown): Recipe {
     if (typeof v === 'number') setPath(r, spec.path, clampParam(spec, v));
   }
 
-  if (isProfileId(src.profile)) r.profile = src.profile;
+  r.profile = profileIdOf(src.profile) ?? r.profile;
+  const lut = normalizeCreativeLut(src.lut);
+  if (lut) r.lut = lut;
+  const blur = normalizeLensBlur(src.lensBlur);
+  if (blur) r.lensBlur = blur;
   const wb = isObject(src.wb) ? src.wb : {};
   if (wb.mode === 'custom' || wb.mode === 'asShot') r.wb.mode = wb.mode;
 
@@ -321,10 +410,12 @@ export function normalizeRecipe(input: unknown): Recipe {
   if (isObject(src.lens)) {
     r.lens.profile = lens.profile === true;
     r.lens.removeCA = lens.removeCA === true;
+    if (lens.shading !== true) delete r.lens.shading;
   } else if (typeof src.schema === 'number') {
     // Saved before lens corrections existed: keep rendering it the way it was saved.
     r.lens.profile = false;
     r.lens.removeCA = false;
+    delete r.lens.shading;
   }
   r.lens.lensId = typeof lens.lensId === 'string' ? lens.lensId.slice(0, 200) : '';
 
@@ -394,14 +485,44 @@ export function isLinearCurve(points: CurvePoint[]): boolean {
   return points.every(([x, y]) => x === y) && points.length >= 2;
 }
 
-/** Upgrades older stored schemas in place. Only schema 1 exists so far. */
-function migrate(src: Record<string, unknown>): Record<string, unknown> {
-  return src;
+/**
+ * The edit version a stored recipe was saved with: its `version`, or 1 for recipes saved before
+ * the field existed. Anything unusable counts as 1 too.
+ */
+export function recipeVersionOf(input: unknown): number {
+  const v = isObject(input) ? input.version : undefined;
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : 1;
 }
 
-/** The parts of the recipe that change the rendered pixels. */
-export function renderRelevant(r: Recipe): Omit<Recipe, 'render' | 'pending' | 'app'> {
-  const { render: _render, pending: _pending, app: _app, ...rest } = r;
+/** True when the stored recipe was saved by a newer immich-raw than this one (it can't be migrated down). */
+export function isNewerRecipe(input: unknown): boolean {
+  return recipeVersionOf(input) > RECIPE_VERSION;
+}
+
+/**
+ * Brings a stored recipe up to RECIPE_VERSION by running every migration step from its version
+ * on. A recipe from a newer version is taken as it is (unknown fields get dropped later).
+ */
+export function migrateRecipe(src: StoredRecipe): StoredRecipe {
+  let out = src;
+  for (let v = recipeVersionOf(src); v < RECIPE_VERSION; v++) {
+    const step = RECIPE_MIGRATIONS[v];
+    if (!step) throw new Error(`No recipe migration from version ${v} to ${v + 1}`);
+    out = step(structuredClone(out));
+  }
+  return out;
+}
+
+function migrate(src: StoredRecipe): StoredRecipe {
+  return migrateRecipe(src);
+}
+
+/**
+ * The parts of the recipe that change the rendered pixels. `version` is left out: a migrated
+ * recipe renders the same, so its hash (and an existing render) stays valid.
+ */
+export function renderRelevant(r: Recipe): Omit<Recipe, 'render' | 'pending' | 'app' | 'version'> {
+  const { render: _render, pending: _pending, app: _app, version: _version, ...rest } = r;
   return rest;
 }
 

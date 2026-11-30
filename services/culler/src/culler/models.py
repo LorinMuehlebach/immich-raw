@@ -77,6 +77,21 @@ def capture_base_name(name: str) -> str:
     return lower[:dot] if dot > 0 else lower
 
 
+def manual_keep_tag(root: str) -> str:
+    """The tag of a photo the user keeps (the cull view's K): never marked for deletion again."""
+    return f"{root}/Keep"
+
+
+def manual_mark_tag(root: str) -> str:
+    """The user's own mark for deletion (the cull view's D): the culler never removes it."""
+    return f"{root}/Delete?"
+
+
+def user_tags(root: str) -> set[str]:
+    """Tags under the root that are the user's, not the culler's."""
+    return {manual_reject_tag(root), manual_keep_tag(root), manual_mark_tag(root)}
+
+
 def manual_reject_tag(root: str) -> str:
     """The tag of a photo the user rejected themselves (the editor's X): the culler never removes it,
     and that shot is never the best."""
@@ -211,13 +226,22 @@ class ExposureStats:
     clip_lo: float
     range: float  # stops between the 5th and 95th percentile
     badness: float = 0.0
+    # log2 of the darkest and brightest 1 % (linear, 1.0 = white or the sensor's clipping; no
+    # headroom added): what is left at the ends, for the marks (marks.py). None: measured before.
+    low: float | None = None
+    high: float | None = None
 
     def to_json(self) -> dict[str, Any]:
-        return {"key": self.key, "clipHi": self.clip_hi, "clipLo": self.clip_lo, "range": self.range}
+        d: dict[str, Any] = {"key": self.key, "clipHi": self.clip_hi, "clipLo": self.clip_lo, "range": self.range}
+        if self.low is not None and self.high is not None:
+            d["low"], d["high"] = self.low, self.high
+        return d
 
     @classmethod
     def from_json(cls, d: dict[str, Any] | None) -> ExposureStats | None:
-        return cls(d["key"], d["clipHi"], d["clipLo"], d["range"]) if d else None
+        if not d:
+            return None
+        return cls(d["key"], d["clipHi"], d["clipLo"], d["range"], low=d.get("low"), high=d.get("high"))
 
 
 @dataclass
@@ -299,6 +323,9 @@ class Features:
     face_sharpness: bool = False  # `sharpness` was measured on a face
     animals: list[BodyInfo] = field(default_factory=list)  # largest first
     subject_sharpness: float | None = None  # the largest animal's box
+    # Coarse structure (the strongest 5 % of tiles, like photo_sharpness but at a 4x larger scale):
+    # a blurred photo keeps it, a plain one (a clear sky, a wall) has none. None: measured before.
+    photo_coarse: float | None = None
 
     @property
     def faces_known(self) -> int:
@@ -333,6 +360,7 @@ class Features:
             "faceSharpness": self.face_sharpness,
             "animals": [a.to_json() for a in self.animals],
             "subjectSharpness": self.subject_sharpness,
+            "photoCoarse": self.photo_coarse,
         }
 
     @classmethod
@@ -354,6 +382,7 @@ class Features:
             face_sharpness=bool(d.get("faceSharpness")),
             animals=[BodyInfo.from_json(a) for a in d.get("animals") or ()],
             subject_sharpness=d.get("subjectSharpness"),
+            photo_coarse=d.get("photoCoarse"),
         )
 
 

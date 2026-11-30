@@ -108,8 +108,9 @@ def test_runner_reads_the_raw_file_when_previews_look_alike(dngs, tmp_path):
     store.close()
 
 
-def test_measurements_of_the_previous_version_are_brought_up_to_date(dngs, tmp_path):
-    """After an update that only adds animals, a run neither downloads nor decodes the RAW files again."""
+def test_raw_measurements_of_older_versions_are_measured_again(dngs, tmp_path):
+    """The brightest 1 % of a RAW (marks for deletion) is only known from the RAW file: older
+    measurements of RAW files are measured again, once."""
     scene, files = dngs
     immich = __import__("fake_immich").FakeImmich()
     preview = jpeg(variant(scene))
@@ -122,24 +123,57 @@ def test_measurements_of_the_previous_version_are_brought_up_to_date(dngs, tmp_p
     )
     _, first = run(runner, dry_run=True, scope=DAY)
     analyzer = runner.analyzer(runner.cfg)
-    # As if the previous version had measured them: its key, and no animals looked for.
-    store._x("UPDATE features SET cache_key = ?", (analyzer.upgradable_key,))
+    store._x("UPDATE features SET cache_key = ?", (analyzer.upgradable_keys[-1],))
 
     downloads, analysed, upgraded = [], [], []
-    original, analyse, add_animals = immich.original, analyzer.analyse, analyzer.add_animals
+    original, analyse, upgrade = immich.original, analyzer.analyse, analyzer.upgrade
     immich.original = lambda aid, dest: (downloads.append(aid), original(aid, dest))[1]
     analyzer.analyse = lambda *a, **kw: (analysed.append(a[1]), analyse(*a, **kw))[1]
-    analyzer.add_animals = lambda f, data: (upgraded.append(f.asset_id), add_animals(f, data))[1]
+    analyzer.upgrade = lambda f, data: (upgraded.append(f.asset_id), upgrade(f, data))[1]
     _, second = run(runner, dry_run=True, scope=DAY)
-    assert downloads == [] and analysed == []
-    assert sorted(upgraded) == ["base", "bright", "dark"]
+    assert sorted(downloads) == sorted(analysed) == ["base", "bright", "dark"] and upgraded == []
     assert roles(second) == roles(first)
-    assert {f["exposureFrom"] for g in second["groups"] for f in g["frames"]} == {"raw"}  # kept, not measured again
-    assert all(store.features(k, analyzer.cache_key, "th") for k in ("base", "dark", "bright"))
+    for k in ("base", "dark", "bright"):
+        f = store.features(k, analyzer.cache_key, "th")
+        assert f.exposure_source == "raw" and f.exposure.high is not None and f.photo_coarse is not None
 
-    upgraded.clear()
+    downloads.clear(), analysed.clear()
     run(runner, dry_run=True, scope=DAY)
     assert upgraded == [] and analysed == [] and downloads == []  # now under the current key
+    store.close()
+
+
+def test_preview_measurements_of_older_versions_are_brought_up_to_date(tmp_path):
+    """Camera JPEGs measured by an older version get the new measurements from their preview,
+    without being measured from scratch; version 3's also get their animals."""
+    immich = __import__("fake_immich").FakeImmich()
+    scene = make_scene(3, h=480, w=720)
+    for i, k in enumerate(("j1", "j2", "j3")):
+        immich.add(asset(k, f"{k}.JPG", i, make="Immich-RAW", model="Test Camera"), jpeg(variant(scene)))
+    store = Store(tmp_path / "s.sqlite")
+    runner = Runner(
+        Config(data_dir=tmp_path), immich, store, lambda c: Analyzer(c, embedder=TinyEmbedder(), load_models=False)
+    )
+    _, first = run(runner, dry_run=True, scope=DAY)
+    analyzer = runner.analyzer(runner.cfg)
+    # As version 3 or 4 left them: their key, and none of the new measurements.
+    v3, v4 = analyzer.upgradable_keys
+    for k, key in (("j1", v3), ("j2", v4), ("j3", v4)):
+        f = store.features(k, analyzer.cache_key, "th")
+        f.exposure.low = f.exposure.high = None
+        f.photo_coarse = None
+        store.put_features(f, key, "th")
+
+    analysed, upgraded = [], []
+    analyse, upgrade = analyzer.analyse, analyzer.upgrade
+    analyzer.analyse = lambda *a, **kw: (analysed.append(a[1]), analyse(*a, **kw))[1]
+    analyzer.upgrade = lambda f, data: (upgraded.append(f.asset_id), upgrade(f, data))[1]
+    _, second = run(runner, dry_run=True, scope=DAY)
+    assert analysed == [] and sorted(upgraded) == ["j1", "j2", "j3"]
+    assert roles(second) == roles(first)
+    for k in ("j1", "j2", "j3"):
+        f = store.features(k, analyzer.cache_key, "th")
+        assert f.exposure.high is not None and f.photo_coarse is not None
     store.close()
 
 

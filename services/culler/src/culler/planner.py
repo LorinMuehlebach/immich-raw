@@ -17,7 +17,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from culler.models import APP_ID, Asset, Frame, GroupResult, Stack, manual_reject_tag
+from culler.marks import Mark
+from culler.models import APP_ID, Asset, Frame, GroupResult, Stack, manual_keep_tag, user_tags
 
 TAG_SUFFIX = {
     ("best", None): "Best",
@@ -28,6 +29,17 @@ TAG_SUFFIX = {
     ("bracket", None): "Bracket",
 }
 CLOSE_CALL = "Close call"  # on the best shot, next to its role's tag
+# Marks for deletion (marks.py), next to the role's tag.
+MARK_SUFFIX = {"dark": "Delete?/Too dark", "bright": "Delete?/Too bright", "unsharp": "Delete?/Unsharp"}
+SINGLE_PREFIX = "single:"  # the group id of a marked photo that is in no stack
+
+
+def mark_tag(root: str, reason: str) -> str:
+    return f"{root}/{MARK_SUFFIX[reason]}"
+
+
+def is_mark_tag(root: str, value: str) -> bool:
+    return value in {mark_tag(root, r) for r in MARK_SUFFIX}
 
 
 def tag_value(root: str, role: str, reason: str | None) -> str:
@@ -39,7 +51,11 @@ def close_call_tag(root: str) -> str:
 
 
 def all_tag_values(root: str) -> list[str]:
-    return [*(f"{root}/{s}" for s in TAG_SUFFIX.values()), close_call_tag(root)]
+    return [
+        *(f"{root}/{s}" for s in TAG_SUFFIX.values()),
+        close_call_tag(root),
+        *(f"{root}/{s}" for s in MARK_SUFFIX.values()),
+    ]
 
 
 def wanted_tags(root: str, role: str, reason: str | None, close_call: bool) -> tuple[str, ...]:
@@ -135,6 +151,7 @@ class AssetState:
     meta: dict[str, Any] | None
     capture_stacked: bool = False  # its RAW + JPEG were stacked before this service grouped them
     reject_blocked: bool = False  # the user took a reject tag of this service off: never reject it again
+    mark_blocked: bool = False  # the user took a mark for deletion of this service off: never mark it again
 
     def to_json(self) -> dict[str, Any]:
         d = dict(self.__dict__)
@@ -192,10 +209,11 @@ def _comparable(meta: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def culler_tags(a: Asset, root: str) -> set[str]:
-    """The tags this service manages on a photo: those under the root, except the user's own reject."""
+    """The tags this service manages on a photo: those under the root, except the user's own
+    (reject, keep, mark)."""
     prefix = root + "/"
-    own = manual_reject_tag(root)
-    return {t.value for t in a.tags if t.value.startswith(prefix) and t.value != own}
+    own = user_tags(root)
+    return {t.value for t in a.tags if t.value.startswith(prefix) and t.value not in own}
 
 
 def reject_taken_off(p: AssetState | None, asset: Asset | None, root: str) -> bool:
@@ -209,6 +227,37 @@ def reject_taken_off(p: AssetState | None, asset: Asset | None, root: str) -> bo
     return any(t.startswith(prefix) and t not in have for t in p.tags)
 
 
+def mark_taken_off(p: AssetState | None, asset: Asset | None, root: str) -> bool:
+    """The user took a mark for deletion this service had put on the photo off."""
+    if p is None or asset is None:
+        return False
+    if p.mark_blocked:
+        return True
+    have = culler_tags(asset, root)
+    return any(is_mark_tag(root, t) and t not in have for t in p.tags)
+
+
+def mark_allowed(f: Frame, live: Live, prev: dict[str, AssetState], root: str) -> bool:
+    """Whether the photo may be marked: never a favourite, a photo with stars, one the user keeps,
+    or one whose mark the user took off before."""
+    if f.favorite or f.starred:
+        return False
+    keep = manual_keep_tag(root)
+    for a in f.asset_ids:
+        asset = live.assets.get(a)
+        if asset is None:
+            continue
+        if asset.is_favorite or (asset.rating or 0) > 0 or any(t.value == keep for t in asset.tags):
+            return False
+        if mark_taken_off(prev.get(a), asset, root):
+            return False
+    return True
+
+
+def _mark_meta(mark: Mark | None) -> dict[str, Any]:
+    return {"mark": mark.reason, "markMetrics": mark.metrics} if mark else {}
+
+
 def plan_changes(
     desired: list[DesiredGroup],
     released: list[Frame],
@@ -218,9 +267,12 @@ def plan_changes(
     tag_root: str,
     run_id: str,
     now: str,
+    marks: dict[str, Mark] | None = None,
 ) -> Plan:
-    """`desired`: groups of two or more frames. `released`: frames this service managed before that
-    are no longer in a group. `prev`: what was applied before, per photo."""
+    """`desired`: groups of two or more frames. `released`: frames in no group that this service
+    managed before or marks now. `prev`: what was applied before, per photo. `marks`: by frame id
+    (marks.py); a photo that may not be marked (`mark_allowed`) is left unmarked."""
+    marks = marks or {}
     deletes: dict[str, DeleteStack] = {}
     restores: list[CreateStack] = []
     group_ops: list[Op] = []
@@ -288,6 +340,9 @@ def plan_changes(
             if unrejected and r.role == "rejected":
                 r = replace(r, role="runner-up", reason=None)
             want = wanted_tags(tag_root, r.role, r.reason, g.result.close_call)
+            mark = marks.get(f.id) if mark_allowed(f, live, prev, tag_root) else None
+            if mark:
+                want = tuple(sorted((*want, mark_tag(tag_root, mark.reason))))
             meta = {
                 "v": 1,
                 "app": APP_ID,
@@ -302,8 +357,10 @@ def plan_changes(
                 "closeCall": g.result.close_call,
                 "margin": g.result.margin,
                 "metrics": r.metrics,
+                **_mark_meta(mark),
                 "at": now,
             }
+            unmarked = any(mark_taken_off(prev.get(a), live.assets.get(a), tag_root) for a in f.asset_ids)
             for a in f.asset_ids:
                 asset = live.assets[a]
                 have = culler_tags(asset, tag_root)
@@ -337,21 +394,61 @@ def plan_changes(
                 else:
                     stored_meta = p.meta
                 captured = p.capture_stacked if p else was_capture
-                states[a] = AssetState(g.id, f.id, want, rating_set, blocked, stored_meta, captured, unrejected)
+                states[a] = AssetState(
+                    g.id, f.id, want, rating_set, blocked, stored_meta, captured, unrejected, unmarked
+                )
 
     for f in released:
+        mark = marks.get(f.id) if mark_allowed(f, live, prev, tag_root) else None
+        unmarked = any(mark_taken_off(prev.get(a), live.assets.get(a), tag_root) for a in f.asset_ids)
+        want = (mark_tag(tag_root, mark.reason),) if mark else ()
+        meta = (
+            {
+                "v": 1,
+                "app": APP_ID,
+                "runId": run_id,
+                "groupId": None,
+                "frameId": f.id,
+                "role": None,
+                **_mark_meta(mark),
+                "at": now,
+            }
+            if mark
+            else None
+        )
         for a in f.asset_ids:
             asset = live.assets.get(a)
             if asset is None:
                 continue
-            for v in sorted(culler_tags(asset, tag_root)):
+            have = culler_tags(asset, tag_root)
+            for v in sorted(have - set(want)):
                 remove[v].append(a)
+            for v in sorted(set(want) - have):
+                add[v].append(a)
             p = prev.get(a)
             if p and p.rating_set and asset.rating == -1:
                 ratings[None].append(a)
-            if p is None or p.meta is not None:
-                delete_meta.append(a)
-            states[a] = None
+            if meta is None:
+                # A photo here only for a mark it may not get (a favourite): nothing to clean up.
+                untouched = p is None and f.id in marks and not have
+                if not untouched and (p is None or p.meta is not None):
+                    delete_meta.append(a)
+                # Remember a mark the user took off, also when the photo has nothing else.
+                states[a] = (
+                    AssetState(SINGLE_PREFIX + f.id, f.id, (), False, False, None, False, False, True)
+                    if unmarked
+                    else None
+                )
+                continue
+            if p is None or _comparable(p.meta) != _comparable(meta):
+                put_meta.append((a, meta))
+                stored_meta = meta
+            else:
+                stored_meta = p.meta
+            captured = bool(p and p.capture_stacked)
+            states[a] = AssetState(
+                SINGLE_PREFIX + f.id, f.id, want, False, False, stored_meta, captured, False, unmarked
+            )
 
     ops: list[Op] = [*deletes.values(), *restores, *group_ops]
     ops += [RemoveTag(v, tuple(ids)) for v, ids in sorted(remove.items())]

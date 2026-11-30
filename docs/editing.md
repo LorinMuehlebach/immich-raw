@@ -13,6 +13,11 @@ vibrance and saturation.
 photo. Shift+double-click a slider name to set only that slider. The gear next to Auto sets how it
 behaves.
 
+**HDR** (under Tone, not in Lightroom) compresses a wide range: the brightest and darkest areas
+move towards the midtones, the detail stays. Auto tone takes it into account, and
+Shift+double-click on its name picks an amount that fits the photo. It is meant for
+[merged brackets](hdr.md) and for RAWs with more range than the screen shows.
+
 The editor with Basic open is on [Getting started](getting-started.md#2-edit-in-the-browser).
 
 ## Profiles
@@ -23,6 +28,12 @@ Neg., Eterna, Eterna Bleach Bypass) for photos from any camera.
 - Vivid, Portrait, Landscape and the film looks have an Amount slider (0 to 200 %).
 - A Fujifilm RAW opens with the film simulation it was shot with. Acros and the other monochrome
   simulations open as Monochrome, with a B&W mix for the red, yellow or green filter.
+- While a Fujifilm RAW loads, the picture on screen is the camera's own JPEG, which every RAF carries in
+  its first few megabytes: it shows as soon as those have arrived, before the rest of the file has
+  downloaded and well before the RAW is decoded. Other RAWs show Immich's preview as before. The
+  **Camera** section at the bottom of the right-hand panels lists what the camera wrote about the
+  shot (film simulation, dynamic range, white balance, sharpness, highlight and shadow tone, grain,
+  Color Chrome and more); it is read only.
 - Lightroom's names for these profiles ("Adobe Vivid", "Camera CLASSIC CHROME") are recognised when
   importing presets and sidecars ([Lightroom import](lightroom.md)).
 
@@ -39,6 +50,19 @@ RAW offers the download when it opens; without it, the photo shows with Color.
 The looks are DNG profile tables (hue, saturation and value changes plus a tone curve) applied
 after the editor's own camera colour, so very saturated colours can differ a little from
 Lightroom's camera-matching profiles.
+
+### Creative LUTs
+
+**LUT**, under Profile, puts a 3D LUT (a `.cube` file) on top of any profile, with a **LUT Amount**
+slider (0 to 100 %). **Import .cube…** at the end of its list adds files to this browser's LUT
+library, and the last one goes on the photo; ✕ removes the chosen LUT from the library.
+- The LUT works on the photo in sRGB, after the profile and before Color Grading, the way LUTs
+  made for photo editors (and for video in Rec. 709) expect. Colours outside sRGB come into it.
+- 3D LUTs from 2 to 128 points with the usual 0 to 1 range work; 1D LUTs and other ranges don't.
+- The library stays in the browser. An edit names its LUT by the table inside the file, so in
+  another browser the photo shows without it, with a note, until the same file is imported there.
+- It is copied, pasted and kept in presets with the profile. A preset or paste that has the profile
+  but no LUT takes the photo's LUT off.
 
 ## Tone Curve
 
@@ -73,6 +97,12 @@ it at 100 % (double-click the photo, or Z).
   aberration, vignetting), or the correction a DNG carries.
 - Automatic chromatic aberration removal.
 - Manual distortion, defringe and lens vignetting.
+- Lens shading of phones and drones: the gain maps a DNG carries for its dark, tinted corners
+  (GainMap) are applied with the profile, on top of a Lensfun profile too. The profile's
+  **Vignetting** slider scales them like the vignetting (0 turns them off), and **Lens Shading
+  from the DNG** turns them off or on. Edits saved before immich-raw applied lens shading keep it
+  off, so they look as they did; tick it to add it. Defective pixels a DNG lists (FixBadPixels)
+  are not fixed.
 
 ![Lens Corrections: the correction built into a Leica DNG removes the dark corners](images/editing/lens.jpg)
 
@@ -103,12 +133,49 @@ Post-crop vignetting (three styles) and grain.
 
 ![A post-crop vignette and grain](images/editing/effects.jpg)
 
+**Lens Blur (AI)** blurs what lies in front of or behind the depths you keep sharp, like a lens
+with a shallow depth of field:
+- **Focus Near** and **Far** choose the depths that stay sharp (0 is the nearest part of the photo,
+  100 the farthest); the blur grows with the distance from them.
+- **Blur Amount** sets the strongest blur, about 1 % of the photo's diagonal at 100.
+- **Bokeh:** round or hexagonal out-of-focus highlights.
+- The depth comes from the same AI model as the [Depth Range](masks.md#ai-masks) mask (27 MB,
+  downloaded once, after asking). It runs in the browser.
+- Sharp things don't smear into a blurred background; a blurred foreground doesn't spread over a
+  sharp subject behind it either, so its edges stay crisp.
+
 ## Crop and straighten
 
 R opens the crop tool: aspect presets (X swaps the orientation), the angle, and rotating by 90°
 (Ctrl+[ and Ctrl+]). Enter or R closes it.
 
 ![The crop tool with a square crop and a slight angle](images/editing/crop.jpg)
+
+## JPEGs and other photos that aren't RAWs
+
+JPEG, PNG, WebP, HEIC and other photos without a RAW open in the editor too, but they won't edit as
+well. The camera has already set their white balance, contrast and sharpening, and kept only 8 bits
+per colour, so big changes to exposure, highlights or shadows show banding and blown-out areas
+sooner. The editor says so the first time you open one, and the title shows "JPEG, not a RAW" (or
+PNG, HEIC, ...).
+
+What's different from a RAW:
+
+- They start as they are: the profile **None (as shot)**, and no sharpening, noise reduction or lens
+  profile. The camera did those already; you can still add them.
+- White balance starts at As Shot, which reads as about 6500 K (daylight). Lower values warm the
+  photo, higher ones cool it.
+- Clipped highlights can't be recovered: the detail isn't in the file.
+- Convert to DNG isn't offered: there is no sensor data to keep.
+- Chrome, Edge and Firefox can't read HEIC (iPhone) or TIFF files. For those the editor works on
+  Immich's full-size JPEG of the photo and says so every time; without full-size previews turned
+  on in Immich's settings, that's the 1440 px preview. Safari reads HEIC itself.
+- Wide-gamut colours (Display P3 on phones) are reduced to sRGB.
+- The filmstrip lists RAWs only, and the stack window opens only RAWs in
+  the editor. Open such a photo from Immich instead.
+
+Saving works as for a RAW: the edit is stored with the photo, and the JPEG of your edit is stacked
+on top of it.
 
 ## Next
 

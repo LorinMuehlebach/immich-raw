@@ -1,7 +1,7 @@
 // The AI worker: keeps the analysis image of the photos in use, runs the models they need
 // (each at most once per photo; results are also kept in IndexedDB) and composes the map of
 // each AI component. Start it with `new Worker(..., { type: 'module' })`.
-import { analyzeObjectBox, analyzeObjectPoints, analyzePeople, analyzeScene, analyzeSubject, samEmbedding, type SamEmbedding } from './analyze.ts';
+import { analyzeDepth, analyzeObjectBox, analyzeObjectPoints, analyzePeople, analyzeScene, analyzeSubject, samEmbedding, type SamEmbedding } from './analyze.ts';
 import { cacheGet, cachePut } from './cache.ts';
 import { composeRaster, listPeople, type Analysis } from './compose.ts';
 import { fitSize, luma, normalizeBrightness, resizeRgba } from './image.ts';
@@ -22,6 +22,7 @@ interface Photo {
   scene?: Promise<SceneMaps>;
   people?: Promise<PeopleMaps>;
   sam?: Promise<SamEmbedding>;
+  depth?: Promise<ByteMap>;
   objects: Map<string, Promise<ByteMap>>;
 }
 
@@ -94,7 +95,7 @@ const sceneBytes = (s: SceneMaps) => Object.values(s.maps).reduce((n, m) => n + 
 const peopleBytes = (p: PeopleMaps) => 6 * p.width * p.height + p.faces.length * 4 * 956;
 
 /** Runs `f` once per photo for a slot, forgetting failures so they can be tried again. */
-function once<K extends 'subject' | 'scene' | 'people' | 'sam', T>(p: Photo, slot: K, f: () => Promise<T>): Promise<T> {
+function once<K extends 'subject' | 'scene' | 'people' | 'sam' | 'depth', T>(p: Photo, slot: K, f: () => Promise<T>): Promise<T> {
   let v = p[slot] as Promise<T> | undefined;
   if (!v) {
     v = f();
@@ -144,6 +145,14 @@ async function analysis(key: string, spec: AiSpec): Promise<Analysis> {
       );
       break;
     }
+    case 'depth':
+      a.depth = await once(p, 'depth', () =>
+        cached(key, 'depth', bytesOf, () => {
+          detecting('Measuring depth…');
+          return analyzeDepth(rt, p.image);
+        }),
+      );
+      break;
     case 'object': {
       const ok = objectKey(spec);
       let m = p.objects.get(ok);

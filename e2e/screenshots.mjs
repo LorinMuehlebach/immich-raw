@@ -74,10 +74,10 @@ async function gettingStarted() {
   // Immich's viewer with the Edit RAW button, outlined.
   await newPage();
   await page.goto(`${BASE}/photos/${raw.id}`);
-  const button = page.locator('[data-raw-editor-button]').first();
+  const button = page.locator('[data-immich-plugin^="immich-raw:edit"]').first();
   await button.waitFor({ timeout: 30000 });
   await page.waitForTimeout(2500);
-  await outline('[data-raw-editor-button]');
+  await outline('[data-immich-plugin^="immich-raw:edit"]');
   await shot('getting-started', 'immich-button');
   // The editor, opened through the button: Auto tone plus a few sliders.
   await button.click();
@@ -437,12 +437,12 @@ async function exporting() {
   await thumbs.first().hover();
   await thumbs.first().locator('[role="checkbox"]').click();
   await thumbs.nth(2).click();
-  const button = page.locator('[data-raw-editor-export]');
+  const button = page.locator('[data-immich-plugin="immich-raw:export"]');
   await button.waitFor({ timeout: 10000 });
   await page.waitForTimeout(1000);
-  await outline('[data-raw-editor-export]');
+  await outline('[data-immich-plugin="immich-raw:export"]');
   await shot('export', 'immich-selection');
-  const [exportPage] = await Promise.all([ctx.waitForEvent('page'), button.click()]);
+  const [exportPage] = await Promise.all([ctx.waitForEvent('page'), button.click({ modifiers: ['Shift'] })]);
   await exportPage.locator('.summary b').first().waitFor({ timeout: 60000 });
   await exportPage.waitForTimeout(1000);
   await exportPage.screenshot({ path: imagePath('export', 'selected-page'), type: 'jpeg', quality: 85 });
@@ -482,7 +482,7 @@ async function stacking() {
   const first = bursts.find((a) => a.originalFileName === 'burst_a0.dng');
   await undoCullerRuns(); // in case an earlier run stopped half-way
 
-  // Immich: every burst selected, the Auto-stack button outlined, then its page with a preview.
+  // Immich: every burst selected, then the cull view with Auto cull.
   await newPage();
   await page.goto(`${BASE}/albums/${albumId}`);
   const thumbs = page.locator('[data-thumbnail-focus-container]');
@@ -490,18 +490,25 @@ async function stacking() {
   await thumbs.first().hover();
   await thumbs.first().locator('[role="checkbox"]').click();
   await page.keyboard.press('Control+a');
-  const cull = page.locator('[data-raw-editor-cull]');
+  const cull = page.locator('[data-immich-plugin="immich-raw:review"]');
   await cull.waitFor({ timeout: 15000 });
   await page.waitForTimeout(1000);
-  await outline('[data-raw-editor-cull]');
-  await shot('stacking', 'immich-auto-stack');
-  const [cullPage] = await Promise.all([ctx.waitForEvent('page'), cull.click()]);
-  await cullPage.locator('h2', { hasText: 'Auto-stack' }).waitFor({ timeout: 60000 });
-  await cullPage.getByRole('button', { name: 'Preview', exact: true }).click();
-  await cullPage.locator('section.result .stack-row').first().waitFor({ timeout: 180000 });
+  const [cullPage] = await Promise.all([ctx.waitForEvent('page'), cull.click({ modifiers: ['Shift'] })]);
+  // The cull view: Auto cull, then a stack open in its column (the second shot, ↓).
+  const autoCull = cullPage.getByRole('button', { name: '✦ Auto cull' });
+  await autoCull.click({ timeout: 60000 });
+  await cullPage.waitForFunction(() => /Auto cull:/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 300000 });
+  await cullPage.locator('.cell.pile').first().click();
+  await cullPage.keyboard.press('ArrowDown');
   await cullPage.waitForTimeout(2000);
-  await cullPage.screenshot({ path: imagePath('stacking', 'auto-stack-page'), type: 'jpeg', quality: 85 });
-  console.log(`wrote ${imagePath('stacking', 'auto-stack-page')}`);
+  await cullPage.screenshot({ path: imagePath('stacking', 'cull-view'), type: 'jpeg', quality: 85 });
+  console.log(`wrote ${imagePath('stacking', 'cull-view')}`);
+  // Back as it was, for the editor's Auto-stack… below.
+  const undo = cullPage.getByRole('button', { name: 'Undo', exact: true });
+  if (await undo.count()) {
+    await undo.click();
+    await cullPage.waitForFunction(() => /Undone/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 120000 });
+  }
   await cullPage.close();
 
   // The editor: Auto-stack… on the album, then the stacks in the filmstrip.
@@ -529,11 +536,11 @@ async function stacking() {
   // Immich's viewer: Compare stack, outlined.
   await newPage();
   await page.goto(`${BASE}/photos/${first.id}`);
-  const compare = page.locator('[data-raw-editor-stack]');
+  const compare = page.locator('[data-immich-plugin="immich-raw:stack"]');
   await compare.waitFor({ timeout: 45000 });
   await page.waitForTimeout(1500);
   if (await page.locator('[data-dialog-overlay][data-state="open"]').count()) await page.keyboard.press('Escape');
-  await outline('[data-raw-editor-stack]');
+  await outline('[data-immich-plugin="immich-raw:stack"]');
   await shot('stacking', 'immich-compare');
 
   // Take the stacks apart again, so that the next run starts from the same photos.

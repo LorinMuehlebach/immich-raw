@@ -239,3 +239,16 @@ describe('summaries', () => {
     expect(qualityShort({ ...d.medium, format: 'tiff' })).toBe('');
   });
 });
+
+describe('clipboardPreset', () => {
+  it('makes any preset an 8-bit sRGB PNG and keeps the rest', async () => {
+    const { clipboardPreset, DEFAULT_EXPORT_SETTINGS } = await import('./export-settings.ts');
+    const p = { ...structuredClone(DEFAULT_EXPORT_SETTINGS.presets.high), format: 'avif' as const, color: { space: 'prophoto' as const, bits: 16 as const } };
+    const c = clipboardPreset(p);
+    expect(c.format).toBe('png');
+    expect(c.color).toEqual({ space: 'srgb', bits: 8 });
+    expect(c.size).toEqual(p.size);
+    expect(c.watermark).toEqual(p.watermark);
+    expect(p.format).toBe('avif');
+  });
+});

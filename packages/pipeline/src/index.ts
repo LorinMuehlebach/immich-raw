@@ -1,5 +1,7 @@
 export * from './color/index.ts';
 export * from './auto.ts';
+export { TONE_WINDOWS } from './tone-windows.ts';
+export { HDR_TONE, hdrCurve } from './hdr-tone.ts';
 export * from './curves.ts';
 export * from './geometry.ts';
 export * from './lens.ts';
@@ -17,6 +19,7 @@ export {
   type SourceImage,
   type ViewMode,
   type ZoomView,
+  lensBlurOn,
 } from './renderer.ts';
 export { encodeJpeg } from './export/encode.ts';
 export { fitLongEdge, resizeImage } from './export/resize.ts';

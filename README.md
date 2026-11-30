@@ -19,7 +19,8 @@ Each feature has a guide with screenshots.
 
 - **[Edit from Immich and save back](docs/getting-started.md):** the Edit RAW button, a JPEG of
   your edit stacked with the RAW (in front of it, or behind it) with its date, location, albums,
-  tags and rating, and the edit kept for later.
+  tags and rating, and the edit kept for later. JPEGs and other photos without a RAW can be edited
+  too, with a warning that they won't come out as well.
 - **[Lightroom-style editing](docs/editing.md):** white balance, tone, Auto tone, profiles
   (including Fujifilm film looks), curves, Color Mixer, Color Grading, sharpening and noise
   reduction, lens corrections (Lensfun), transform and Guided Upright, vignette and grain, crop.
@@ -33,10 +34,19 @@ Each feature has a guide with screenshots.
   Adobe RGB or ProPhoto RGB, 8 or 16 bits, at a size of your choice, with sharpening, a text or
   logo watermark, metadata and file name settings; one photo, a whole album, or the photos selected
   in Immich.
-- **[AI Upscale](docs/upscale.md):** 2× or 4× larger, in the browser, with a preview of a detail.
+- **[AI Upscale and Denoise](docs/upscale.md):** 2× or 4× larger, or noise removed at the same
+  size, in the browser, with a preview of a detail.
 - **[Stacking and best pick](docs/stacking.md)** (optional culler): bursts and re-takes stacked
   with the best shot in front, the others tagged with why they lost, exposure brackets kept whole
   and close calls marked; from the editor or from Immich's selection.
+- **[Cull view](docs/cull.md):** look through photos selected in Immich (grid, loupe, compare),
+  pick, reject and star them by key. **Auto cull** stacks bursts, picks the best and marks photos
+  to delete in one step; a stack is one place (↑ ↓ through its shots), and stacks can be taken
+  apart or made by hand. Then review and trash what's marked.
+- **[Geotagging](docs/geotag.md):** positions for photos selected in Immich from GPS tracks (GPX,
+  KML, TCX), with the camera's time zone and clock taken into account.
+- **[HDR](docs/hdr.md):** merge an exposure bracket into one HDR DNG, aligned and deghosted, stacked
+  in front of the bracket; or bring out the range of a single RAW.
 - **[Convert to DNG](docs/dng.md):** replace a RAW with a lossless or a much smaller lossy DNG.
 - **[Phones and tablets](docs/mobile.md):** a touch layout.
 
@@ -112,7 +122,7 @@ passes everything else to Immich, adding the Edit RAW button on the way.
 
 Port 2283 now leads to immich-raw, which passes everything on to Immich. The
 [installation guide](docs/installation.md) covers the rest: reverse proxies, your own nginx or Caddy,
-the userscript, the optional culler, updating, building the images and uninstalling.
+the userscript (immich-plugin-loader's), the optional culler, updating, building the images and uninstalling.
 
 ## Development
 

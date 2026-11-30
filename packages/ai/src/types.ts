@@ -28,6 +28,11 @@ export interface AiSpec {
   person?: [number, number] | null;
   box?: [number, number, number, number];
   points?: number[];
+  /** Depth Range: 0 (nearest) .. 100 (farthest), and how softly it fades out (0..100). */
+  range?: [number, number];
+  smooth?: number;
+  /** Depth: the depth itself (0 near .. 1 far) instead of a range, for Lens Blur. */
+  raw?: boolean;
 }
 
 /** What the scene model found, per Lightroom landscape category (and people). */

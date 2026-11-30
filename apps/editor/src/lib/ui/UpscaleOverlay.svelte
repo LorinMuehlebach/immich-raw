@@ -161,7 +161,7 @@
     {#if up.preview}
       <i class="divider" style:left="{split * 100}%"></i>
       <span class="tag l">Before</span>
-      <span class="tag r">AI {up.preview.scale}×</span>
+      <span class="tag r">{up.preview.scale === 1 ? 'AI Denoise' : `AI ${up.preview.scale}×`}</span>
     {/if}
     {#if up.previewError}
       <div class="msg err">

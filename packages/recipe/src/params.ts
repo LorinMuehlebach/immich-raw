@@ -42,6 +42,8 @@ export const PARAMS = {
   shadows: p('basic.shadows', 'Shadows', -100, 100, 0),
   whites: p('basic.whites', 'Whites', -100, 100, 0),
   blacks: p('basic.blacks', 'Blacks', -100, 100, 0),
+  // Basic › Tone › HDR: compresses a wide range towards the midtones (not in Lightroom)
+  hdr: p('basic.hdr', 'HDR', 0, 100, 0, 1, 0, false),
   // Basic › Presence (texture/clarity/dehaze arrive in M2)
   texture: p('basic.texture', 'Texture', -100, 100, 0),
   clarity: p('basic.clarity', 'Clarity', -100, 100, 0),
@@ -171,6 +173,20 @@ export const EFFECTS_PARAMS = {
   grainSize: p('effects.grainSize', 'Size', 0, 100, 25, 1, 0, false),
   grainRoughness: p('effects.grainRoughness', 'Roughness', 0, 100, 50, 1, 0, false),
 } as const satisfies Record<string, ParamSpec>;
+
+/**
+ * Amount of the creative LUT (recipe.lut). Not in ALL_PARAMS: the LUT is optional, so it has no
+ * default value in a fresh recipe.
+ */
+export const LUT_AMOUNT: ParamSpec = p('lut.amount', 'LUT Amount', 0, 100, 100, 1, 0, false);
+
+/** Lens Blur strength (recipe.lensBlur); not in ALL_PARAMS, as Lens Blur is optional. */
+export const LENS_BLUR_AMOUNT: ParamSpec = p('lensBlur.amount', 'Blur Amount', 0, 100, 50, 1, 0, false);
+export const LENS_BLUR_NEAR: ParamSpec = p('lensBlur.focus.0', 'Focus Near', 0, 100, 0, 0.5, 0, false);
+export const LENS_BLUR_FAR: ParamSpec = p('lensBlur.focus.1', 'Focus Far', 0, 100, 20, 0.5, 0, false);
+
+/** Amount of the preset just applied (not a recipe field: it blends two recipes, see blend.ts). */
+export const PRESET_AMOUNT: ParamSpec = p('presetAmount', 'Amount', 0, 100, 100, 1, 0, false);
 
 /** Every numeric parameter: used for defaults and clamping. */
 export const ALL_PARAMS: ParamSpec[] = [

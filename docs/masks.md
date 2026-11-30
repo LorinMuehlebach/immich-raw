@@ -36,6 +36,10 @@ AI finds the part of the photo for you:
 - **Landscape:** sky, water, vegetation, mountains, architecture, natural and artificial ground,
   and snow (snow is found by colour, as the scene model has no snow class);
 - **Objects:** drag a box around something, or click it (Shift+click adds points).
+- **Depth Range:** what is near, far or in between. The AI judges depth from the picture (0 is the
+  nearest part of the photo, 100 the farthest); **Near** and **Far** choose the range and
+  **Smoothness** how softly it fades out beyond it. Its model is 27 MB. Lightroom's Depth Range
+  masks (from iPhone portrait photos) are not imported.
 
 The first use of each kind takes a while, because its model has to be downloaded first (see
 [below](#how-ai-masks-work)). After that a mask takes about 5 to 20 seconds per photo depending on
@@ -80,8 +84,8 @@ so imported masks start without them. It has no polygon or lasso mask either.
 
 Small models run in a background worker in the browser: ONNX Runtime (with WebGPU when the browser
 has it) and MediaPipe.
-- The first AI mask asks before downloading its models from Hugging Face and Google (about 45 to
-  240 MB each, 316 MB for all kinds). They are then kept in the browser.
+- The first AI mask asks before downloading its models from Hugging Face and Google (about 27 to
+  240 MB per kind, 344 MB for all kinds). They are then kept in the browser.
 - The photo is not uploaded anywhere.
 - Like Lightroom, an edit stores what an AI mask selects (Subject, Sky, which People parts), not its
   pixels. The mask is found again when the photo is opened, and on another photo when it is copied

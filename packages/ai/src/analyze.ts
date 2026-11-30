@@ -64,6 +64,38 @@ export async function analyzeObjectBox(rt: Runtime, img: RgbaImage, box: [number
   return { width: W, height: H, data: out };
 }
 
+/** Long side of the depth model's input: sharp enough for masts and branches, 2-3 s on four CPU threads. */
+export const DEPTH_SIDE = 770;
+
+/**
+ * How far each pixel is (Depth Anything V2 Small, relative depth): 0 = the nearest part of the
+ * photo, 255 = the farthest, at the model's output size. The model gives inverse depth
+ * (larger = nearer) on no fixed scale, so it is spread between its 1st and 99th percentile.
+ */
+export async function analyzeDepth(rt: Runtime, img: RgbaImage): Promise<ByteMap> {
+  const k = DEPTH_SIDE / Math.max(img.width, img.height);
+  const m14 = (v: number) => Math.max(14, Math.round((v * k) / 14) * 14);
+  const w = m14(img.width);
+  const h = m14(img.height);
+  const x = toTensor(img, w, h, IMAGENET_MEAN, IMAGENET_STD);
+  const { inputs, outputs } = await rt.names('depth');
+  const out = await rt.run('depth', { [inputs[0]!]: await rt.tensor('float32', x, [1, 3, h, w]) });
+  const t = out[outputs[0]!]!;
+  const [oh, ow] = t.dims.slice(-2) as [number, number];
+  return depthBytes(t.data as Float32Array, ow, oh);
+}
+
+/** Inverse depth -> 0 (near) .. 255 (far), spread between the 1st and 99th percentile. */
+export function depthBytes(inv: Float32Array, width: number, height: number): ByteMap {
+  const sorted = Float32Array.from(inv).sort();
+  const lo = sorted[Math.floor(0.01 * (sorted.length - 1))]!;
+  const hi = sorted[Math.ceil(0.99 * (sorted.length - 1))]!;
+  const k = hi > lo ? 1 / (hi - lo) : 0;
+  const data = new Uint8Array(width * height);
+  for (let i = 0; i < data.length; i++) data[i] = Math.round((1 - Math.min(1, Math.max(0, (inv[i]! - lo) * k))) * 255);
+  return { width, height, data };
+}
+
 /** Probability of each Lightroom landscape category (UperNet on ADE20K, 512 x 512). */
 export async function analyzeScene(rt: Runtime, img: RgbaImage): Promise<SceneMaps> {
   const x = toTensor(img, 512, 512, IMAGENET_MEAN, IMAGENET_STD);

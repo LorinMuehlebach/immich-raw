@@ -10,14 +10,18 @@ and no photo is sent anywhere else: the AI models are downloaded to the browser 
   background worker in the browser.
 - **Rendering:** a WebGL2 pipeline in a wide linear colour space. It previews at reduced size while
   you drag a slider and renders full resolution for 100 % zoom and for saving.
-- **The buttons:** a small script that the immich-raw container (or your own proxy, or a browser
-  userscript) adds to Immich's pages:
+- **The buttons:** a small script (`/immich-raw/inject.js`) that immich-plugin-loader (or the
+  immich-raw container, or your own proxy) adds to Immich's pages. It declares its buttons with
+  `registerPlugin` from [immich-plugins](https://github.com/LorinMuehlebach/immich-plugins), whose
+  runtime places them, keeps them in place while Immich re-renders, and runs once for all plugins
+  on the page:
   - Edit RAW in the photo viewer;
   - Compare stack there, for photos in a stack the culler made;
-  - in the bar shown while photos are selected, Export and, with the culler, Auto-stack.
+  - in the bar shown while photos are selected, Export, Geotag and Cull. A click opens the page
+    in the same tab; Shift, Ctrl or Cmd opens a new one.
 
-  To find out which photos are selected (Immich keeps only those on screen in the page), these
-  buttons press Immich's download shortcut (Shift+D) and catch the request, so nothing is
+  To find out which photos are selected (Immich keeps only those on screen in the page), the
+  runtime presses Immich's download shortcut (Shift+D) and catches the request, so nothing is
   downloaded. Immich then clears its selection, as after a download.
 - **Stored data:** the edit settings live in Immich's asset metadata on the RAW. Over HTTPS the
   browser keeps, in its private storage:

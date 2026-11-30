@@ -13,7 +13,9 @@ export type ModelId =
   | 'faceLandmarks'
   | 'upscaleSharp'
   | 'upscaleNatural2'
-  | 'upscaleNatural4';
+  | 'upscaleNatural4'
+  | 'depth'
+  | 'denoise';
 
 export interface ModelInfo {
   id: ModelId;
@@ -22,6 +24,8 @@ export interface ModelInfo {
   url: string;
   bytes: number;
   licence: string;
+  /** Weights kept in a file of their own (ONNX external data), next to the graph under its file name. */
+  data?: { url: string; bytes: number };
 }
 
 const HF = 'https://huggingface.co';
@@ -97,10 +101,31 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     bytes: 29711010,
     licence: 'MIT',
   },
+  // Depth Anything V2 Small (ONNX, int8): relative depth for Depth Range masks. Any input size
+  // in multiples of 14; see analyzeDepth.
+  depth: {
+    id: 'depth',
+    label: 'depth model',
+    url: `${HF}/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx`,
+    bytes: 27258801,
+    licence: 'Apache-2.0',
+  },
+  // AI Denoise. SCUNet "color real PSNR" (blind real-photo denoising), fp32; square inputs in
+  // multiples of 64 (its 8 px attention windows at 1/8 size; 160 or 288 fail), sRGB 0..1 in and
+  // out. The weights are external data.
+  denoise: {
+    id: 'denoise',
+    label: 'denoise model',
+    url: `${HF}/Heliosoph/scunet-onnx/resolve/6d11417ee2fbcc73783c502a238ac115097754fe/scunet_color_real_psnr.onnx`,
+    bytes: 3798678,
+    licence: 'Apache-2.0',
+    data: { url: `${HF}/Heliosoph/scunet-onnx/resolve/6d11417ee2fbcc73783c502a238ac115097754fe/scunet_color_real_psnr.onnx.data`, bytes: 73138176 },
+  },
 };
 
-export type UpscaleStyle = 'sharp' | 'natural';
-export type UpscaleScale = 2 | 4;
+/** Sharp and Natural enlarge; Denoise keeps the size (scale 1). */
+export type UpscaleStyle = 'sharp' | 'natural' | 'denoise';
+export type UpscaleScale = 1 | 2 | 4;
 
 /** How a model is run for one AI Upscale setting. */
 export interface Upscaler {
@@ -109,6 +134,8 @@ export interface Upscaler {
   nativeScale: UpscaleScale;
   /** Input side the model takes (fixed-size models), or null for any size. */
   fixedSide: number | null;
+  /** Any-size models that need the side to be a multiple of this (SCUNet: 64). */
+  multiple?: number;
   /** Context on each side of a tile that is cut off again (input pixels). */
   pad: number;
   /** Width over which a tile blends into the tiles above and left of it (input pixels, at most pad). */
@@ -120,6 +147,7 @@ export interface Upscaler {
  * 24 px; RealPLKSR differs by a few levels from tile to tile whatever the pad, so its tiles blend.
  */
 export function upscaler(style: UpscaleStyle, scale: UpscaleScale): Upscaler {
+  if (style === 'denoise') return { model: 'denoise', nativeScale: 1, fixedSide: null, multiple: 64, pad: 16, band: 8 };
   if (style === 'sharp') return { model: 'upscaleSharp', nativeScale: 4, fixedSide: null, pad: 24, band: 8 };
   return scale === 2
     ? { model: 'upscaleNatural2', nativeScale: 2, fixedSide: 512, pad: 32, band: 16 }
@@ -132,6 +160,13 @@ export function upscaler(style: UpscaleStyle, scale: UpscaleScale): Upscaler {
  */
 export function tileSide(u: Upscaler, gpu: boolean): number {
   return u.fixedSide ?? (gpu ? 512 : 256);
+}
+
+/** Input side for a preview of `patch` x `patch` pixels: the patch with its context, as the model takes it. */
+export function previewSide(u: Upscaler, patch: number): number {
+  if (u.fixedSide) return u.fixedSide;
+  const m = u.multiple ?? 1;
+  return Math.ceil((patch + 2 * u.pad) / m) * m;
 }
 
 /** The models a component needs. */
@@ -148,6 +183,8 @@ export function modelsFor(spec: Pick<AiSpec, 'target' | 'box'>): ModelId[] {
     case 'object':
       // A box: the subject model looks inside it. Brushed points: Segment Anything.
       return spec.box ? ['subject'] : ['objectEncoder', 'objectDecoder'];
+    case 'depth':
+      return ['depth'];
   }
 }
 

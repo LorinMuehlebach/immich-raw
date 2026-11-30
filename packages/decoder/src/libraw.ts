@@ -3,8 +3,9 @@
 // peak (up to ~1.5 GB at 61 MP) alive for the whole session.
 import type LibRawType from '@immich-raw/libraw';
 import { camXyzFromRgbCam, hasCamXyz } from './color.ts';
+import { highlightModeEv } from './highlight.ts';
 import { startMeasure } from './timing.ts';
-import type { DecoderInfo, LinearImage, RawMeta, SensorData } from './types.ts';
+import type { DecoderInfo, LinearImage, PhotoSession, RawMeta, SensorData } from './types.ts';
 
 // libraw-wasm (our single-threaded build in packages/libraw) is loaded unbundled from its own
 // folder (the app copies packages/libraw/lib there). Its worker and libraw.wasm are found
@@ -140,6 +141,18 @@ function toMeta(m: RawWasmMeta): RawMeta {
 }
 
 /**
+ * A RAF shot at DR200/DR400 (and a Canon with Highlight Tone Priority, a Nikon with Active
+ * D-Lighting) is under-exposed by 1 or 2 stops on purpose; the baseline exposure brings it back
+ * (see highlightModeEv). Only when the file has none of its own, so applying it again to metadata
+ * that already carries it (a cached decode) changes nothing.
+ */
+export function withHighlightBaseline(meta: RawMeta, bytes: Uint8Array): RawMeta {
+  if (meta.baselineExposure !== 0) return meta;
+  const ev = highlightModeEv(bytes);
+  return ev ? { ...meta, baselineExposure: ev } : meta;
+}
+
+/**
  * `label` names the timing measures: `immich-raw:<label> open`, `… metadata`, `… imageData`.
  * `onWorking` is called once the worker has the long part (unpacking and processing): from then
  * on the page's thread can be busy without holding up the decode.
@@ -208,7 +221,7 @@ export async function readSensor(bytes: Uint8Array): Promise<SensorData> {
     if (!img || !(img.data instanceof Uint16Array) || img.colors !== 3 || !sensor) throw new Error('The decoder returned no sensor data.');
     const { width, height } = img;
     if (sensor.width < width || sensor.height < height) throw new Error('Unexpected sensor size.');
-    const meta = toMeta(m);
+    const meta = withHighlightBaseline(toMeta(m), bytes);
     const pw = meta.isXTrans ? 6 : 2;
     const ph = pw;
     const at = (x: number, y: number) => sensor.data[(sensor.top_margin + y) * sensor.raw_width + sensor.left_margin + x]!;
@@ -290,8 +303,18 @@ export async function decodeBest(bytes: Uint8Array): Promise<{ image: LinearImag
   return { image: { ...img, halfSize: false }, ...extraMeta(meta as FullMeta, img.width, img.height) };
 }
 
+/**
+ * Full-resolution decode with the editor's demosaic (as RawSession.full()), without a session:
+ * one frame of an HDR merge. `isXTrans` comes from an earlier open of the same file.
+ */
+export async function decodeFull(bytes: Uint8Array, isXTrans: boolean, signal?: AbortSignal): Promise<LinearImage> {
+  const { userQual } = demosaicFor(isXTrans);
+  const { img } = await decode(bytes, { ...BASE_SETTINGS, userQual }, false, 'full decode', undefined, signal);
+  return { ...img, halfSize: false };
+}
+
 /** 2x2 box downscale of an RGB16 image. */
-function halve(img: { width: number; height: number; data: Uint16Array }): LinearImage {
+export function halve(img: { width: number; height: number; data: Uint16Array }): LinearImage {
   const w = Math.max(1, img.width >> 1);
   const h = Math.max(1, img.height >> 1);
   const out = new Uint16Array(w * h * 3);
@@ -312,7 +335,7 @@ function halve(img: { width: number; height: number; data: Uint16Array }): Linea
   return { width: w, height: h, data: out, halfSize: true };
 }
 
-export class RawSession {
+export class RawSession implements PhotoSession {
   readonly meta: RawMeta;
   readonly half: LinearImage;
   readonly decoder: DecoderInfo;
@@ -333,7 +356,7 @@ export class RawSession {
    */
   static async open(bytes: Uint8Array, onWorking?: () => void, signal?: AbortSignal): Promise<RawSession> {
     const { meta, img } = await decode(bytes, { ...BASE_SETTINGS, halfSize: true }, true, 'half decode', onWorking, signal);
-    const m = toMeta(meta!);
+    const m = withHighlightBaseline(toMeta(meta!), bytes);
     // LibRaw only shrinks mosaic images; a demosaiced (linear, e.g. lossy) DNG comes back at
     // full size. Keep it as the full image and halve it for editing.
     if (img.width > m.width * 0.75) {
@@ -349,7 +372,8 @@ export class RawSession {
    * browser's storage), so the half-size decode is skipped. full() decodes as usual.
    */
   static restore(bytes: Uint8Array, meta: RawMeta, half: LinearImage): RawSession {
-    return new RawSession(bytes, meta, { ...half, halfSize: true });
+    // The cached meta may predate the dynamic-range baseline.
+    return new RawSession(bytes, withHighlightBaseline(meta, bytes), { ...half, halfSize: true });
   }
 
   /** Full-resolution decode (5-10 s, X-Trans ~17 s). Started once, shared by all callers. */

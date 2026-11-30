@@ -3,6 +3,7 @@
 import {
   AiClient,
   ANALYSIS_IMAGE_VERSION,
+  DEPTH_MAP_SPEC,
   MODELS,
   analysisRecipe,
   applyAffine,
@@ -13,7 +14,7 @@ import {
   type AiSpec,
   type ModelId,
 } from '@immich-raw/ai';
-import type { AiMaskMap, Renderer } from '@immich-raw/pipeline';
+import { lensBlurOn, type AiMaskMap, type Renderer } from '@immich-raw/pipeline';
 import { aiComponents, type AiComponent, type Recipe } from '@immich-raw/recipe';
 
 const BASE = import.meta.env.BASE_URL;
@@ -25,7 +26,7 @@ export const aiClient = new AiClient({
 });
 
 /** Size of all models together (shown when asking). */
-export const ALL_MODEL_BYTES = Object.values(MODELS).reduce((n, m) => n + m.bytes, 0);
+export const ALL_MODEL_BYTES = Object.values(MODELS).reduce((n, m) => n + m.bytes + (m.data?.bytes ?? 0), 0);
 /** Longer side of an AI map (like a brush map). */
 const RASTER_SIDE = 2048;
 /** Longer side of the image the models look at. */
@@ -139,4 +140,12 @@ export async function prepareAiMasks(renderer: Renderer, key: string, recipe: Re
     }
   }
   renderer.setAiMasks(maps);
+  // Lens Blur: the photo's depth map.
+  if (lensBlurOn(recipe)) {
+    const photo = preparePhoto(renderer, key);
+    aiClient.setPhoto(photo.key, photo.image);
+    await aiConsent.permit(DEPTH_MAP_SPEC);
+    const r = await aiClient.raster(photo.key, DEPTH_MAP_SPEC, rasterOut(photo));
+    renderer.setDepthMap({ width: r.width, height: r.height, data: r.data, version: `${photo.key}:depth` });
+  }
 }

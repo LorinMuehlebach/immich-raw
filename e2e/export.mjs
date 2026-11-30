@@ -425,10 +425,10 @@ try {
   await thumbs.first().hover();
   await thumbs.first().locator('[role="checkbox"]').click();
   await thumbs.nth(1).click();
-  const exportButton = immich.locator('[data-raw-editor-export]');
+  const exportButton = immich.locator('[data-immich-plugin="immich-raw:export"]');
   await exportButton.waitFor({ timeout: 10000 });
   await immich.screenshot({ path: join(outDir, 'immich-selection.png') });
-  const [exportPage] = await Promise.all([context.waitForEvent('page'), exportButton.click()]);
+  const [exportPage] = await Promise.all([context.waitForEvent('page'), exportButton.click({ modifiers: ['Shift'] })]);
   exportPage.on('pageerror', (e) => errors.push(String(e)));
   await exportPage.locator('.summary', { hasText: '2 photos' }).waitFor({ timeout: 60000 });
   const heading = await exportPage.locator('h2').first().textContent();
@@ -481,7 +481,7 @@ try {
   await immich.waitForTimeout(800);
   const count = Number(await immich.locator('[data-testid="control-bar"] nav .text-primary p').first().textContent());
   const onScreen = await immich.locator('[data-thumbnail-focus-container][data-selected="true"]').count();
-  const [allPage] = await Promise.all([context.waitForEvent('page'), immich.locator('[data-raw-editor-export]').click()]);
+  const [allPage] = await Promise.all([context.waitForEvent('page'), immich.locator('[data-immich-plugin="immich-raw:export"]').click({ modifiers: ['Shift'] })]);
   await allPage.locator('.summary b').first().waitFor({ timeout: 60000 });
   const allHeading = await allPage.locator('h2').first().textContent();
   const warned = await allPage.locator('.warn').count();

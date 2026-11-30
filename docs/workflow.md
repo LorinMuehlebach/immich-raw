@@ -77,6 +77,12 @@ say, or two crops.
 `.xmp` presets ([Lightroom import](lightroom.md#presets)). Hover over a preset to preview it on the
 photo, click to apply it. Presets are kept in the browser.
 
+After a preset is applied, an **Amount** slider for it shows at the top of the panel, as in
+Lightroom: below 100 % its sliders move only part of the way from where they were (hues of Color
+Grading the short way round), while its other settings, such as the profile, curve points and
+masks, apply whole. The history step keeps the Amount ("Preset: Film (60 %)"). The slider goes
+once anything else is changed.
+
 ![A Lightroom preset, imported](images/workflow/presets.jpg)
 
 ## Copy and paste

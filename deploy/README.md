@@ -44,26 +44,25 @@ What it does for Immich traffic:
   It sends `/immich-raw/` to the editor container and adds the "Edit RAW" button script to Immich's pages.
 - **Caddy**: see [Caddyfile.snippet](Caddyfile.snippet). The button script needs Caddy built with the
   `replace-response` plugin.
-- **Other proxies** (Traefik, ...): route `/immich-raw/` to the editor container, then use the userscript
-  (below) for the button.
+- **Other proxies** (Traefik, ...): route `/immich-raw/` to the editor container, then use the
+  loader's userscript (below) for the button.
 
 The editor sends `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy` and
 `Cross-Origin-Resource-Policy` headers. The editor no longer needs them (it also runs on plain HTTP),
 but leave them in: a future multi-threaded decoder would.
 
-### Button without proxy changes: the userscript
+### Button without proxy changes: the loader's userscript
 
-If your proxy can't edit Immich's HTML, install the userscript in Violentmonkey or Tampermonkey.
-The editor container serves it at `https://<your-immich>/immich-raw/immich-raw.user.js` (it is
-built to `packages/inject/dist/immich-raw.user.js` by `npm run build`):
+immich-raw no longer builds its own userscript. If your proxy can't edit Immich's HTML, run
+[immich-plugin-loader](https://github.com/LorinMuehlebach/immich-plugins) next to the editor
+(`PLUGINS: immich-raw=http://immich-raw:80`), route `/immich-plugins/` to it as well, and install
+its userscript (`https://<your-immich>/immich-plugins/immich-plugins.user.js`) in Violentmonkey or
+Tampermonkey. Change its `// @match https://immich.example.com/*` to your Immich address, keeping
+the trailing `/*`. Steps: [docs/installation.md](../docs/installation.md), step 3 of the advanced
+setup.
 
-1. Open that address; the extension offers to install the script, then open it in the extension's
-   editor.
-2. Change `// @match https://immich.example.com/*` to your Immich address, keeping the trailing `/*`.
-3. Leave `RAW_EDITOR_BASE` at `/immich-raw/` unless the editor is served elsewhere on the same host.
-
-Don't use both the proxy injection and the userscript. If you do anyway, the script makes sure only
-one button appears.
+Don't use both the proxy injection and the userscript. If you do anyway, only one set of buttons
+appears.
 
 ## Check
 

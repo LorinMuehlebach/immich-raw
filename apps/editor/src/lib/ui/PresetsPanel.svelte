@@ -1,12 +1,13 @@
 <script lang="ts">
   // Presets panel: folders of presets, hover to preview, click to apply, + to save the
   // current settings, import Lightroom .xmp / our .json, export all.
-  import { DEFAULT_GROUPS, type GroupId, type Recipe, type SettingsPatch } from '@immich-raw/recipe';
+  import { DEFAULT_GROUPS, PRESET_AMOUNT, type GroupId, type Recipe, type SettingsPatch } from '@immich-raw/recipe';
   import { onMount } from 'svelte';
   import { downloadBlob } from '../download.ts';
   import { presetFolders, type ImportResult, type Preset, type PresetStore, type XmpParser } from '../state/presets.ts';
   import CopySettingsDialog from './CopySettingsDialog.svelte';
   import Section from './Section.svelte';
+  import Slider from './Slider.svelte';
 
   interface Props {
     store: PresetStore;
@@ -15,9 +16,13 @@
     onPreview: (patch: SettingsPatch | null) => void;
     parseXmp?: XmpParser;
     disabled?: boolean;
+    /** The preset applied last and its Amount, while the photo still shows it. */
+    amount?: { name: string; amount: number } | null;
+    onAmount?: (v: number) => void;
+    onAmountCommit?: () => void;
   }
 
-  let { store, getCurrent, onApply, onPreview, parseXmp, disabled = false }: Props = $props();
+  let { store, getCurrent, onApply, onPreview, parseXmp, disabled = false, amount = null, onAmount, onAmountCommit }: Props = $props();
 
   let presets = $state<Preset[]>([]);
   let closed = $state<Record<string, boolean>>({});
@@ -124,6 +129,23 @@
 
   <input bind:this={fileInput} type="file" accept=".xmp,.json,application/json" multiple hidden onchange={onFiles} />
 
+  {#if amount && onAmount}
+    <div class="amount" title="How strongly {amount.name} applies. Sliders move part of the way; its other settings apply whole.">
+      <div class="amount-name">{amount.name}</div>
+      <Slider
+        spec={PRESET_AMOUNT}
+        value={amount.amount}
+        onchange={onAmount}
+        oncommit={() => onAmountCommit?.()}
+        onreset={() => {
+          onAmount(PRESET_AMOUNT.default);
+          onAmountCommit?.();
+        }}
+        {disabled}
+      />
+    </div>
+  {/if}
+
   {#if result}
     <div class="result" class:warn={result.failed.length > 0}>
       <span>
@@ -202,6 +224,16 @@
 {/if}
 
 <style>
+  .amount {
+    margin: 2px 0 8px;
+  }
+  .amount-name {
+    color: var(--text-dim);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .small {
     padding: 2px 8px;
     font-size: 11px;

@@ -18,6 +18,7 @@ export const CANCELLED = 'Cancelled.';
 /** `image` made `scale` times larger by the model `u`, in tiles of side x side input pixels. */
 export async function upscaleImage(image: RgbaImage, u: Upscaler, scale: UpscaleScale, side: number, infer: Infer, opts: UpscaleOptions = {}): Promise<RgbaImage> {
   if (u.fixedSide && side !== u.fixedSide) throw new Error(`This model takes ${u.fixedSide} px tiles.`);
+  if (u.multiple && side % u.multiple) throw new Error(`This model takes tiles in multiples of ${u.multiple} px.`);
   if (scale > u.nativeScale) throw new Error(`This model upscales up to ${u.nativeScale}x.`);
   const core = side - 2 * u.pad;
   const tiles = planTiles(image.width, image.height, core);

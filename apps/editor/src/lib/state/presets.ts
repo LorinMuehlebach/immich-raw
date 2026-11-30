@@ -122,7 +122,11 @@ export class IndexedDbPresetStorage implements PresetStorage {
 /** Keeps only the recipe paths the setting groups know about. */
 export function sanitizePatch(patch: unknown): SettingsPatch {
   if (!patch || typeof patch !== 'object') return {};
-  return applyPatch({} as Recipe, patch as SettingsPatch) as unknown as SettingsPatch;
+  const out = applyPatch({} as Recipe, patch as SettingsPatch) as unknown as SettingsPatch;
+  // "No creative LUT" stays in the patch: applying it takes a photo's LUT off.
+  if ((patch as SettingsPatch).lut === null) out.lut = null;
+  if ((patch as SettingsPatch).lensBlur === null) out.lensBlur = null;
+  return out;
 }
 
 const baseName = (filename: string) => filename.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '') || filename;

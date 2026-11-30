@@ -16,7 +16,19 @@ export const DEFAULT_UPSCALE: UpscaleSettings = { style: 'sharp', scale: 2, form
 export const STYLE_LABELS: Record<UpscaleStyle, { name: string; hint: string }> = {
   sharp: { name: 'Sharp', hint: 'Real-ESRGAN: crisp edges, smooths fine texture; fast' },
   natural: { name: 'Natural', hint: 'RealPLKSR: keeps texture, softer edges; about 5× slower' },
+  denoise: { name: 'Denoise', hint: 'SCUNet: removes noise at the same size, keeps detail; slow without a GPU' },
 };
+
+/** Denoise keeps the size; the others enlarge 2x or 4x. Settings always pair them that way. */
+export function normalizeScale(style: UpscaleStyle, scale: number): UpscaleScale {
+  if (style === 'denoise') return 1;
+  return scale === 4 ? 4 : 2;
+}
+
+/** "AI Denoise" or "AI Upscale 2×": what the progress and notices call a run. */
+export function runLabel(s: { style: UpscaleStyle; scale: UpscaleScale }): string {
+  return s.style === 'denoise' ? 'AI Denoise' : `AI Upscale ${s.scale}×`;
+}
 
 /** JPEG quality of the upscaled file. */
 export const UPSCALE_QUALITY = 95;
@@ -37,6 +49,9 @@ export function maxOutputPixels(o: { compact: boolean; deviceMemory?: number }):
 const PRIOR_SECONDS_PER_MP: Record<UpscaleStyle, { gpu: number; cpu1: number; cpuN: number }> = {
   sharp: { gpu: 6, cpu1: 80, cpuN: 25 },
   natural: { gpu: 30, cpu1: 700, cpuN: 240 },
+  // CPU: 2.4 s per 256 px tile on 4 threads (docs/spike-results.md); GPU not measured yet, a guess
+  // until a preview has been timed here.
+  denoise: { gpu: 10, cpu1: 110, cpuN: 37 },
 };
 
 export function priorRate(style: UpscaleStyle, backend: BackendInfo): number {
@@ -88,7 +103,7 @@ export function checkUpscale(o: {
   const seconds = o.backend ? estimateSeconds(o.width, o.height, o.style, o.scale, o.backend.gpu, o.rate) : null;
   let blocked: string | null = null;
   if (width * height > o.maxPixels) {
-    blocked = `${o.scale}× would make ${mp(width * height)}; this browser can take up to ${mp(o.maxPixels)}. Crop the photo first.`;
+    blocked = o.scale === 1 ? `This photo is ${mp(width * height)}; this browser can take up to ${mp(o.maxPixels)}. Crop the photo first.` : `${o.scale}× would make ${mp(width * height)}; this browser can take up to ${mp(o.maxPixels)}. Crop the photo first.`;
   } else if (o.backend && !o.backend.gpu && seconds !== null && seconds > CPU_LIMIT_S) {
     blocked = `Without a GPU this would take ${formatDuration(seconds)}. Full photos need WebGPU: open the editor over HTTPS or on localhost, or crop the photo.`;
   }
@@ -102,8 +117,8 @@ export function formatDuration(seconds: number): string {
   return m < 60 ? `about ${m} min` : `about ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
-/** 'DSC01234.ARW', 2, 'jpeg' -> 'DSC01234-upscaled-2x.jpg'. */
+/** 'DSC01234.ARW', 2, 'jpeg' -> 'DSC01234-upscaled-2x.jpg'; scale 1 (Denoise) -> 'DSC01234-denoised.jpg'. */
 export function upscaledDownloadName(rawName: string, scale: UpscaleScale, format: UpscaleFormat): string {
   const dot = rawName.lastIndexOf('.');
-  return `${dot > 0 ? rawName.slice(0, dot) : rawName}-upscaled-${scale}x.${format === 'tiff' ? 'tif' : 'jpg'}`;
+  return `${dot > 0 ? rawName.slice(0, dot) : rawName}-${scale === 1 ? 'denoised' : `upscaled-${scale}x`}.${format === 'tiff' ? 'tif' : 'jpg'}`;
 }

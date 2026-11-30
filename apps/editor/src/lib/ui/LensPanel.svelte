@@ -60,6 +60,12 @@
     <Slider {...slider(LENS_PARAMS.profileDistortion)} />
     <Slider {...slider(LENS_PARAMS.profileVignetting)} />
   {/if}
+  {#if L.profile && info.shading}
+    <label class="check" title="The brightness and colour falloff the DNG says its lens and sensor have (phones, drones). Off in edits saved before immich-raw applied it.">
+      <input type="checkbox" checked={!!L.shading} onchange={(e) => editor.setLensFlag('shading', e.currentTarget.checked)} disabled={editor.readOnly} />
+      Lens Shading from the DNG
+    </label>
+  {/if}
 
   <label class="check">
     <input type="checkbox" checked={L.removeCA} onchange={(e) => editor.setLensFlag('removeCA', e.currentTarget.checked)} disabled={editor.readOnly} />

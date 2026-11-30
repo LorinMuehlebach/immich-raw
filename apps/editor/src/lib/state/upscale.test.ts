@@ -93,3 +93,24 @@ describe('upscaleStackIds', () => {
     expect(upscaleStackIds('raw', { id: 's', primaryAssetId: 'render' }, 'up', 's')).toEqual([]);
   });
 });
+
+describe('Denoise in the upscale settings', () => {
+  it('keeps the size and names its files and runs', async () => {
+    const { normalizeScale, runLabel } = await import('./upscale.ts');
+    expect(normalizeScale('denoise', 4)).toBe(1);
+    expect(normalizeScale('sharp', 1)).toBe(2);
+    expect(normalizeScale('natural', 4)).toBe(4);
+    expect(runLabel({ style: 'denoise', scale: 1 })).toBe('AI Denoise');
+    expect(runLabel({ style: 'sharp', scale: 4 })).toBe('AI Upscale 4×');
+    expect(upscaledDownloadName('DSC01234.ARW', 1, 'tiff')).toBe('DSC01234-denoised.tif');
+    expect(upscaledFilename('DSC01234.ARW', 1)).toBe('DSC01234.denoised.edit.jpg');
+  });
+
+  it('checks the photo size, not an enlargement', () => {
+    const c = checkUpscale({ width: 8000, height: 6000, style: 'denoise', scale: 1, backend: CPU1, rate: priorRate('denoise', CPU1), maxPixels: 200e6 });
+    expect([c.width, c.height]).toEqual([8000, 6000]);
+    // 48 MP on one CPU thread is far beyond the CPU limit.
+    expect(c.blocked).toMatch(/Without a GPU/);
+    expect(estimateSeconds(1000, 1000, 'denoise', 1, true, 10)).toBeGreaterThan(10);
+  });
+});

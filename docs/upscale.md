@@ -1,14 +1,20 @@
-# AI Upscale
+# AI Upscale and Denoise
 
 AI Upscale makes your edit, saved or not, 2× or 4× larger with an AI model that runs in the
-browser: for big prints or tight crops. It is in the left panel.
+browser: for big prints or tight crops. **Denoise** removes noise at the same size, for high-ISO
+photos. Both are in the left panel, under **AI Upscale & Denoise**.
 
 ## Using it
 
 - **Preview a detail** puts a square on the photo. Drag it to a spot you care about, and the loupe
   shows that spot plainly enlarged on the left and AI-upscaled on the right. Drag across the loupe
   to move the divider.
-- Pick **Sharp** (crisp edges, fast) or **Natural** (keeps fine texture, about 5× slower).
+- Pick **Sharp** (crisp edges, fast) or **Natural** (keeps fine texture, about 5× slower) to
+  enlarge, or **Denoise** to clean up noise and keep the size.
+- Denoise works on the finished picture, after your edit, and keeps fine detail much better than
+  strong Noise Reduction in the Detail panel: turn that down first. It is slow without a GPU, about
+  a minute per megapixel on four CPU threads; with WebGPU (HTTPS or localhost) whole photos are
+  practical. Its download is named `…-denoised.jpg`, its copy in Immich `….denoised.edit.jpg`.
 - **Download** gives a JPEG or TIFF. **Save to Immich** adds a JPEG to the RAW's stack, behind the
   photo in front; Immich's Edit button on that copy opens the RAW again. The RAW and your saved edit
   stay as they are.
@@ -32,6 +38,9 @@ browser: for big prints or tight crops. It is in the left panel.
   minutes); whole photos are refused with a note saying why.
 
 ## How it works
+
+Denoise uses SCUNet ("real" PSNR model, Apache-2.0, 77 MB, downloaded once after asking), in
+the same tiles as the upscalers, at the same size.
 
 The ONNX Runtime worker that runs the [AI masks](masks.md#how-ai-masks-work) runs one of two
 super-resolution models:

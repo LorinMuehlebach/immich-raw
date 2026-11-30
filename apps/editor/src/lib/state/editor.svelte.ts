@@ -11,13 +11,15 @@ import {
   searchAssetFiles,
   updateAssetMetadata,
   updateStack,
+  AssetTypeEnum,
   type AssetResponseDto,
   type UserAdminResponseDto,
 } from '@immich/sdk';
-import { RawSession, prewarmDecoder, readFujiFilmSim, setLibRawUrl, startMeasure, type FujiFilmSim, type LinearImage } from '@immich-raw/decoder';
+import { RawSession, prewarmDecoder, readFujiCamera, readFujiFilmSim, setLibRawUrl, startMeasure, type FujiFilmSim, type FujiSetting, type FujiTagValue, type LinearImage, type PhotoSession, type RawMeta } from '@immich-raw/decoder';
 import { isRawFilename } from '@immich-raw/inject/raw';
 import { estimateLateralCA, findCamera, lensDisplayName, searchLenses, type LensCorrection, type LensQuery, type LensfunDb } from '@immich-raw/lens';
 import { dngLensFor, lensQueryFor, loadLensDb, pickLensProfile } from '../lens-profile.ts';
+import { notRawExplanation, openImageSession, previewExplanation } from '../image-open.ts';
 import { isSafeReturnPath } from '@immich-raw/inject/routes';
 import { crsToPatch, isLightroomSidecar, parseXmp } from '@immich-raw/xmp';
 import {
@@ -26,6 +28,7 @@ import {
   aspectRatioFor,
   AUTO_PARAM_SPECS,
   DEFAULT_AUTO_PARAMS,
+  autoHdr,
   autoTone,
   bandWeights,
   normalizeAutoParams,
@@ -49,6 +52,7 @@ import {
   withAspect,
   asImageData,
   SRGB8,
+  TONE_WINDOWS,
   type Affine,
   type AutoParams,
   type CameraInfo,
@@ -71,6 +75,10 @@ import {
   DEFAULT_GROUPS,
   GRADING_PARAMS,
   HISTORY_KEY,
+  LUT_AMOUNT,
+  LENS_BLUR_DEFAULT,
+  PRESET_AMOUNT,
+  blendRecipes,
   MIXER_PARAMS,
   PARAMS,
   WHEEL_LABELS,
@@ -108,17 +116,25 @@ import { drafts } from '../drafts/drafts.svelte.ts';
 import { describeDraftsSaved, saveDraftPhoto, saveEach } from '../drafts/save-drafts.ts';
 import { syncInto } from '../drafts/sync.ts';
 import { RawRenderer } from '../export/raw-render.ts';
-import { draftSource, looks, previewSource, viewShows, viewSource, type LookHint } from '../immich/looks.ts';
+import { watchEmbeddedPreview } from '../immich/embedded-preview.ts';
+import { draftSource, embeddedSource, looks, previewSource, viewShows, viewSource, type LookHint } from '../immich/looks.ts';
 import { downloadOriginal, hasOriginal, type DownloadProgress } from '../immich/download.ts';
 import { pinPhoto, unpinPhotos } from '../immich/photo-cache.ts';
 import { canPrefetch, decodeNeighbour, fetchNeighbour, resetPrefetch } from '../immich/prefetch.ts';
 import { cacheDng, convertBlocked, replaceWithDng, type DeleteMode, type ReplaceStep } from '../immich/replace.ts';
+import { buildHdr } from '../hdr/build.ts';
+import { loadBracket, referenceShot, relativeEv, shotOf, type Shot } from '../hdr/brackets.ts';
+import type { Deghost } from '../hdr/merge.ts';
+import { HDR_KEY, saveHdr, type HdrSaveStep } from '../hdr/save.ts';
+import { shotSettings } from '../immich/context.ts';
 import { canEdit, errorMessage, readMetadata, saveRender, writeMetadata, type SaveStep } from '../immich/save.ts';
 import { copiesIn, copyInfo, copyKey, copyValue, historyKeyFor, newCopy, parseCopy, storedEdit, type CopyInfo, type CopyMeta } from '../immich/copies.ts';
 import { History, editable, editableJson, type HistoryStep } from './history.ts';
 import {
+  COPY_SHARE_PRESET,
   DEFAULT_EXPORT_SETTINGS,
   PRESET_LABELS,
+  clipboardPreset,
   exportFilename,
   normalizeExportSettings,
   type ExportPreset,
@@ -136,11 +152,12 @@ import { clampZoom, panBy, viewScale, zoomAnchored, zoomTo, type Frame, type Zoo
 import { AiMasks } from './ai-masks.svelte.ts';
 import { MaskEditor, READ_ONLY_NOTICE, initialMaskUi, type MaskUi } from './mask-editor.ts';
 import { aiClient, aiConsent, imageToMask } from '../ai.svelte.ts';
-import { CANCELLED, tileSide, upscaler, type Progress, type UpscaleScale, type UpscaleStyle, type UpscaleTask } from '@immich-raw/ai';
+import { CANCELLED, previewSide, tileSide, upscaler, type Progress, type UpscaleScale, type UpscaleStyle, type UpscaleTask } from '@immich-raw/ai';
 import { saveUpscaled, type UpscaleSaveStep } from '../immich/save-upscaled.ts';
 import { PATCH, UpscaleState } from './upscale.svelte.ts';
-import { UPSCALE_QUALITY, checkUpscale, formatDuration, upscaledDownloadName, type UpscaleCheck } from './upscale.ts';
+import { UPSCALE_QUALITY, checkUpscale, formatDuration, runLabel, upscaledDownloadName, type UpscaleCheck } from './upscale.ts';
 import { FUJI_DECLINED, fujiLooks } from '../fuji-looks.svelte.ts';
+import { creativeLuts, type LutEntry } from '../luts.svelte.ts';
 import { photoDefaults, type PhotoDefaults } from '../photo-defaults.ts';
 import { OPEN_LABELS, beginStep, endStep, newOpenSteps, type OpenStep, type OpenStepId } from './open-progress.ts';
 import {
@@ -189,6 +206,10 @@ const HALF_SIZE_NOTICE = 'Showing the half-size preview until the full-resolutio
 const FULL_FAILED_NOTICE = 'The full-resolution decode failed, so zooming in shows the half-size preview.';
 /** For estimates before Immich has said how big the RAW is. */
 const TYPICAL_RAW_BYTES = 50e6;
+/** The browser decodes a JPEG, PNG, ... in well under a second; roughly 20 MB/s plus the setup. */
+const imageDecodeMs = (bytes: number) => 200 + bytes / 20e3;
+/** Set once the warning about editing a photo that isn't a RAW was dismissed in this browser. */
+const NOT_RAW_SEEN_KEY = 'raw-editor.non-raw-warning-seen';
 /** Thrown inside an open when another photo was opened meanwhile; not an error. */
 const SUPERSEDED = Symbol('superseded');
 
@@ -201,6 +222,8 @@ export interface LensInfo {
   lensName: string;
   /** Lensfun's automatic match, shown next to "Auto". */
   autoName: string;
+  /** The photo is a DNG with lens shading (GainMap opcodes). */
+  shading: boolean;
   /** Lenses that fit the camera, for choosing by hand. */
   candidates: { id: string; name: string }[];
   /** Result of the chromatic aberration measurement. */
@@ -222,6 +245,58 @@ export interface DngDialog {
   builtMode: DngMode | null;
   verification: Verification | null;
   error: string | null;
+}
+
+/** One photo of the bracket in the Merge to HDR dialog. */
+export interface HdrFrameRow {
+  id: string;
+  fileName: string;
+  /** ISO, focal length, aperture, shutter. */
+  settings: string;
+  /** Stops relative to the bracket's middle exposure. */
+  ev: number;
+  include: boolean;
+  /** The photo open in the editor. */
+  current: boolean;
+}
+
+/** The Merge to HDR dialog. */
+export interface HdrDialog {
+  /** searching: looking for the bracket; single: none found; options: one found. */
+  phase: 'searching' | 'single' | 'options' | 'building' | 'saving' | 'error';
+  frames: HdrFrameRow[];
+  align: boolean;
+  deghost: Deghost;
+  /** Why merging isn't possible right now, or null. */
+  blocked: string | null;
+  label: string;
+  fraction: number;
+  /** Shown with the single-photo option: why no bracket is offered. */
+  searchNote: string;
+  error: string | null;
+}
+
+const HDR_SAVE_LABEL: Record<HdrSaveStep, string> = {
+  upload: 'Uploading the HDR',
+  details: 'Copying albums, tags and details',
+  stack: 'Stacking it with the bracket',
+};
+
+/**
+ * HDR at the amount Auto picks for the photo, then Auto tone on top (one step, as Auto does).
+ * Measured with `r`, which must show the photo the recipe is for.
+ */
+function withAutoHdr(r: Renderer, base: Recipe, params: AutoParams): Recipe {
+  const recipe = cloneRecipe(base);
+  const samples = r.toneSamples(recipe);
+  const whitePoint = r.profileWhitePoint(recipe);
+  recipe.basic.hdr = clampParam(PARAMS.hdr, autoHdr(samples, { whitePoint, params }));
+  const auto = autoTone(samples, { whitePoint, params, hdr: recipe.basic.hdr });
+  for (const spec of Editor.AUTO_SPECS) {
+    const key = spec.path.split('.')[1] as keyof typeof auto;
+    if (key in auto) setPath(recipe, spec.path, clampParam(spec, auto[key]));
+  }
+  return recipe;
 }
 
 const REPLACE_LABEL: Record<ReplaceStep, string> = {
@@ -256,11 +331,14 @@ const STEP_LABEL: Record<SaveStep | RenderStep, string> = {
   cleanup: 'Moving the previous version to trash',
 };
 
-/** What Save did with the stack, from the RAW's stack front after saving. */
-function savedNotice(front: string | undefined, rawId: string, renderId: string | null, saved = 'Saved'): string {
-  if (front && front === renderId) return `${saved} to Immich, stacked on top of the RAW.`;
-  if (front === rawId) return `${saved} to Immich, in the RAW's stack behind the RAW.`;
-  return `${saved} to Immich, in the RAW's stack.`;
+/**
+ * What Save did with the stack, from the RAW's stack front after saving. `source`: what the edit
+ * was made from ("RAW", or "original" for a JPEG, PNG, ...).
+ */
+function savedNotice(front: string | undefined, rawId: string, renderId: string | null, saved = 'Saved', source = 'RAW'): string {
+  if (front && front === renderId) return `${saved} to Immich, stacked on top of the ${source}.`;
+  if (front === rawId) return `${saved} to Immich, in the ${source}'s stack behind the ${source}.`;
+  return `${saved} to Immich, in the ${source}'s stack.`;
 }
 
 const UPSCALE_SAVE_LABEL: Record<UpscaleSaveStep, string> = {
@@ -297,6 +375,7 @@ function historyLabel(spec: ParamSpec, value: number): string {
 
 const CLIPBOARD_KEY = 'raw-editor.clipboard';
 const COLOR_FALLBACK = "The Fujifilm film look isn't downloaded in this browser, so it was rendered with Color.";
+const LUT_FALLBACK = "The edit's creative LUT isn't in this browser, so it was rendered without it.";
 const PREVIOUS_KEY = 'raw-editor.previous';
 const AUTO_PARAMS_KEY = 'raw-editor.autoParams';
 const EXPORT_KEY = 'raw-editor.export';
@@ -401,11 +480,16 @@ export class Editor {
   private maskUi = $state<MaskUi>(initialMaskUi(storageGet(BRUSH_KEY)));
   /** Bumped after every render, so on-image handles follow zoom, pan and crop. */
   viewVersion = $state(0);
-  lensInfo = $state<LensInfo>({ searching: false, profile: null, lensName: '', autoName: '', candidates: [], caText: '' });
+  lensInfo = $state<LensInfo>({ searching: false, profile: null, lensName: '', autoName: '', shading: false, candidates: [], caText: '' });
   dngDialog = $state<DngDialog | null>(null);
+  hdrDialog = $state<HdrDialog | null>(null);
 
   camera: CameraInfo | null = null;
-  session: RawSession | null = null;
+  session: PhotoSession | null = null;
+  /** The open photo is a RAW (false: a JPEG, PNG, ... the camera developed already). */
+  isRaw = $state(true);
+  /** The banner about editing a photo that isn't a RAW (null: none, or dismissed). */
+  notRawNote = $state<{ title: string; text: string } | null>(null);
   fullImage: LinearImage | null = null;
   renderer: Renderer | null = null;
   /** AI masks of the open photo (computed in a worker). */
@@ -443,6 +527,11 @@ export class Editor {
   /** The recipe right after the last full Auto, so new Auto settings can re-apply it in place. */
   private autoApplied = $state<string | null>(null);
   private autoSamples: { key: string; samples: Float32Array } | null = null;
+  /**
+   * The preset applied last: the recipe before and after it, and what the photo shows now
+   * (`shows`, editableJson). Its Amount slider stays while the photo still shows that.
+   */
+  private presetApplied = $state.raw<{ name: string; before: Recipe; after: Recipe; amount: number; shows: string } | null>(null);
   // Lens corrections: the Lensfun database, the DNG's own correction, the measured CA.
   private lensDb: LensfunDb | null = null;
   private lensQuery: LensQuery | null = null;
@@ -453,11 +542,19 @@ export class Editor {
   private caFrom: 'half' | 'full' | null = null;
   /** The DNG built in the Convert to DNG dialog, waiting for the user's OK. */
   private dngBuilt: BuiltDng | null = null;
+  /** The bracket found for the Merge to HDR dialog. */
+  private hdrAssets: AssetResponseDto[] = [];
+  private hdrStop: AbortController | null = null;
+  /** The open photo is a merged HDR (it starts from Auto with HDR). */
+  private mergedHdr = false;
   returnPath: string | null = null;
   ctx: string | null = null;
   /** The photo's starting settings (its in-camera film look for a Fujifilm RAW). */
   private defaults: PhotoDefaults = { recipe: defaultRecipe(), wanted: null, simLabel: null };
   private fujiSim: FujiFilmSim | null = null;
+  /** What the camera wrote about the shot (a Fujifilm RAF's maker note): the settings to read, and every tag by number. */
+  cameraSettings = $state<FujiSetting[]>([]);
+  cameraTags: ReadonlyMap<number, FujiTagValue> = new Map();
   /** The RAW had a saved edit when it was opened. */
   private storedEdit = false;
   /** Renders this RAW had before (the page Immich returns to may show one of them). */
@@ -662,8 +759,15 @@ export class Editor {
     this.copyId = null;
     this.sidecarOffer = null;
     this.fujiOffer = null;
+    this.notRawNote = null;
+    this.isRaw = true;
     this.dngDialog = null;
     this.dngBuilt = null;
+    this.hdrStop?.abort();
+    this.hdrStop = null;
+    this.hdrDialog = null;
+    this.hdrAssets = [];
+    this.mergedHdr = false;
     this.exportDialog = null;
     this.tool = 'edit';
     this.before = false;
@@ -676,7 +780,7 @@ export class Editor {
     this.zoom = { on: false, cx: 0.5, cy: 0.5, scale: 1 };
     this.cropAuto = true;
     this.masking.reset();
-    this.lensInfo = { searching: false, profile: null, lensName: '', autoName: '', candidates: [], caText: '' };
+    this.lensInfo = { searching: false, profile: null, lensName: '', autoName: '', shading: false, candidates: [], caText: '' };
     this.lensQuery = null;
     this.dngLens = null;
     this.lensData = NO_LENS;
@@ -687,8 +791,11 @@ export class Editor {
     this.tatDrag = null;
     this.autoApplied = null;
     this.autoSamples = null;
+    this.presetApplied = null;
     this.defaults = { recipe: defaultRecipe(), wanted: null, simLabel: null };
     this.fujiSim = null;
+    this.cameraSettings = [];
+    this.cameraTags = new Map();
     this.storedEdit = false;
     this.pastRenders = new Set();
     this.savedRenderId = null;
@@ -738,7 +845,9 @@ export class Editor {
       done();
       live();
       endStep(this.openSteps, 'info', now());
-      if (!isRawFilename(asset.originalFileName)) throw new Error(`${asset.originalFileName} is not a RAW file.`);
+      const isRaw = isRawFilename(asset.originalFileName);
+      if (!isRaw && asset.type !== AssetTypeEnum.Image) throw new Error(`${asset.originalFileName} is not a photo: the editor opens photos only.`);
+      this.isRaw = isRaw;
       this.asset = asset;
       this.readOnly = !canEdit(asset, this.me!);
       document.title = `${asset.originalFileName} · immich-raw`;
@@ -754,7 +863,12 @@ export class Editor {
       this.fileBytes = asset.exifInfo?.fileSizeInByte ?? 0;
       const sizeGuess = this.fileBytes || TYPICAL_RAW_BYTES;
       this.estimateStep('original', estimateDownloadMs(times, sizeGuess));
-      this.estimateStep('decode', estimateDecodeMs(times, camera, sizeGuess));
+      if (isRaw) this.estimateStep('decode', estimateDecodeMs(times, camera, sizeGuess));
+      else {
+        this.estimateStep('decode', imageDecodeMs(sizeGuess));
+        const s = this.openSteps.find((x) => x.id === 'decode');
+        if (s) s.label = OPEN_LABELS.decodeImage;
+      }
       this.estimateStep('show', estimateShowMs(times, camera));
 
       // The original downloads (or comes from this browser's cache) while the saved edit, the
@@ -762,24 +876,28 @@ export class Editor {
       beginStep(this.openSteps, 'original', now());
       const doneDownload = startMeasure('download');
       const original = { from: null as DownloadProgress['from'] | null, endedAt: 0 };
+      // The camera's own JPEG is in the start of a RAF: it can show before the rest has arrived.
+      const embedded = watchEmbeddedPreview();
       const bytesP = downloadOriginal({ id: asset.id, checksum: asset.checksum }, (_f, p) => {
         if (gen !== this.photoGen) return;
         original.from = p.from;
         if (p.received >= p.total && p.total > 0) original.endedAt = now();
         this.originalProgress(p);
-      }, stop.signal);
+      }, stop.signal, isRaw ? embedded.onData : undefined);
+      if (!isRaw) embedded.onData(new Uint8Array(0), true);
       bytesP.then(doneDownload, () => {});
       const doneCacheRead = startMeasure('decoded cache read');
       const cacheReadStarted = now();
       let cachedMs: number | undefined;
-      const decodedP = readDecoded(asset.checksum).then((photo) => {
+      // A developed photo decodes faster than the cache reads.
+      const decodedP = (isRaw ? readDecoded(asset.checksum) : Promise.resolve(null)).then((photo) => {
         if (photo) {
           doneCacheRead();
           cachedMs = now() - cacheReadStarted;
         }
         return photo;
       });
-      const decodedKept = hasDecoded(asset.checksum);
+      const decodedKept = isRaw ? hasDecoded(asset.checksum) : Promise.resolve(false);
       decodedKept.then((kept) => {
         if (gen !== this.photoGen) return;
         // Say so before the step starts: it takes a fraction of a decode.
@@ -795,6 +913,7 @@ export class Editor {
       // The filmstrip's looks and badges go by the same listing.
       if (listed) editStates.remember(asset.id, listed);
       const items = listed ?? [];
+      this.mergedHdr = items.some((i) => i.key === HDR_KEY);
       this.copies = copiesIn(items).map(copyInfo);
       let copyId = new URLSearchParams(location.search).get('copy');
       if (copyId && !this.copies.some((c) => c.id === copyId)) {
@@ -806,13 +925,14 @@ export class Editor {
       const stored = storedEdit(items, copyId);
       const draft = this.readOnly ? null : copyId === urlCopy ? await draftP : await drafts.get(asset.id, copyId);
       live();
-      void this.showPreview(asset, stored, viewP, gen, draft);
+      void this.showPreview(asset, stored, viewP, gen, draft, embedded.ready);
       this.snapshots = snapshotsIn(items, historyKeyFor(copyId));
       this.storedEdit = !!stored;
       // Synced settings (draft.patch) go on whatever is saved; a draft from the editor may be older than the save.
       if (draft && !draft.patch && draft.base !== savedShows(stored)) this.draftConflict = { at: draft.updatedAt };
       // Film looks kept in this browser (never downloads here).
       const looksP = fujiLooks.load();
+      const lutsP = creativeLuts.load();
       if (stored) {
         this.recipe = draft ? withDraft(stored, draft) : stored;
         this.savedJson = editableJson(stored);
@@ -842,12 +962,22 @@ export class Editor {
         endStep(this.openSteps, 'original', now());
         this.fileBytes = bytes.length;
         // The film simulation set in the camera (Fujifilm maker note); null for other files.
-        this.fujiSim = readFujiFilmSim(bytes);
+        this.fujiSim = isRaw ? readFujiFilmSim(bytes) : null;
+        const fujiCamera = isRaw ? readFujiCamera(bytes) : null;
+        this.cameraSettings = fujiCamera?.settings ?? [];
+        this.cameraTags = fujiCamera?.tags ?? new Map();
         const cached = await decodedP;
         live();
-        let session: RawSession;
+        let session: PhotoSession;
         let decodeMs: number | undefined;
-        if (cached) {
+        let fromPreview = false;
+        if (!isRaw) {
+          beginStep(this.openSteps, 'decode', now(), { label: OPEN_LABELS.decodeImage, estimateMs: imageDecodeMs(bytes.length) });
+          const opened = await openImageSession(asset, bytes, stop.signal);
+          live();
+          session = opened.session;
+          fromPreview = opened.fromPreview;
+        } else if (cached) {
           beginStep(this.openSteps, 'decode', now(), { label: OPEN_LABELS.decodeCached, estimateMs: estimateCachedMs(times, camera, bytes.length) });
           session = RawSession.restore(bytes, cached.meta, cached.half);
         } else {
@@ -883,8 +1013,8 @@ export class Editor {
         this.camera = cameraInfo(session.meta);
         const looks = await looksP;
         live();
-        this.defaults = photoDefaults({ make: session.meta.make, sim: this.fujiSim, looksReady: !!looks });
-        const saved = stored ?? cloneRecipe(this.defaults.recipe);
+        this.defaults = photoDefaults({ make: session.meta.make, sim: this.fujiSim, looksReady: !!looks, developed: !isRaw });
+        let saved = stored ?? cloneRecipe(this.defaults.recipe);
         if (!stored) {
           this.recipe = draft ? withDraft(saved, draft) : cloneRecipe(saved);
           this.savedJson = editableJson(saved);
@@ -893,6 +1023,16 @@ export class Editor {
         this.renderer = renderer;
         this.renderer.setSource(session.half, this.camera);
         this.renderer.setProfileLooks(looks ?? {});
+        this.renderer.setCreativeLuts(await lutsP);
+        if (this.mergedHdr) {
+          // A merged HDR starts from Auto with HDR, measured on the photo (so after setSource).
+          this.defaults = { ...this.defaults, recipe: withAutoHdr(renderer, this.defaults.recipe, $state.snapshot(this.autoParams) as AutoParams) };
+          if (!stored) {
+            saved = cloneRecipe(this.defaults.recipe);
+            this.recipe = draft ? withDraft(saved, draft) : cloneRecipe(saved);
+            this.savedJson = editableJson(saved);
+          }
+        }
         this.renderer.setPhotoDefaults(this.defaults.recipe);
         this.ai.reset();
         this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft);
@@ -904,14 +1044,16 @@ export class Editor {
         done();
         endStep(this.openSteps, 'show', now());
         this.learnOpen(original, { camera, bytes: bytes.length, decodeMs, cachedMs, showMs: now() - showStarted });
-        if (!cached) this.keepDecoded(asset.checksum, session);
+        if (!cached && session instanceof RawSession) this.keepDecoded(asset.checksum, session);
+        if (!isRaw) this.showNotRawNote(asset, session, fromPreview);
       } catch (e) {
         if (renderer && this.renderer !== renderer) renderer.dispose();
         throw e;
       }
       // Full resolution is needed for saving and 1:1 zoom; start it in the background.
       this.startFullDecode();
-      if (!stored && !draft) this.checkSidecar(asset.id);
+      // Lightroom's settings for a JPEG assume another starting point than a RAW's.
+      if (!stored && !draft && isRaw) this.checkSidecar(asset.id);
       this.offerFujiLooks();
     }
   }
@@ -954,6 +1096,28 @@ export class Editor {
     // Read again: another tab may have added an open since this one started.
     this.openTimes = recordOpen(loadOpenTimes(), s);
     saveOpenTimes(this.openTimes);
+  }
+
+  /**
+   * The warning for a photo that isn't a RAW: the first time in this browser, and every time it
+   * opens from Immich's JPEG (the browser can't read the original), which is worth knowing per photo.
+   */
+  private showNotRawNote(asset: AssetResponseDto, session: PhotoSession, fromPreview: boolean): void {
+    const seen = storageGet<boolean>(NOT_RAW_SEEN_KEY) === true;
+    if (seen && !fromPreview) return;
+    const text = [notRawExplanation(asset.originalFileName)];
+    if (fromPreview) text.unshift(previewExplanation(asset.originalFileName, session.meta, { width: asset.width, height: asset.height }));
+    this.notRawNote = { title: fromPreview ? 'Not the original file.' : 'Not a RAW file.', text: text.join(' ') };
+  }
+
+  dismissNotRawNote(): void {
+    this.notRawNote = null;
+    storageSet(NOT_RAW_SEEN_KEY, true);
+  }
+
+  /** What an edit is made from, for messages: "RAW", or "original" for a JPEG, PNG, ... */
+  get sourceWord(): string {
+    return this.isRaw ? 'RAW' : 'original';
   }
 
   /** Keeps the half-size image for the next open of this photo, once the browser has a moment. */
@@ -1088,7 +1252,8 @@ export class Editor {
     this.renderer.setProfileLooks(looks);
     this.fujiOffer = null;
     const wanted = this.defaults.wanted;
-    this.defaults = photoDefaults({ make: this.session.meta.make, sim: this.fujiSim, looksReady: true });
+    this.defaults = photoDefaults({ make: this.session.meta.make, sim: this.fujiSim, looksReady: true, developed: !!this.session.meta.rendered });
+    if (this.mergedHdr) this.defaults = { ...this.defaults, recipe: withAutoHdr(this.renderer, this.defaults.recipe, $state.snapshot(this.autoParams) as AutoParams) };
     this.renderer.setPhotoDefaults(this.defaults.recipe);
     const untouched = !this.storedEdit && !this.dirty && this.historySteps.length <= 1;
     if (wanted && untouched && !this.readOnly) {
@@ -1106,10 +1271,11 @@ export class Editor {
    * - the picture of its draft (drafts/), when it has one;
    * - what the editor showed last time, if the saved edit is still the same (keepViewIfPlain);
    * - the saved JPEG's preview in Immich, for a photo with a saved edit;
+   * - the camera's own JPEG inside the RAW (Fujifilm RAF), which comes with the first megabytes of the file;
    * - Immich's preview of the RAW (its own conversion: brighter, more saturated, without the edit).
    * The filmstrip's look of it (switchPhoto) may show already: the same picture isn't fetched again.
    */
-  private async showPreview(asset: AssetResponseDto, stored: Recipe | null, viewP: Promise<KeptView | null>, gen: number, draft: Draft | null): Promise<void> {
+  private async showPreview(asset: AssetResponseDto, stored: Recipe | null, viewP: Promise<KeptView | null>, gen: number, draft: Draft | null, embedded: Promise<Blob | null>): Promise<void> {
     const show = (b: Blob, source: string) => {
       if (gen !== this.photoGen || this.status === 'ready' || source === this.previewSource) return;
       if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
@@ -1122,6 +1288,12 @@ export class Editor {
     if (view && view.shows === shows) return show(view.image, viewSource(shows));
     for (const id of [stored?.render?.assetId, asset.id]) {
       if (!id || gen !== this.photoGen) continue;
+      if (id === asset.id) {
+        // The camera's JPEG replaces Immich's conversion of the RAW, which the filmstrip may have put up already (not an edit's look).
+        const camera = await embedded;
+        if (camera && gen === this.photoGen && (this.previewSource === null || this.previewSource === previewSource(id))) return show(camera, embeddedSource(asset.checksum));
+        if (gen !== this.photoGen) return;
+      }
       if (this.previewSource === previewSource(id)) return;
       const b = await fetch(apiUrl(`/assets/${id}/thumbnail?size=preview`), { headers: authHeaders(), credentials: 'same-origin' })
         .then((r) => (r.ok ? r.blob() : null))
@@ -1502,6 +1674,7 @@ export class Editor {
     const auto = autoTone(this.toneSamples(recipe), {
       whitePoint: this.renderer.profileWhitePoint(recipe),
       params: $state.snapshot(this.autoParams) as AutoParams,
+      hdr: recipe.basic.hdr,
     });
     const specs = only ? [only] : Editor.AUTO_SPECS;
     for (const spec of specs) {
@@ -1519,6 +1692,15 @@ export class Editor {
       this.changed(true, label);
     }
     this.autoApplied = only ? null : editableJson(after);
+  }
+
+  /** Auto for the HDR slider alone (Shift+double-click): the amount that fits the photo's range. */
+  autoHdrAmount(): void {
+    if (this.readOnlyGuard() || !this.renderer || this.status !== 'ready') return;
+    const recipe = $state.snapshot(this.recipe) as Recipe;
+    const v = clampParam(PARAMS.hdr, autoHdr(this.toneSamples(recipe), { whitePoint: this.renderer.profileWhitePoint(recipe), params: $state.snapshot(this.autoParams) as AutoParams }));
+    setPath(this.recipe, PARAMS.hdr.path, v);
+    this.changed(true, `Auto ${historyLabel(PARAMS.hdr, v)}`);
   }
 
   /** What Auto measures. Cached: only white balance, crop, profile and calibration change it. */
@@ -1625,7 +1807,79 @@ export class Editor {
 
   resetParam(spec: ParamSpec): void {
     if (spec === PARAMS.temp || spec === PARAMS.tint) return this.setWbMode('asShot');
-    this.setParam(spec, spec.default, true);
+    // The photo's own starting value (a JPEG starts without sharpening, ...).
+    const start = getPath(this.defaults.recipe, spec.path);
+    this.setParam(spec, typeof start === 'number' ? start : spec.default, true);
+  }
+
+  /** Lens Blur on (with its defaults) or off. */
+  setLensBlurOn(on: boolean): void {
+    if (this.readOnlyGuard() || on === !!this.recipe.lensBlur) return;
+    if (on) this.recipe.lensBlur = structuredClone(LENS_BLUR_DEFAULT);
+    else delete this.recipe.lensBlur;
+    this.changed(true, on ? 'Lens Blur: On' : 'Lens Blur: Off');
+  }
+
+  /** Lens Blur's in-focus depths (0 near .. 100 far), kept in order. */
+  setLensBlurFocus(lo: number, hi: number, commit = false): void {
+    const lb = this.recipe.lensBlur;
+    if (!lb || this.readOnlyGuard()) return;
+    const q = (v: number) => Math.round(Math.min(100, Math.max(0, v)) * 2) / 2;
+    lb.focus = [q(Math.min(lo, hi)), q(Math.max(lo, hi))];
+    this.changed(commit, `Lens Blur: Focus ${Math.round(lb.focus[0])}–${Math.round(lb.focus[1])}`);
+  }
+
+  setLensBlurBokeh(bokeh: 'circle' | 'hexagon'): void {
+    const lb = this.recipe.lensBlur;
+    if (!lb || this.readOnlyGuard() || lb.bokeh === bokeh) return;
+    lb.bokeh = bokeh;
+    this.changed(true, `Lens Blur: ${bokeh === 'hexagon' ? 'Hexagon' : 'Circle'}`);
+  }
+
+  /** Puts a creative LUT from this browser's library on the photo, or takes it off (null). */
+  setCreativeLut(entry: LutEntry | null): void {
+    if (this.readOnlyGuard()) return;
+    if (!entry) {
+      if (!this.recipe.lut) return;
+      delete this.recipe.lut;
+      this.changed(true, 'Creative LUT: None');
+      return;
+    }
+    if (this.recipe.lut?.id === entry.id) return;
+    this.recipe.lut = { id: entry.id, name: entry.name, amount: this.recipe.lut?.amount ?? LUT_AMOUNT.default };
+    this.changed(true, `Creative LUT: ${entry.name}`);
+  }
+
+  /** Imports .cube files into the library; the last one goes on the photo. */
+  async importCreativeLuts(files: Iterable<File>): Promise<void> {
+    let last: LutEntry | null = null;
+    const problems: string[] = [];
+    for (const f of files) {
+      try {
+        last = await creativeLuts.importFile(f);
+      } catch (e) {
+        problems.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    this.creativeLutsChanged();
+    if (last && !this.readOnly) this.setCreativeLut(last);
+    if (problems.length) this.notice = problems.join(' ');
+  }
+
+  /** Removes a LUT from this browser's library (the photo keeps naming it). */
+  async removeCreativeLut(id: string): Promise<void> {
+    try {
+      await creativeLuts.remove(id);
+    } catch (e) {
+      this.notice = `The LUT could not be removed: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    this.creativeLutsChanged();
+  }
+
+  /** The library changed: render with what it has now. */
+  private creativeLutsChanged(): void {
+    this.renderer?.setCreativeLuts(creativeLuts.map);
+    this.requestRender();
   }
 
   async setProfile(id: ProfileId): Promise<void> {
@@ -1699,6 +1953,42 @@ export class Editor {
     const next = normalizeRecipe(applyPatch($state.snapshot(this.recipe) as Recipe, plain));
     Object.assign(this.recipe, editable(next));
     this.changed(true, label);
+  }
+
+  /** Applies a preset; its Amount can then be turned down until something else changes. */
+  applyPreset(patch: SettingsPatch, name: string): void {
+    if (this.readOnlyGuard()) return;
+    const before = $state.snapshot(this.recipe) as Recipe;
+    this.applyPatch(patch, `Preset: ${name}`);
+    const after = $state.snapshot(this.recipe) as Recipe;
+    this.presetApplied = { name, before, after, amount: PRESET_AMOUNT.default, shows: editableJson(after) };
+  }
+
+  /** The preset applied last, while the photo still shows it at its Amount (for the slider). */
+  get presetAmount(): { name: string; amount: number } | null {
+    const p = this.presetApplied;
+    return p && p.shows === editableJson(this.recipe) ? { name: p.name, amount: p.amount } : null;
+  }
+
+  /** Moves the Amount of the preset applied last (live; commit with commitPresetAmount). */
+  setPresetAmount(value: number): void {
+    const p = this.presetApplied;
+    if (!p || this.readOnlyGuard() || p.shows !== editableJson($state.snapshot(this.recipe) as Recipe)) return;
+    const amount = clampParam(PRESET_AMOUNT, Math.round(value));
+    const next = blendRecipes(p.before, p.after, amount / 100);
+    Object.assign(this.recipe, editable(next));
+    // Raw state: replaced, not changed in place (the recipes inside stay plain for structuredClone).
+    this.presetApplied = { ...p, amount, shows: editableJson(next) };
+    this.requestRender();
+  }
+
+  /** The Amount slider was let go: the preset's history step now has this Amount. */
+  commitPresetAmount(): void {
+    const p = this.presetApplied;
+    if (!p) return;
+    const label = p.amount === 100 ? `Preset: ${p.name}` : `Preset: ${p.name} (${p.amount} %)`;
+    this.history.amend($state.snapshot(this.recipe) as Recipe, label);
+    this.syncHistory();
   }
 
   /** Live preview of a patch (preset hover); null ends the preview. */
@@ -1820,7 +2110,7 @@ export class Editor {
         .sort((a, b) => a.name.localeCompare(b.name));
       if (id && !candidates.some((c) => c.id === id) && chosen) candidates.unshift({ id, name: chosen.lens });
     }
-    this.lensInfo = { ...this.lensInfo, profile: label, autoName: auto?.lens ?? (this.dngLens ? 'built into the DNG' : ''), candidates };
+    this.lensInfo = { ...this.lensInfo, profile: label, autoName: auto?.lens ?? (this.dngLens ? 'built into the DNG' : ''), shading: !!profile?.shading, candidates };
     this.lensData = { ...this.lensData, profile };
     r.setLens(this.lensData);
   }
@@ -1850,11 +2140,15 @@ export class Editor {
     }
   }
 
-  setLensFlag(key: 'profile' | 'removeCA', on: boolean): void {
+  setLensFlag(key: 'profile' | 'removeCA' | 'shading', on: boolean): void {
     if (this.readOnlyGuard()) return;
-    this.recipe.lens[key] = on;
+    if (key === 'shading') {
+      if (on) this.recipe.lens.shading = true;
+      else delete this.recipe.lens.shading;
+    } else this.recipe.lens[key] = on;
     if (key === 'removeCA' && on) this.measureCA();
-    this.changed(true, `Lens Corrections: ${key === 'profile' ? 'Profile Corrections' : 'Remove Chromatic Aberration'} ${on ? 'On' : 'Off'}`);
+    const name = { profile: 'Profile Corrections', removeCA: 'Remove Chromatic Aberration', shading: 'Lens Shading' }[key];
+    this.changed(true, `Lens Corrections: ${name} ${on ? 'On' : 'Off'}`);
   }
 
   /** Chooses the lens profile by hand ('' = automatic). */
@@ -2364,14 +2658,14 @@ export class Editor {
     if (!asset || !session || !renderer || this.saving || this.readOnly) return false;
     this.commit();
     this.previewRecipe = null;
-    const step = (s: keyof typeof STEP_LABEL, fraction = 0) => (this.saving = { label: STEP_LABEL[s], fraction });
+    const step = (s: keyof typeof STEP_LABEL, fraction = 0) => (this.saving = { label: s === 'stack' ? `Stacking with the ${this.sourceWord}` : STEP_LABEL[s], fraction });
     try {
       // The Immich copy uses the preset chosen in Export; changing it only takes effect here.
       const preset = structuredClone($state.snapshot(this.exportSettings.presets[this.exportSettings.immichPreset]) as ExportPreset);
       const settings = $state.snapshot(this.exportSettings.save) as SaveSettings;
       // Tags, rating or favourite may have changed in Immich since the editor opened.
       const raw = await getAssetInfo({ id: asset.id }).catch(() => asset);
-      const { recipe, file, fallback } = await this.renderExport(raw, session, renderer, preset, step, true);
+      const { recipe, file, fallback, lutMissing } = await this.renderExport(raw, session, renderer, preset, step, true);
       const copy = this.currentCopy();
       const warnings: string[] = [];
       const saved = await saveRender({
@@ -2399,7 +2693,7 @@ export class Editor {
       this.requestRender();
       storageSet(PREVIOUS_KEY, pickGroups(saved, DEFAULT_GROUPS));
       this.hasPrevious = true;
-      this.notice = [savedNotice(this.asset.stack?.primaryAssetId, asset.id, this.savedRenderId, copy ? `Saved ${copy.name}` : 'Saved'), ...warnings, fallback ? COLOR_FALLBACK : '']
+      this.notice = [savedNotice(this.asset.stack?.primaryAssetId, asset.id, this.savedRenderId, copy ? `Saved ${copy.name}` : 'Saved', this.sourceWord), ...warnings, fallback ? COLOR_FALLBACK : '', lutMissing ? LUT_FALLBACK : '']
         .filter(Boolean)
         .join(' ');
       this.requestRender();
@@ -2417,15 +2711,15 @@ export class Editor {
   /** Renders the current edit at full resolution and makes the file the preset describes. */
   private async renderExport(
     asset: AssetResponseDto,
-    session: RawSession,
+    session: PhotoSession,
     renderer: Renderer,
     preset: ExportPreset,
     step: (s: RenderStep, fraction?: number) => void,
     forImmich = false,
-  ): Promise<{ recipe: Recipe; file: ExportFile; fallback: boolean }> {
-    const { recipe, image, fallback } = await this.renderFull(session, renderer, step, outputColor(preset, forImmich));
+  ): Promise<{ recipe: Recipe; file: ExportFile; fallback: boolean; lutMissing: boolean }> {
+    const { recipe, image, fallback, lutMissing } = await this.renderFull(session, renderer, step, outputColor(preset, forImmich));
     const file = await this.finish(image, asset, preset, step, forImmich);
-    return { recipe, file, fallback };
+    return { recipe, file, fallback, lutMissing };
   }
 
   /**
@@ -2434,11 +2728,11 @@ export class Editor {
    * fallback: the recipe's film look isn't in this browser, so it rendered with Color.
    */
   private async renderFull(
-    session: RawSession,
+    session: PhotoSession,
     renderer: Renderer,
     step: (s: RenderStep, fraction?: number) => void,
     out: OutputColor = SRGB8,
-  ): Promise<{ recipe: Recipe; image: Pixels; fallback: boolean }> {
+  ): Promise<{ recipe: Recipe; image: Pixels; fallback: boolean; lutMissing: boolean }> {
     step('decode');
     this.startFullDecode();
     const full = await session.full();
@@ -2449,13 +2743,14 @@ export class Editor {
       if (looks) this.looksArrived(looks);
     }
     const fallback = renderer.profileMissing(recipe);
+    const lutMissing = renderer.creativeLutMissing(recipe);
     // AI masks are computed in the background: the export needs every one of them.
     await this.ai.ready(recipe);
     recipe.app = APP_ID;
     recipe.decoder = { name: session.decoder.name, version: session.decoder.version, demosaic: session.decoder.demosaic };
     step('render');
     const image = await renderer.exportPixels(recipe, full, out, (done, total) => step('render', done / total));
-    return { recipe, image, fallback };
+    return { recipe, image, fallback, lutMissing };
   }
 
   /** A rendered image made into the file `preset` describes. */
@@ -2498,17 +2793,23 @@ export class Editor {
     return this.albumName;
   }
 
-  /** Downloads the current edit (saved or not) with one of the export presets. */
-  async exportPhoto(id: ExportPresetId): Promise<boolean> {
+  /**
+   * The current edit (saved or not) as a file of one of the export presets, `adapt` changing the
+   * preset first (Copy makes it a PNG). Shows the steps as `what`; null when the editor is busy.
+   */
+  private async exportFile(
+    id: ExportPresetId,
+    what: string,
+    adapt: (p: ExportPreset) => ExportPreset = (p) => p,
+  ): Promise<{ file: ExportFile; name: string; notes: string[] } | null> {
     const asset = this.asset;
     const session = this.session;
     const renderer = this.renderer;
-    if (!asset || !session || !renderer || this.saving || this.status !== 'ready') return false;
-    const what = `Exporting ${PRESET_LABELS[id].name}`;
+    if (!asset || !session || !renderer || this.saving || this.status !== 'ready') return null;
     const step = (s: RenderStep, fraction = 0) => (this.saving = { label: `${what}: ${STEP_LABEL[s]}`, fraction });
     try {
-      const preset = structuredClone($state.snapshot(this.exportSettings.presets[id]) as ExportPreset);
-      const { file, fallback } = await this.renderExport(asset, session, renderer, preset, step);
+      const preset = adapt(structuredClone($state.snapshot(this.exportSettings.presets[id]) as ExportPreset));
+      const { file, fallback, lutMissing } = await this.renderExport(asset, session, renderer, preset, step);
       const name = exportFilename(preset, {
         originalFileName: asset.originalFileName,
         preset: id,
@@ -2516,17 +2817,125 @@ export class Editor {
         album: await this.contextAlbumName(),
         owner: this.ownerName(asset),
       });
-      downloadBlob(new Blob([file.bytes as BlobPart], { type: file.mime }), name);
-      this.error = null;
-      this.notice = [`Exported ${name} (${file.width} × ${file.height}).`, ...file.notes, fallback ? COLOR_FALLBACK : ''].filter(Boolean).join(' ');
-      return true;
-    } catch (e) {
-      console.error(e);
-      this.notice = null;
-      this.error = `Export failed: ${e instanceof Error ? e.message : String(e)}`;
-      return false;
+      const notes = [...file.notes, fallback ? COLOR_FALLBACK : '', lutMissing ? LUT_FALLBACK : ''].filter(Boolean);
+      return { file, name, notes };
     } finally {
       this.saving = null;
+    }
+  }
+
+  private exportFailed(what: string, e: unknown): void {
+    console.error(e);
+    this.notice = null;
+    this.error = `${what} failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+
+  /** Downloads the current edit (saved or not) with one of the export presets. */
+  async exportPhoto(id: ExportPresetId): Promise<boolean> {
+    try {
+      const out = await this.exportFile(id, `Exporting ${PRESET_LABELS[id].name}`);
+      if (!out) return false;
+      downloadBlob(new Blob([out.file.bytes as BlobPart], { type: out.file.mime }), out.name);
+      this.error = null;
+      this.notice = [`Exported ${out.name} (${out.file.width} × ${out.file.height}).`, ...out.notes].join(' ');
+      return true;
+    } catch (e) {
+      this.exportFailed('Export', e);
+      return false;
+    }
+  }
+
+  /** Copy image: browsers copy images as PNG only, and only on HTTPS (or localhost). */
+  get canCopyImage(): boolean {
+    return typeof navigator !== 'undefined' && !!navigator.clipboard?.write && typeof ClipboardItem !== 'undefined';
+  }
+
+  /** Share: the system's share sheet (phones, tablets, Windows, macOS), with a file. */
+  get canShare(): boolean {
+    return typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+  }
+
+  /**
+   * Copies the current edit to the clipboard as a PNG (the preset's size, sharpening and
+   * watermark, in sRGB). The clipboard is written at once with the image to come, since
+   * browsers only allow it right after the click.
+   */
+  async copyImage(id: ExportPresetId = COPY_SHARE_PRESET): Promise<boolean> {
+    if (!this.canCopyImage) {
+      this.error = 'Copying images needs HTTPS (or localhost) and a browser that supports it.';
+      return false;
+    }
+    let done: { notes: string[]; width: number; height: number } | null = null;
+    const png = this.exportFile(id, 'Copying', clipboardPreset).then((out) => {
+      if (!out) throw new Error('The editor is busy.');
+      done = { notes: out.notes, width: out.file.width, height: out.file.height };
+      return new Blob([out.file.bytes as BlobPart], { type: 'image/png' });
+    });
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      const d = done as { notes: string[]; width: number; height: number } | null;
+      this.error = null;
+      this.notice = [`Copied the photo (${d?.width ?? '?'} × ${d?.height ?? '?'}, PNG).`, ...(d?.notes ?? [])].join(' ');
+      return true;
+    } catch (e) {
+      // The render's own error says more than the clipboard's.
+      this.exportFailed('Copy', await png.then(() => e, (renderError: unknown) => renderError));
+      return false;
+    }
+  }
+
+  /** A rendered file waiting for a second tap on Share (the first one's permission ran out while rendering). */
+  shareReady = $state.raw<File | null>(null);
+
+  /** Renders the current edit with a preset and opens the share sheet with it. */
+  async share(id: ExportPresetId = COPY_SHARE_PRESET): Promise<boolean> {
+    if (!this.canShare) {
+      this.error = "This browser can't share files.";
+      return false;
+    }
+    this.shareReady = null;
+    let file: File;
+    let notes: string[];
+    try {
+      const out = await this.exportFile(id, 'Preparing to share');
+      if (!out) return false;
+      file = new File([out.file.bytes as BlobPart], out.name, { type: out.file.mime });
+      notes = out.notes;
+    } catch (e) {
+      this.exportFailed('Share', e);
+      return false;
+    }
+    if (!navigator.canShare({ files: [file] })) {
+      this.error = `This browser can't share ${file.type.replace('image/', '').toUpperCase()} files; pick JPEG for ${PRESET_LABELS[id].name} in the Export settings.`;
+      return false;
+    }
+    if (notes.length) this.notice = notes.join(' ');
+    return this.shareNow(file);
+  }
+
+  /** Opens the share sheet with a rendered file (also the second tap, see shareReady). */
+  async shareNow(file: File | null = this.shareReady): Promise<boolean> {
+    if (!file) return false;
+    try {
+      await navigator.share({ files: [file], title: file.name });
+      this.shareReady = null;
+      return true;
+    } catch (e) {
+      const name = e instanceof DOMException ? e.name : '';
+      if (name === 'AbortError') {
+        // Closed without sharing.
+        this.shareReady = null;
+        return false;
+      }
+      if (name === 'NotAllowedError') {
+        // Rendering took longer than the browser lets a click count: one more tap shares it.
+        this.shareReady = file;
+        this.error = null;
+        return false;
+      }
+      this.shareReady = null;
+      this.exportFailed('Share', e);
+      return false;
     }
   }
 
@@ -2573,7 +2982,7 @@ export class Editor {
       task?.cancel();
     };
     const show = (label: string, fraction = 0) =>
-      (this.saving = { label: `AI Upscale ${s.scale}×: ${label}`, fraction, cancel: cancellable ? cancel : undefined });
+      (this.saving = { label: `${runLabel(s)}: ${label}`, fraction, cancel: cancellable ? cancel : undefined });
     try {
       show('Preparing');
       const backend = await this.upscale.loadBackend();
@@ -2606,21 +3015,21 @@ export class Editor {
           raw: asset,
           jpeg: new Blob([file.bytes as BlobPart], { type: 'image/jpeg' }),
           info: { scale: s.scale, style: s.style, recipeHash: await recipeHash(recipe), copyId: this.copyId },
-          onProgress: (st, f) => show(UPSCALE_SAVE_LABEL[st], f),
+          onProgress: (st, f) => show(st === 'stack' ? `Stacking with the ${this.sourceWord}` : UPSCALE_SAVE_LABEL[st], f),
         });
-        this.notice = `Saved the ${s.scale}× copy to Immich (${file.width} × ${file.height}), stacked with the RAW.`;
+        this.notice = `Saved the ${s.style === 'denoise' ? 'denoised' : `${s.scale}×`} copy to Immich (${file.width} × ${file.height}), stacked with the ${this.sourceWord}.`;
       }
       this.error = null;
       return true;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (cancelled || msg === CANCELLED) {
-        this.notice = 'AI Upscale cancelled.';
+        this.notice = `${runLabel(s)} cancelled.`;
         return false;
       }
       console.error(e);
       this.notice = null;
-      this.error = `AI Upscale failed: ${msg}`;
+      this.error = `${runLabel(s)} failed: ${msg}`;
       return false;
     } finally {
       this.saving = null;
@@ -2675,7 +3084,7 @@ export class Editor {
     try {
       const backend = await up.loadBackend();
       const u = upscaler(s.style, s.scale);
-      const side = u.fixedSide ?? PATCH + 2 * u.pad;
+      const side = previewSide(u, PATCH);
       const seconds = (side * side * up.rate(s.style)) / 1e6;
       if (!backend.gpu && seconds > 60) throw new Error(`Without a GPU the ${s.style} preview would take ${formatDuration(seconds)}. Try Sharp, or open the editor over HTTPS or on localhost.`);
       up.previewStatus = this.fullImage ? 'Rendering…' : 'Loading full resolution…';
@@ -2883,6 +3292,173 @@ export class Editor {
     }
   }
 
+  // ---------------------------------------------------------------- merge to HDR
+
+  /** Opens Merge to HDR and looks for the photo's bracket in Immich. */
+  async openHdrDialog(): Promise<void> {
+    const a = this.asset;
+    if (!a || this.status !== 'ready' || this.hdrDialog) return;
+    this.hdrDialog = {
+      phase: 'searching',
+      frames: [],
+      align: true,
+      deghost: 'off',
+      blocked: this.saving ? 'Wait until saving has finished.' : null,
+      label: '',
+      fraction: 0,
+      searchNote: '',
+      error: null,
+    };
+    // The state's proxy, not the object above: changes must go through it to show, and the
+    // check after the search compares with what this.hdrDialog holds.
+    const d = this.hdrDialog;
+    this.hdrAssets = [];
+    let bracket: AssetResponseDto[] = [];
+    try {
+      bracket = await loadBracket(a);
+    } catch (e) {
+      console.warn('HDR: looking for the bracket failed', e);
+      d.searchNote = `Looking for a bracket failed: ${errorMessage(e)}`;
+    }
+    if (this.hdrDialog !== d) return;
+    const shots = bracket.map(shotOf).filter((x): x is Shot => !!x);
+    if (shots.length < 2) {
+      d.searchNote ||= 'No bracket found: no photos from the same camera taken right before or after this one at other exposures.';
+      d.phase = 'single';
+      return;
+    }
+    this.hdrAssets = bracket;
+    const ref = referenceShot(shots);
+    d.frames = bracket.map((b, i) => ({
+      id: b.id,
+      fileName: b.originalFileName,
+      settings: shotSettings(b.exifInfo).join(' · '),
+      ev: Math.round(relativeEv(shots[i]!, ref) * 10) / 10,
+      include: true,
+      current: b.id === a.id,
+    }));
+    d.phase = 'options';
+  }
+
+  closeHdrDialog(): void {
+    const d = this.hdrDialog;
+    if (!d || d.phase === 'saving') return;
+    this.hdrStop?.abort();
+    this.hdrStop = null;
+    this.hdrDialog = null;
+    this.hdrAssets = [];
+  }
+
+  setHdrOptions(patch: Partial<Pick<HdrDialog, 'align' | 'deghost'>>): void {
+    const d = this.hdrDialog;
+    if (d?.phase === 'options' || d?.phase === 'error') Object.assign(d, patch);
+  }
+
+  /** Leaves a frame out of the merge or takes it back (at least two stay in). */
+  toggleHdrFrame(id: string): void {
+    const d = this.hdrDialog;
+    if (!d || (d.phase !== 'options' && d.phase !== 'error')) return;
+    const row = d.frames.find((f) => f.id === id);
+    if (!row) return;
+    if (row.include && d.frames.filter((f) => f.include).length <= 2) return;
+    row.include = !row.include;
+  }
+
+  private hdrProgress(label: string, fraction: number): void {
+    if (!this.hdrDialog) return;
+    this.hdrDialog.label = label;
+    this.hdrDialog.fraction = fraction;
+  }
+
+  /** Merges the chosen frames, uploads the HDR DNG, stacks it with the bracket and opens it. */
+  async mergeHdr(): Promise<void> {
+    const d = this.hdrDialog;
+    const a = this.asset;
+    const s = this.session;
+    if (!d || !a || !s || !this.camera || d.blocked || (d.phase !== 'options' && d.phase !== 'error')) return;
+    const chosen = new Set(d.frames.filter((f) => f.include).map((f) => f.id));
+    const frames = this.hdrAssets.filter((f) => chosen.has(f.id));
+    if (frames.length < 2) return;
+    const stop = new AbortController();
+    this.hdrStop = stop;
+    d.phase = 'building';
+    d.error = null;
+    try {
+      // Two big decodes at once can run LibRaw out of memory: let the editor's own finish first.
+      if (this.fullStatus === 'decoding') {
+        this.hdrProgress('Waiting for the full-resolution decode', 0);
+        await s.full().catch(() => {});
+      }
+      const built = await buildHdr({
+        frames: frames.map((asset) => ({ asset, session: asset.id === a.id && s instanceof RawSession ? s : null })),
+        align: d.align,
+        deghost: d.deghost,
+        software: APP_ID,
+        download: (asset, onProgress, signal) => downloadOriginal({ id: asset.id, checksum: asset.checksum }, (f) => onProgress(f), signal),
+        preview: (half, meta) => this.renderHdrPreview(half, meta),
+        onProgress: (label, f) => this.hdrProgress(label, f),
+        signal: stop.signal,
+      });
+      if (this.hdrDialog !== d) return;
+      if (!built.verification.ok) throw new Error(built.verification.text);
+      d.phase = 'saving';
+      const id = await saveHdr({ built, frames, align: d.align, deghost: d.deghost, onProgress: (step, f) => this.hdrProgress(HDR_SAVE_LABEL[step], f) });
+      this.hdrProgress('Opening the HDR', 1);
+      await cacheDng(id, built.bytes);
+      this.hdrStop = null;
+      this.hdrDialog = null;
+      this.hdrAssets = [];
+      await this.switchPhoto(id);
+    } catch (e) {
+      if (this.hdrDialog !== d) return;
+      this.hdrStop = null;
+      if (stop.signal.aborted) {
+        d.phase = 'options';
+        return;
+      }
+      console.error(e);
+      d.phase = 'error';
+      d.error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** Stops a running merge (nothing has been uploaded until it finishes). */
+  stopHdr(): void {
+    if (this.hdrDialog?.phase === 'building') this.hdrStop?.abort();
+  }
+
+  /**
+   * The merged photo with its starting settings, for the DNG's previews: rendered on a renderer
+   * of its own (the editor's keeps showing the open photo, its masks and caches).
+   */
+  private async renderHdrPreview(half: LinearImage, meta: RawMeta): Promise<ImageData> {
+    const r = new Renderer(document.createElement('canvas'));
+    try {
+      const camera = cameraInfo(meta);
+      r.setSource(half, camera);
+      r.setProfileLooks((await fujiLooks.quiet()) ?? {});
+      const recipe = withAutoHdr(r, defaultRecipe(), $state.snapshot(this.autoParams) as AutoParams);
+      recipe.crop.rotate90 = ((4 - quarterTurnsFromFlip(camera.flip)) % 4) as Recipe['crop']['rotate90'];
+      return await r.exportImage(recipe, half);
+    } finally {
+      r.dispose();
+    }
+  }
+
+  /**
+   * HDR from this photo alone, when there is no bracket: a RAW holds more range than the screen
+   * shows, so HDR at Auto's amount with Auto tone on top brings it out (one history step).
+   */
+  hdrFromPhoto(): void {
+    if (this.readOnlyGuard() || !this.renderer || this.status !== 'ready') return;
+    const recipe = withAutoHdr(this.renderer, $state.snapshot(this.recipe) as Recipe, $state.snapshot(this.autoParams) as AutoParams);
+    this.recipe.basic = recipe.basic;
+    this.hdrDialog = null;
+    this.hdrAssets = [];
+    this.changed(true, `HDR ${recipe.basic.hdr}`);
+    this.autoApplied = null;
+  }
+
   /** Where "back" goes: the page the user came from, pointing at the stack's front photo if saved. */
   backUrl(): string {
     const renderId = this.recipe.render?.assetId;
@@ -2946,4 +3522,8 @@ export class Editor {
 export const editor = new Editor();
 
 // `?debug` exposes the editor for inspection from the console and tests.
-if (new URLSearchParams(location.search).has('debug')) (globalThis as { __editor?: Editor }).__editor = editor;
+if (new URLSearchParams(location.search).has('debug')) {
+  (globalThis as { __editor?: Editor }).__editor = editor;
+  // The fitted tone windows, to try other values against Lightroom's exports.
+  (globalThis as { __toneWindows?: unknown }).__toneWindows = TONE_WINDOWS;
+}

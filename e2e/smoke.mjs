@@ -98,7 +98,7 @@ try {
 
   // 1. Immich viewer -> Edit RAW
   await page.goto(`${PAGE_BASE}/photos/${raw.id}`);
-  const button = page.locator('[data-raw-editor-button]');
+  const button = page.locator('[data-immich-plugin^="immich-raw:edit"]');
   await button.waitFor({ timeout: 45000 });
   // Close any popup Immich shows on first load (it remembers a version notice it already fetched).
   await page.waitForTimeout(800);

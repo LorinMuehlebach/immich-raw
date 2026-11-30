@@ -13,6 +13,7 @@ from typing import Any
 from culler.config import Config, run_overrides
 from culler.features import Analyzer
 from culler.immich import ImmichClient
+from culler.planner import SINGLE_PREFIX
 from culler.runner import Edits, RunError, Runner, Scope, new_run_id
 from culler.store import Store, utcnow
 from culler.suggest import summarize
@@ -188,11 +189,17 @@ class Service:
                 self.store.update_run(rid, status="failed", phase=None, error=str(e), finished_at=utcnow())
 
     # --- reading --------------------------------------------------------------------------------------
-    def lookup(self, ids: list[str]) -> dict[str, Any]:
-        """What the filmstrip shows for each photo: its stack, role, reason and measurements."""
+    def lookup(self, ids: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+        """What the filmstrip shows for each photo: its stack, role, reason and measurements; and
+        the marks for deletion (also of photos in no stack, which are not in the first)."""
         out: dict[str, Any] = {}
+        marks: dict[str, Any] = {}
         for aid, s in self.store.asset_states(ids).items():
             m = s.meta or {}
+            if m.get("mark"):
+                marks[aid] = {"reason": m["mark"], "metrics": m.get("markMetrics") or {}, "frameId": s.frame_id}
+            if s.group_id.startswith(SINGLE_PREFIX):
+                continue
             out[aid] = {
                 "groupId": s.group_id,
                 "frameId": s.frame_id,
@@ -206,7 +213,7 @@ class Service:
                 "metrics": m.get("metrics", {}),
                 "runId": m.get("runId"),
             }
-        return out
+        return out, marks
 
     def picks(self) -> dict[str, Any]:
         """How often the user chose another best than the culler, why, and settings that would agree."""

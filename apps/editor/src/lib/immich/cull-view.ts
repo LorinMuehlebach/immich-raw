@@ -193,6 +193,7 @@ export function metricRows(info: CullInfo): MetricRow[] {
     const place = info.rank && info.groupSize ? ` · ${info.rank} of ${info.groupSize}` : '';
     rows.push({ label: 'Verdict', value: `${badge.icon} ${badge.label}${place}`, bad: badge.tone === 'rejected' });
   }
+  if (best && !info.closeCall && info.margin != null) rows.push({ label: 'Lead', value: `${(100 * info.margin).toFixed(1)} points over the next shot` });
   if (info.closeCall && (best || info.rank === 2)) {
     const points = info.margin != null ? ` (${(100 * info.margin).toFixed(1)} points apart)` : '';
     rows.push({ label: 'Close call', value: `${best ? 'the next shot is nearly as good' : 'nearly as good as the best'}${points}` });
@@ -217,6 +218,31 @@ export function metricRows(info: CullInfo): MetricRow[] {
   return rows;
 }
 
+/**
+ * Why a shot wasn't the best, in a few words for the grid: "not sharp · 39 %", "lighting · −1.5 EV",
+ * "eyes closed", "runner-up · −0.4 EV". Empty for the best.
+ */
+export function shortWhy(info: CullInfo | null): string {
+  if (!info?.role || info.role === 'best') return '';
+  const m: CullMetrics = info.metrics ?? {};
+  const ev = m.evVsBest != null && Math.abs(m.evVsBest) >= 0.3 ? `${signed(m.evVsBest, 1)} EV` : '';
+  const sharp = m.sharpPct != null && m.sharpPct < 90 ? `sharp ${m.sharpPct} %` : '';
+  if (info.role === 'bracket') return m.bracketEv ? `bracket ${signed(m.bracketEv, 1)} EV` : 'bracket';
+  if (info.role === 'runner-up') return ['runner-up', sharp || ev].filter(Boolean).join(' · ');
+  switch (info.reason) {
+    case 'lighting': {
+      const subject = m.subjectEv != null && (m.judgedOn === 'faces' || m.judgedOn === 'people') ? `${m.judgedOn} ${signed(m.subjectEv, 1)} EV` : '';
+      return ['lighting', ev || subject].filter(Boolean).join(' · ');
+    }
+    case 'blur':
+      return ['not sharp', m.sharpPct != null ? `${m.sharpPct} %` : ''].filter(Boolean).join(' · ');
+    case 'eyes':
+      return m.closed ? `eyes closed (${m.closed} of ${m.faces ?? m.closed})` : m.eyesOpen != null ? `eyes ${m.eyesOpen} % open` : 'eyes closed';
+    default:
+      return 'set aside';
+  }
+}
+
 export function tooltipFor(title: string, info: CullInfo | null): string {
   const badge = badgeFor(info);
   if (!info || !badge) return title;
@@ -237,6 +263,8 @@ export function describeRun(c: Partial<RunCounts> | null | undefined): string {
   }
   if (c.closeCalls) parts.push(`${c.closeCalls} ${c.closeCalls === 1 ? 'close call' : 'close calls'}`);
   if (c.brackets) parts.push(`${c.brackets} exposure ${c.brackets === 1 ? 'bracket' : 'brackets'} (kept whole)`);
+  const marked = Object.values(c.marked ?? {}).reduce((a, b) => a + (b ?? 0), 0);
+  if (marked) parts.push(`${marked} marked for deletion`);
   if (c.pending) parts.push(`${c.pending} still waiting for Immich's preview`);
   if (c.takenApart) parts.push(`${c.takenApart} left alone (taken out of stacks in Immich before)`);
   return parts.join(' · ');
@@ -248,107 +276,3 @@ export function runPhase(r: CullRun | null): string {
   if (r.status === 'queued') return 'waiting for another run…';
   return `${r.phase ?? 'working'}${r.total ? ` ${r.done}/${r.total}` : '…'}`;
 }
-
-/** A stack on the auto-stack page: its preferred shot, and all its shots in the order taken. */
-export interface StackRow {
-  kind: 'stack';
-  groupId: string;
-  best: ReportFrame;
-  shots: ReportFrame[];
-  runnerUps: number;
-  rejected: Record<CullReason, number>;
-  /** An exposure bracket, kept whole. */
-  bracket: boolean;
-  /** The best and the next shot nearly tied. */
-  closeCall: boolean;
-  /** When its first shot was taken. */
-  taken: string;
-  frameIds: string[];
-  assetIds: string[];
-}
-
-/** Shots in no stack, taken one after the other between two stacks. */
-export interface SinglesRow {
-  kind: 'singles';
-  singles: ReportSingle[];
-  taken: string;
-}
-
-export type ResultRow = StackRow | SinglesRow;
-
-const byTime = <T extends { taken: string | null; name: string }>(a: T, b: T) => (a.taken ?? '').localeCompare(b.taken ?? '') || a.name.localeCompare(b.name);
-
-function stackRow(g: ReportGroup): StackRow {
-  const shots = [...g.frames].sort(byTime);
-  const best = g.frames.find((f) => f.role === 'best') ?? [...g.frames].sort((a, b) => a.rank - b.rank)[0]!;
-  const rejected: Record<CullReason, number> = { lighting: 0, blur: 0, eyes: 0 };
-  for (const f of shots) if (f.role === 'rejected' && f.reason) rejected[f.reason]++;
-  return {
-    kind: 'stack',
-    groupId: g.id,
-    best,
-    shots,
-    runnerUps: shots.filter((f) => f.role === 'runner-up').length,
-    rejected,
-    bracket: g.kind === 'bracket',
-    closeCall: !!g.closeCall,
-    taken: shots[0]?.taken ?? '',
-    frameIds: shots.map((f) => f.frameId),
-    assetIds: shots.flatMap((f) => f.assetIds),
-  };
-}
-
-/** The run's stacks and single shots in the order taken; single shots next to each other share a row. */
-export function layoutRows(report: RunReport | null | undefined): ResultRow[] {
-  const items: (StackRow | ReportSingle)[] = [...(report?.groups ?? []).map(stackRow), ...(report?.singles ?? [])];
-  const key = (x: StackRow | ReportSingle) => ({ taken: x.taken ?? '', name: 'kind' in x ? x.best.name : x.name });
-  items.sort((a, b) => byTime(key(a), key(b)));
-  const rows: ResultRow[] = [];
-  for (const x of items) {
-    if ('kind' in x) {
-      rows.push(x);
-      continue;
-    }
-    const last = rows.at(-1);
-    if (last?.kind === 'singles') last.singles.push(x);
-    else rows.push({ kind: 'singles', singles: [x], taken: x.taken ?? '' });
-  }
-  return rows;
-}
-
-/** The close calls among the rows, in the order taken: listed first on the auto-stack page. */
-export function closeCallRows(rows: ResultRow[]): StackRow[] {
-  return rows.filter((r): r is StackRow => r.kind === 'stack' && r.closeCall);
-}
-
-/** The stacks right before and right after a single shot, to add it to. */
-export function stackChoices(rows: ResultRow[], frameId: string): { before: StackRow | null; after: StackRow | null } {
-  const i = rows.findIndex((r) => r.kind === 'singles' && r.singles.some((s) => s.frameId === frameId));
-  const at = (j: number) => {
-    const r = rows[j];
-    return r?.kind === 'stack' ? r : null;
-  };
-  return i < 0 ? { before: null, after: null } : { before: at(i - 1), after: at(i + 1) };
-}
-
-export const NO_EDITS: RunEdits = { remove: [], join: {} };
-
-/** The edits with this shot taken out of its stack (and no longer added to one). */
-export function withRemove(e: RunEdits, frameId: string): RunEdits {
-  const { [frameId]: _, ...join } = e.join;
-  return { remove: e.remove.includes(frameId) ? e.remove : [...e.remove, frameId], join };
-}
-
-/** The edits with this shot added to the stack of those shots (and no longer taken out). */
-export function withJoin(e: RunEdits, frameId: string, stackFrameIds: string[]): RunEdits {
-  return { remove: e.remove.filter((f) => f !== frameId), join: { ...e.join, [frameId]: stackFrameIds.filter((f) => f !== frameId) } };
-}
-
-export const sameEdits = (a: RunEdits | null | undefined, b: RunEdits | null | undefined): boolean => {
-  const norm = (e: RunEdits | null | undefined) =>
-    JSON.stringify({
-      remove: [...(e?.remove ?? [])].sort(),
-      join: Object.fromEntries(Object.entries(e?.join ?? {}).sort(([x], [y]) => x.localeCompare(y))),
-    });
-  return norm(a) === norm(b);
-};

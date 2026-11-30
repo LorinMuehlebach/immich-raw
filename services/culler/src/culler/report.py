@@ -33,6 +33,19 @@ def describe_metrics(frame: dict[str, Any]) -> str:
     return ", ".join(parts)
 
 
+def describe_mark(mark: dict[str, Any]) -> str:
+    m = mark.get("metrics") or {}
+    match mark.get("reason"):
+        case "dark":
+            src = " (RAW)" if m.get("fromRaw") else ""
+            return f"too dark: brightest 1 % at {m.get('high', 0):.1f} EV below white{src}"
+        case "bright":
+            return f"too bright: {m.get('clipHi', 0) * 100:.0f} % clipped"
+        case "unsharp":
+            return f"unsharp: fine detail {m.get('fine', 0):.4f}"
+    return str(mark.get("reason"))
+
+
 def format_report(report: dict[str, Any]) -> str:
     c = report["counts"]
     rej = c["rejected"]
@@ -49,6 +62,12 @@ def format_report(report: dict[str, Any]) -> str:
         lines.append(f"{c['pending']} photos are still waiting for Immich's preview and were skipped")
     if c.get("released"):
         lines.append(f"{c['released']} photos are no longer in a stack")
+    marked = c.get("marked") or {}
+    if any(marked.values()):
+        lines.append(
+            f"Marked for deletion: {marked.get('dark', 0)} too dark, {marked.get('bright', 0)} too bright, "
+            f"{marked.get('unsharp', 0)} unsharp"
+        )
     for i, g in enumerate(report["groups"], start=1):
         frames = g["frames"]
         times = sorted(f["taken"] for f in frames)
@@ -58,7 +77,13 @@ def format_report(report: dict[str, Any]) -> str:
             role = f["role"] if f["role"] != "rejected" else f"rejected ({f['reason']})"
             pin = " (your pick)" if f.get("pinned") else ""
             extra = describe_metrics(f)
-            lines.append(f"  {ICON[f['role']]} {f['name']:<28} {role}{pin}{'  ' + extra if extra else ''}")
+            mark = f"  [delete? {describe_mark(f['mark'])}]" if f.get("mark") else ""
+            lines.append(f"  {ICON[f['role']]} {f['name']:<28} {role}{pin}{'  ' + extra if extra else ''}{mark}")
+    singles = [s for s in report.get("singles", []) if s.get("mark")]
+    if singles:
+        lines.append("\nSingle photos marked for deletion:")
+        for s in singles:
+            lines.append(f"  🗑 {s['name']:<28} {describe_mark(s['mark'])}")
     ops = Counter(op["op"] for op in report.get("changes", []))
     if ops:
         lines.append("\nChanges: " + ", ".join(f"{n} {k}" for k, n in sorted(ops.items())))

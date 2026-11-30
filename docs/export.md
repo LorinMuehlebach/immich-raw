@@ -9,6 +9,15 @@ editor, a whole album, or the photos selected in Immich.
 
 ![The Export panel](images/export/panel.jpg)
 
+Below them:
+- **Copy image** puts the edit on the clipboard, to paste into a chat, an e-mail or a document. It
+  has Medium's size, sharpening and watermark, as a PNG in sRGB: the only kind of image browsers
+  copy. It needs HTTPS (or `localhost`), and the button only shows where the browser can do it.
+- **Share…** opens the system's share sheet (phones, tablets, Windows, macOS) with the edit as
+  Medium makes it. Most apps take JPEG, so keep Medium a JPEG to share. When rendering takes long,
+  the browser no longer counts the tap: a **Share** button with the file's name then shares it with
+  one more tap.
+
 ## Settings
 
 The gear sets, for each preset:

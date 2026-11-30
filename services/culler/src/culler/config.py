@@ -2,7 +2,7 @@
 
 The TOML file is CULLER_CONFIG, or <data dir>/culler.toml when it exists. Its sections match the
 dataclasses below ([grouping], [brackets], [lighting], [blur], [eyes], [people], [subjects], [smiles],
-[ranking], [tags], [watcher]).
+[ranking], [marks], [tags], [watcher]).
 Runs started from the editor may pass `options` with the same shape to try other thresholds.
 """
 
@@ -154,6 +154,35 @@ class RankingConfig:
 
 
 @dataclass(frozen=True)
+class MarksConfig:
+    """Marks for deletion (marks.py): photos that are no good on their own, singles too. Only a
+    tag: nothing is trashed until the user confirms. Values from scripts/calibrate_marks.py on the
+    sample RAWs (docs/culler.md#marks-for-deletion)."""
+
+    enabled: bool = True
+    # Measure single photos too (not only bursts): needed to mark them. For RAW files this
+    # downloads the RAW (about 1.5 s a photo).
+    singles: bool = True
+    dark: bool = True
+    # Too dark: even the brightest 1 % is below this (log2 of white). A RAW 8 stops under stays
+    # above -10 (it can be pushed back, noisily); 10 under reaches the noise floor.
+    dark_raw_high: float = -10.25
+    dark_jpeg_high: float = -7.5  # about 16 of 255: a JPEG keeps nothing to push
+    bright: bool = True
+    # Too bright: this much of the photo clipped, or bright_clip_some with even the darkest 1 %
+    # within bright_low stops of white.
+    bright_clip: float = 0.9
+    bright_clip_some: float = 0.7
+    bright_low: float = -1.5
+    unsharp: bool = True
+    # Unsharp: the sharpest 5 % has less fine detail than this (sharp photos 0.04-0.10, an 8 px
+    # blur on Immich's preview 0.004-0.011), while there is coarse structure (a blurred scene; a
+    # clear sky or a plain wall has none and isn't marked).
+    unsharp_fine: float = 0.004
+    unsharp_coarse: float = 0.008
+
+
+@dataclass(frozen=True)
 class TagConfig:
     root: str = "Culling"
 
@@ -186,6 +215,7 @@ class Config:
     subjects: SubjectsConfig = field(default_factory=SubjectsConfig)
     smiles: SmilesConfig = field(default_factory=SmilesConfig)
     ranking: RankingConfig = field(default_factory=RankingConfig)
+    marks: MarksConfig = field(default_factory=MarksConfig)
     tags: TagConfig = field(default_factory=TagConfig)
     watcher: WatcherConfig = field(default_factory=WatcherConfig)
 
@@ -205,7 +235,7 @@ class Config:
 
 
 # Section names a run's `options` may change. Connection settings and the tag root are not.
-OVERRIDABLE = {"grouping", "brackets", "lighting", "blur", "eyes", "people", "subjects", "smiles", "ranking"}
+OVERRIDABLE = {"grouping", "brackets", "lighting", "blur", "eyes", "people", "subjects", "smiles", "ranking", "marks"}
 
 
 def _coerce(name: str, current: Any, value: Any) -> Any:

@@ -1,8 +1,12 @@
 // The profiles a recipe can name. How each one renders lives in @immich-raw/pipeline
 // (color/profiles.ts); this table is what the recipe, the UI and XMP import share.
 
-/** In-house profiles, available for every camera. */
-export const BASIC_PROFILE_IDS = ['color', 'vivid', 'portrait', 'landscape', 'neutral', 'monochrome', 'linear'] as const;
+/**
+ * In-house profiles, available for every camera. Color and Standard are built into the editor: their
+ * tone and colour were fitted to Lightroom's "Adobe Color" and "Adobe Standard" renders, with no Adobe
+ * data in them.
+ */
+export const BASIC_PROFILE_IDS = ['color', 'standard', 'vivid', 'portrait', 'landscape', 'neutral', 'monochrome', 'linear'] as const;
 
 /**
  * Fujifilm film looks: community look tables (github.com/abpy/FujifilmCameraProfiles) that the
@@ -22,6 +26,9 @@ export const FUJI_PROFILE_IDS = [
   'fuji-eterna',
   'fuji-bleach-bypass',
 ] as const;
+
+/** Names an earlier version stored for the same profiles. */
+const LEGACY_PROFILE_IDS: Record<string, ProfileId> = { 'adobe-color': 'color', 'adobe-standard': 'standard' };
 
 export type BasicProfileId = (typeof BASIC_PROFILE_IDS)[number];
 export type FujiProfileId = (typeof FUJI_PROFILE_IDS)[number];
@@ -48,6 +55,7 @@ const fuji = (id: FujiProfileId, label: string): ProfileInfo => ({ id, label, gr
 
 export const PROFILES: ProfileInfo[] = [
   basic('color', 'Color'),
+  basic('standard', 'Standard'),
   basic('vivid', 'Vivid', true),
   basic('portrait', 'Portrait', true),
   basic('landscape', 'Landscape', true),
@@ -71,6 +79,12 @@ const BY_ID = new Map(PROFILES.map((p) => [p.id, p]));
 
 export function isProfileId(v: unknown): v is ProfileId {
   return typeof v === 'string' && BY_ID.has(v as ProfileId);
+}
+
+/** The profile a stored value names, including the names an earlier version used; null when unknown. */
+export function profileIdOf(v: unknown): ProfileId | null {
+  if (isProfileId(v)) return v;
+  return typeof v === 'string' ? (LEGACY_PROFILE_IDS[v] ?? null) : null;
 }
 
 export function profileInfo(id: ProfileId): ProfileInfo {

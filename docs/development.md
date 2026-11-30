@@ -17,12 +17,31 @@ The [try-it demo](../deploy/demo/README.md) is the same instance from the publis
 photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checkout instead.
 
 - `npm test`: unit tests (vitest); `npm run check`: type checks.
+- `node e2e/probe-versions.mjs`: renders the recipes every edit version saved
+  (`packages/recipe/src/fixtures/versions/`) with the current WebGL2 pipeline in headless Chromium
+  and compares them with that version's golden pixels. Run it after any change to rendering; see
+  "Edit versions" in [CLAUDE.md](../CLAUDE.md). Needs `npx playwright-core install chromium` once.
+- `node e2e/probe-pipeline.mjs`: renders synthetic images with the WebGL2 pipeline in headless
+  Chromium, without Immich (creative LUT, DNG lens shading). Needs `npx playwright-core install
+  chromium` once; it runs on software WebGL (SwiftShader).
+- `node e2e/probe-editor-offline.mjs [screenshot.png]`: the editor on a small synthetic DNG with a
+  mocked Immich API (lens shading from a GainMap, creative LUT, preset Amount, Copy image).
+- `node e2e/probe-geotag.mjs [screenshot.png]`: the geotag page with a mocked Immich API.
+- `node e2e/probe-depth.mjs [mask.png] [lens-blur.png]`: Depth Range masks and Lens Blur with the
+  real depth model (downloaded from Hugging Face once) on a DNG made from a docs screenshot.
+- `node e2e/probe-review.mjs [screenshot.png]`: the cull view with a mocked Immich (captures,
+  keys, keep, marks, trash and undo).
+- `node e2e/probe-denoise.mjs [screenshot.png]`: AI Denoise with the real model on a noisy DNG made
+  the same way (about a minute on the CPU).
 - `node e2e/smoke.mjs <out-dir>`: end-to-end test (open, edit, save, export, reopen, re-save).
 - `node e2e/probe-ai-masks.mjs <out-dir> <asset-id>`: the AI masks on one photo, then an export
   (needs internet for the models).
 - `node e2e/probe-profiles.mjs <out-dir> <asset-ids>`: the profiles: the tone-only ones against a
   baseline build, the Fujifilm Provia look against a RAF's own JPEG, contact sheets
   ([e2e/README.md](../e2e/README.md#variants)).
+- `node e2e/probe-hdr.mjs <out-dir>`: Merge to HDR on a generated bracket, against the editor's
+  Vite dev server on port 5183 (no Immich needed): exposures, alignment, noise, kept highlights and
+  the DNG decoding back; writes the reference shot and the merged photo as PNGs.
 - `node e2e/export.mjs <out-dir>`: the export options (PNG, TIFF, print size, file names), an album
   export as a ZIP (two photos at once), the export button for photos selected in Immich (including
   select all), a saved edit exported from its RAW, WebP, AVIF and JPEG XL with their metadata, and a
@@ -56,6 +75,7 @@ Project layout:
   - `xmp`: Lightroom import/export;
   - `lens`: Lensfun profiles, DNG lens data, CA measurement;
   - `dng`: DNG writer;
+  - `geo`: GPS tracks (GPX, KML, TCX) and matching them to capture times;
   - `inject`: the Immich button.
 - `services/culler/`: the optional culler (Python).
 - `deploy/`: Dockerfile, reverse-proxy snippets and the try-it demo.
