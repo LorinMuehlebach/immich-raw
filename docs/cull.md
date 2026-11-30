@@ -14,7 +14,8 @@ weak shots aside and marks photos to delete, in one step, and its verdicts show 
   stack, its shots are listed in a column on the left, best first, and ↑ ↓ go through them.
   **Open stacks** (S) shows every shot in the grid instead.
 - **Grid, loupe, compare:** Space opens the photo you're on large, and Space or Esc goes back. C
-  shows it next to the next shot of its stack (or the next photo). Z, or a click on the photo, zooms in (3×) at that point, on
+  shows two side by side: in a stack, its best stays on the left and ↑ ↓ change the shot on the
+  right; elsewhere, the photo and the next one. Z, or a click on the photo, zooms in (3×) at that point, on
   Immich's full-size image (on both photos when comparing).
 - **Histogram and clipping:** the loupe shows the brightness histogram of Immich's preview. J
   shows the clipped parts on the photo: red blown, blue black.
@@ -48,9 +49,14 @@ aside and marks the photos too dark, too bright or unsharp. **⚙** next to it s
 same choices as **Auto-stack…** in the editor). **Undo** takes back the last Auto cull or change
 of the stacks, then the one before it. Then, on every photo:
 
-- **Verdicts:** ★ best, ◐ runner-up, ± exposure bracket, a red ✕ for a shot set aside, with the
-  reason (lighting, sharpness, closed eyes). The loupe lists the measurements ("sharpness 54 % of
-  best", "−1.5 EV vs best"), and **★ Make best** (B) in the stack column puts the shot in front.
+- **Verdicts:** ★ best, ◐ runner-up, ± exposure bracket, and a red label on a shot set aside
+  with why, on the photo in the grid too: "≋ not sharp · 39 %", "☀ lighting · +1.7 EV", "eyes
+  closed (1 of 3)". **★ Make best** (B) in the stack column puts the shot in front.
+- **The analysis:** compare lists everything the culler weighed under both photos: the verdict
+  and place, a close call or the best's lead, sharpness (and what it was measured on), exposure
+  against the best, the faces' or people's exposure, the exposure error, blown highlights,
+  crushed shadows, eyes, smiles, people, and a mark for deletion with what was measured. The
+  measurement a shot lost on is in red.
 - **Filters:** **Close calls** (the best and the next shot nearly tied: worth a look) and **Set
   aside by AI**.
 

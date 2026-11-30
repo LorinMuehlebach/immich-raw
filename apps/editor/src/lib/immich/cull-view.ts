@@ -193,6 +193,7 @@ export function metricRows(info: CullInfo): MetricRow[] {
     const place = info.rank && info.groupSize ? ` · ${info.rank} of ${info.groupSize}` : '';
     rows.push({ label: 'Verdict', value: `${badge.icon} ${badge.label}${place}`, bad: badge.tone === 'rejected' });
   }
+  if (best && !info.closeCall && info.margin != null) rows.push({ label: 'Lead', value: `${(100 * info.margin).toFixed(1)} points over the next shot` });
   if (info.closeCall && (best || info.rank === 2)) {
     const points = info.margin != null ? ` (${(100 * info.margin).toFixed(1)} points apart)` : '';
     rows.push({ label: 'Close call', value: `${best ? 'the next shot is nearly as good' : 'nearly as good as the best'}${points}` });
@@ -215,6 +216,31 @@ export function metricRows(info: CullInfo): MetricRow[] {
   if (m.smileFaces) rows.push({ label: 'Smiles', value: smilesText(m.smiling ?? 0, m.smileFaces) });
   if (m.people) rows.push({ label: 'People', value: `${m.people} found` });
   return rows;
+}
+
+/**
+ * Why a shot wasn't the best, in a few words for the grid: "not sharp · 39 %", "lighting · −1.5 EV",
+ * "eyes closed", "runner-up · −0.4 EV". Empty for the best.
+ */
+export function shortWhy(info: CullInfo | null): string {
+  if (!info?.role || info.role === 'best') return '';
+  const m: CullMetrics = info.metrics ?? {};
+  const ev = m.evVsBest != null && Math.abs(m.evVsBest) >= 0.3 ? `${signed(m.evVsBest, 1)} EV` : '';
+  const sharp = m.sharpPct != null && m.sharpPct < 90 ? `sharp ${m.sharpPct} %` : '';
+  if (info.role === 'bracket') return m.bracketEv ? `bracket ${signed(m.bracketEv, 1)} EV` : 'bracket';
+  if (info.role === 'runner-up') return ['runner-up', sharp || ev].filter(Boolean).join(' · ');
+  switch (info.reason) {
+    case 'lighting': {
+      const subject = m.subjectEv != null && (m.judgedOn === 'faces' || m.judgedOn === 'people') ? `${m.judgedOn} ${signed(m.subjectEv, 1)} EV` : '';
+      return ['lighting', ev || subject].filter(Boolean).join(' · ');
+    }
+    case 'blur':
+      return ['not sharp', m.sharpPct != null ? `${m.sharpPct} %` : ''].filter(Boolean).join(' · ');
+    case 'eyes':
+      return m.closed ? `eyes closed (${m.closed} of ${m.faces ?? m.closed})` : m.eyesOpen != null ? `eyes ${m.eyesOpen} % open` : 'eyes closed';
+    default:
+      return 'set aside';
+  }
 }
 
 export function tooltipFor(title: string, info: CullInfo | null): string {

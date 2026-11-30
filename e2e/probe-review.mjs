@@ -49,7 +49,7 @@ const verdict = (groupId, frameId, role, reason, rank, size, closeCall) => ({ gr
 const lookup = {
   [id(5)]: verdict('g1', id(5), 'best', null, 1, 3, true),
   [id(4)]: verdict('g1', id(4), 'runner-up', null, 2, 3, true),
-  [id(6)]: verdict('g1', id(6), 'rejected', 'blur', 3, 3, true),
+  [id(6)]: { ...verdict('g1', id(6), 'rejected', 'blur', 3, 3, true), metrics: { sharpPct: 41, evVsBest: 0.1, sharpOn: 'photo' } },
 };
 const runs = { 'r-best': { id: 'r-best', status: 'done', dryRun: false, summary: { changes: 1 }, report: { groups: [], singles: [] } } };
 let runNo = 0;
@@ -264,6 +264,27 @@ try {
   check('S opens the stacks: every shot', (await ai.locator('.cell').count()) === 5);
   await ai.keyboard.press('s');
 
+  // In the grid, why a shot wasn't the best is on it.
+  await ai.keyboard.press('s');
+  const whyText = await ai.locator('.cell[aria-label*="DSC5"] .b.ai').innerText();
+  check("the grid says why a shot wasn't the best", /not sharp · 41 %/.test(whyText), whyText);
+  await ai.keyboard.press('s');
+  // Compare in a stack: the best stays on the left, ↑ ↓ change the right; the analysis under both.
+  await ai.keyboard.press('c');
+  const paneNames = async () => ai.locator('.stage .pane .fname').allInnerTexts();
+  const before = await paneNames();
+  await ai.keyboard.press('ArrowDown');
+  const after = await paneNames();
+  await ai.keyboard.press('ArrowUp');
+  await ai.keyboard.press('ArrowUp');
+  const top = await paneNames();
+  const rows = await ai.locator('.stage .pane').nth(1).locator('.analysis dd.bad').allInnerTexts();
+  check('compare in a stack: the best on the left, ↓ ↑ change the right only', before.join() === 'DSC4.JPG,DSC3.JPG' && after.join() === 'DSC4.JPG,DSC5.JPG' && top.join() === 'DSC4.JPG,DSC3.JPG', { before, after, top });
+  await ai.keyboard.press('ArrowDown');
+  const badRows = await ai.locator('.stage .pane').nth(1).locator('.analysis dd.bad').allInnerTexts();
+  check("compare shows the analysis, the deciding measurement in red", (await ai.locator('.stage .pane .analysis').count()) === 2 && badRows.some((t) => /41 % of best/.test(t)), { rows, badRows });
+  await ai.keyboard.press('g');
+  await ai.keyboard.press('ArrowUp');
   // B on the set-aside shot (DSC5, the last of the stack) makes it the best.
   await ai.keyboard.press('Space');
   await ai.keyboard.press('ArrowDown');

@@ -6,6 +6,7 @@ import {
   describeRun,
   metricRows,
   runPhase,
+  shortWhy,
   tooltipFor,
   type MetricRow,
 } from './cull-view.ts';
@@ -233,5 +234,19 @@ describe('brackets, close calls and where sharpness was measured', () => {
     expect(describeRun({ groups: 4, photos: 20, runnerUps: 2, closeCalls: 1, brackets: 2 })).toBe(
       '4 stacks from 20 photos · 2 runner-ups · 1 close call · 2 exposure brackets (kept whole)',
     );
+  });
+});
+
+describe('why a shot was not the best, for the grid', () => {
+  const v = (role: CullInfo['role'], reason: CullInfo['reason'], metrics: CullInfo['metrics']): CullInfo => ({ groupId: 'g', frameId: 'f', role, reason, rank: 2, groupSize: 3, pinned: false, metrics });
+  it('names the reason and the measurement behind it', () => {
+    expect(shortWhy(v('best', null, {}))).toBe('');
+    expect(shortWhy(v('rejected', 'blur', { sharpPct: 39 }))).toBe('not sharp · 39 %');
+    expect(shortWhy(v('rejected', 'lighting', { evVsBest: -1.5 }))).toBe('lighting · −1.5 EV');
+    expect(shortWhy(v('rejected', 'lighting', { evVsBest: 0.1, judgedOn: 'faces', subjectEv: -1.2 }))).toBe('lighting · faces −1.2 EV');
+    expect(shortWhy(v('rejected', 'eyes', { faces: 3, closed: 1 }))).toBe('eyes closed (1 of 3)');
+    expect(shortWhy(v('runner-up', null, { sharpPct: 82, evVsBest: -0.5 }))).toBe('runner-up · sharp 82 %');
+    expect(shortWhy(v('runner-up', null, { sharpPct: 97 }))).toBe('runner-up');
+    expect(shortWhy(v('bracket', null, { bracketEv: -2 }))).toBe('bracket −2.0 EV');
   });
 });

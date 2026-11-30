@@ -12,7 +12,7 @@
   import { readHandoff } from '../handoff.ts';
   import { apiUrl, getSession, initApi } from '../immich/api.ts';
   import type { FlagAction } from '../immich/shot-flags.ts';
-  import { badgeFor, describeMetrics, describeRun, runPhase } from '../immich/cull-view.ts';
+  import { badgeFor, describeMetrics, describeRun, metricRows, runPhase, shortWhy } from '../immich/cull-view.ts';
   import { loadCullOptions, saveCullOptions, type CullerStatus, type CullOptions, type CullRun } from '../immich/culler.ts';
   import { autoCull, loadReview, makeBestOf, ReviewActions, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
   import { buildEntries, counts, FILTERS, MARK_LABEL, markDetail, markOf, nextUnreviewed, visible, type Capture, type Entry, type ReviewFilter, type ReviewItem } from '../review/review.ts';
@@ -72,11 +72,14 @@
   const currentEntry = $derived(current ? (entryOf.get(current.capture.id) ?? null) : null);
   const index = $derived(Math.max(0, current ? seq.indexOf(current) : 0));
   const stackPos = $derived(currentEntry && current ? currentEntry.shots.indexOf(current) : -1);
-  /** Compare: in a stack, the next shot of the stack; else the next photo. */
-  const partner = $derived(
-    currentEntry && currentEntry.shots.length > 1 ? (currentEntry.shots[stackPos + 1] ?? currentEntry.shots[stackPos - 1] ?? null) : (seq[index + 1] ?? null),
-  );
   const inStack = $derived(!!currentEntry && currentEntry.shots.length > 1);
+  /**
+   * Compare: in a stack its best stays on the left and the shot on show (↑ ↓) is on the right, the
+   * second shot while the best is on show; else this photo and the next.
+   */
+  const pair = $derived<[ReviewItem | null, ReviewItem | null]>(
+    inStack && currentEntry ? [currentEntry.shots[0]!, stackPos > 0 ? current : (currentEntry.shots[1] ?? null)] : [current, seq[index + 1] ?? null],
+  );
   const chosenEntries = $derived(entries.filter((e) => e.shots.some((i) => selected.has(i.capture.id))));
   const markedShown = $derived(filter === 'marked' ? seq : []);
 
@@ -352,7 +355,10 @@
   /** ↑ ↓: the shot before or after in the stack. */
   function stackStep(d: number) {
     if (!currentEntry || stackPos < 0) return;
-    const next = currentEntry.shots[stackPos + d];
+    // Comparing: the best stays on the left, ↑ ↓ go through the others on the right.
+    const from = view === 'compare' ? Math.max(1, stackPos) : stackPos;
+    if (view === 'compare' && from + d < 1) return;
+    const next = currentEntry.shots[from + d];
     if (!next) return;
     show(next.capture.id);
     void reveal();
@@ -504,7 +510,10 @@
         >{pile ? '▣ ' : ''}{e.shots.indexOf(i) + 1}/{e.shots.length}</span
       >
     {/if}
-    {#if ai}<span class="b ai {ai.tone}" title={`AI: ${ai.label}`}>{ai.icon}</span>{/if}
+    {#if ai}
+      {@const why = shortWhy(i.ai ?? null)}
+      <span class="b ai {ai.tone}" title={`AI: ${ai.label}${why ? ` (${why})` : ''}`}>{ai.icon}{why ? ` ${why}` : ''}</span>
+    {/if}
     {#if i.capture.favorite}<span class="b pick" title="Picked">♥</span>{/if}
     {#if i.tags.ownReject || (i.tags.rejected && i.ai?.role !== 'rejected')}<span class="b reject" title={i.tags.ownReject ? 'Rejected by you' : 'Rejected'}>✕</span>{/if}
     {#if i.capture.rating}<span class="b stars" title="{i.capture.rating} stars">{stars(i.capture.rating)}</span>{/if}
@@ -530,6 +539,18 @@
     {#if i.capture.fileIds.length > 1}<span class="dim">+{i.capture.fileIds.length - 1} file{i.capture.fileIds.length > 2 ? 's' : ''}</span>{/if}
     {@render badges(i)}
   </div>
+{/snippet}
+
+{#snippet analysis(i: ReviewItem)}
+  {@const m = markOf(i)}
+  <dl class="analysis" aria-label={`Auto cull analysis of ${i.capture.name}`}>
+    {#if i.ai}
+      {#each metricRows(i.ai) as r (r.label)}<dt>{r.label}</dt><dd class:bad={r.bad}>{r.value}</dd>{/each}
+    {:else}
+      <dt>Verdict</dt><dd class="dim">in no stack of Auto cull</dd>
+    {/if}
+    {#if m}<dt>Delete?</dt><dd class="bad">{MARK_LABEL[m]}{m !== 'user' ? `: ${markDetail(m, i.cullMark?.metrics)}` : ''}</dd>{/if}
+  </dl>
 {/snippet}
 
 <div class="page">
@@ -571,7 +592,7 @@
       <div class="views" role="group" aria-label="View">
         <button class:active={view === 'grid'} onclick={() => (view = 'grid')} title="Grid (G)">Grid</button>
         <button class:active={view === 'loupe'} onclick={() => (view = 'loupe')} title="One photo (Space)">Loupe</button>
-        <button class:active={view === 'compare'} onclick={() => (view = 'compare')} title="This shot and the next of its stack (or the next photo) side by side (C)">Compare</button>
+        <button class:active={view === 'compare'} onclick={() => (view = 'compare')} title="Side by side (C): in a stack its best on the left, ↑ ↓ change the right; else this photo and the next. With the culler's analysis of both">Compare</button>
       </div>
     {/if}
   </header>
@@ -667,12 +688,17 @@
             {/each}
           </main>
         {:else}
-          <main class="stage" class:two={view === 'compare' && partner}>
-            {#if current}
+          <main class="stage" class:two={view === 'compare' && pair[1]}>
+            {#if view === 'compare' && pair[0] && pair[1]}
+              {#each pair as p, side (side)}
+                <section class="pane" class:active={p === current}>
+                  {#if inStack}<span class="side dim small">{side === 0 ? 'Best of the stack' : `Compared: ${stackPos > 0 ? stackPos + 1 : 2} of ${currentEntry?.shots.length} · ↑ ↓`}</span>{/if}
+                  {@render photo(p!)}
+                  {@render analysis(p!)}
+                </section>
+              {/each}
+            {:else if current}
               <section class="pane">{@render photo(current)}</section>
-            {/if}
-            {#if view === 'compare' && partner}
-              <section class="pane">{@render photo(partner)}</section>
             {/if}
             {#if current}
               {@const m = markOf(current)}
@@ -1098,6 +1124,34 @@
   }
   .histo span.edge {
     background: #e66;
+  }
+  .pane.active .frame {
+    outline: 2px solid var(--accent, #4a90d9);
+    outline-offset: -2px;
+  }
+  .side {
+    padding: 0 2px 4px;
+  }
+  .analysis {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2px 10px;
+    margin: 0;
+    padding: 6px 4px;
+    font-size: 12px;
+    max-height: 30%;
+    overflow: auto;
+    flex: none;
+  }
+  .analysis dt {
+    color: var(--text-dim);
+  }
+  .analysis dd {
+    margin: 0;
+    color: var(--text-bright);
+  }
+  .analysis dd.bad {
+    color: #ff8a8a;
   }
   .why {
     margin: 0;
