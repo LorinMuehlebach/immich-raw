@@ -75,12 +75,17 @@
   const inStack = $derived(!!currentEntry && currentEntry.shots.length > 1);
   /** Any stack on show: the stack column stays open, also on single photos. */
   const hasStacks = $derived(entries.some((e) => e.shots.length > 1));
+  /** The shot compared against in a stack (R), by stack: its best when compare opens. */
+  let refs = $state.raw<Record<string, string>>({});
+  const reference = $derived(inStack && currentEntry ? (currentEntry.shots.find((i) => i.capture.id === refs[currentEntry.key]) ?? currentEntry.shots[0]!) : null);
+  /** The stack's other shots, which ↑ ↓ go through on the right while comparing. */
+  const others = $derived(inStack && currentEntry ? currentEntry.shots.filter((i) => i !== reference) : []);
   /**
-   * Compare: in a stack its best stays on the left and the shot on show (↑ ↓) is on the right, the
-   * second shot while the best is on show; else this photo and the next.
+   * Compare: in a stack the reference stays on the left and the shot on show (↑ ↓) is on the right
+   * (the first of the others while the reference is on show); else this photo and the next.
    */
   const pair = $derived<[ReviewItem | null, ReviewItem | null]>(
-    inStack && currentEntry ? [currentEntry.shots[0]!, stackPos > 0 ? current : (currentEntry.shots[1] ?? null)] : [current, seq[index + 1] ?? null],
+    reference ? [reference, current !== reference ? current : (others[0] ?? null)] : [current, seq[index + 1] ?? null],
   );
   const chosenEntries = $derived(entries.filter((e) => e.shots.some((i) => selected.has(i.capture.id))));
   const markedShown = $derived(filter === 'marked' ? seq : []);
@@ -357,13 +362,26 @@
   /** ↑ ↓: the shot before or after in the stack. */
   function stackStep(d: number) {
     if (!currentEntry || stackPos < 0) return;
-    // Comparing: the best stays on the left, ↑ ↓ go through the others on the right.
-    const from = view === 'compare' ? Math.max(1, stackPos) : stackPos;
-    if (view === 'compare' && from + d < 1) return;
-    const next = currentEntry.shots[from + d];
+    // Comparing: the reference stays on the left, ↑ ↓ go through the others on the right.
+    const next = view === 'compare' && reference ? others[Math.max(0, others.indexOf(current!)) + d] : currentEntry.shots[stackPos + d];
     if (!next) return;
     show(next.capture.id);
     void reveal();
+  }
+
+  /** Compare opens with each stack's best on the left. */
+  function setView(v: View) {
+    if (v === 'compare' && view !== 'compare') refs = {};
+    view = v;
+  }
+
+  /** R: compare against the shot on show: it goes to the left, the one there to the right. */
+  function compareAgainst() {
+    if (!currentEntry || !reference || !current || current === reference) return;
+    const old = reference;
+    refs = { ...refs, [currentEntry.key]: current.capture.id };
+    show(old.capture.id);
+    if (view !== 'compare') view = 'compare';
   }
 
   function columns(): number {
@@ -419,7 +437,8 @@
       else if (showOptions) showOptions = false;
       else view = 'grid';
     } else if (k === 'g' || k === 'G') view = 'grid';
-    else if (k === 'c' || k === 'C') view = view === 'compare' ? 'loupe' : 'compare';
+    else if (k === 'c' || k === 'C') setView(view === 'compare' ? 'loupe' : 'compare');
+    else if (k === 'r' || k === 'R') compareAgainst();
     else if (k === 'z' || k === 'Z') {
       if (view === 'grid') view = 'loupe';
       zoomed = !zoomed;
@@ -594,7 +613,7 @@
       <div class="views" role="group" aria-label="View">
         <button class:active={view === 'grid'} onclick={() => (view = 'grid')} title="Grid (G)">Grid</button>
         <button class:active={view === 'loupe'} onclick={() => (view = 'loupe')} title="One photo (Space)">Loupe</button>
-        <button class:active={view === 'compare'} onclick={() => (view = 'compare')} title="Side by side (C): in a stack its best on the left, ↑ ↓ change the right; else this photo and the next. With the culler's analysis of both">Compare</button>
+        <button class:active={view === 'compare'} onclick={() => setView('compare')} title="Side by side (C): in a stack its best on the left (R compares against another shot), ↑ ↓ change the right; else this photo and the next. With the culler's analysis of both">Compare</button>
       </div>
     {/if}
   </header>
@@ -651,7 +670,7 @@
                 <li>
                   <button class="shot" class:current={s === current} class:dimmed={s.tags.rejected || s.ai?.role === 'rejected'} onclick={() => show(s.capture.id)} aria-label={`${k + 1} of ${e.shots.length}: ${s.capture.name}`}>
                     <img src={thumbUrl(s.capture.showId)} alt="" loading="lazy" draggable="false" />
-                    <span class="shot-tag">{k + 1}{sb ? ` ${sb.icon}` : ''}{s.capture.favorite ? ' ♥' : ''}{markOf(s) ? ' 🗑' : ''}</span>
+                    <span class="shot-tag">{k + 1}{sb ? ` ${sb.icon}` : ''}{view === 'compare' && s === reference ? ' ◧' : ''}{s.capture.favorite ? ' ♥' : ''}{markOf(s) ? ' 🗑' : ''}</span>
                   </button>
                 </li>
               {/each}
@@ -659,6 +678,9 @@
             <div class="stack-acts">
               {#if current.ai && current.ai.role !== 'best' && current.ai.role !== 'bracket'}
                 <button onclick={() => makeBest(current)} disabled={busy} title="Put this shot in front of its stack (B)">★ Make best</button>
+              {/if}
+              {#if current !== reference}
+                <button onclick={compareAgainst} disabled={busy} title="Compare the other shots against this one: it goes on the left (R)">◧ Compare against</button>
               {/if}
               <button onclick={takeOutCurrent} disabled={busy} title="Take this shot out of the stack (O)">Take out</button>
               <button onclick={() => unstack(e)} disabled={busy} title="Take the whole stack apart (Ctrl+Shift+G)">Unstack</button>
@@ -701,8 +723,11 @@
           <main class="stage" class:two={view === 'compare' && pair[1]}>
             {#if view === 'compare' && pair[0] && pair[1]}
               {#each pair as p, side (side)}
+                {@const n = currentEntry ? currentEntry.shots.indexOf(p!) + 1 : 0}
                 <section class="pane" class:active={p === current}>
-                  {#if inStack}<span class="side dim small">{side === 0 ? 'Best of the stack' : `Compared: ${stackPos > 0 ? stackPos + 1 : 2} of ${currentEntry?.shots.length} · ↑ ↓`}</span>{/if}
+                  <span class="side dim small"
+                    >{#if !inStack}{side === 0 ? 'This photo' : 'The next photo'}{:else if side === 0}Compared against: {p === currentEntry?.shots[0] ? 'the best' : `${n} of ${currentEntry?.shots.length}`} · R to change{:else}{n} of {currentEntry?.shots.length} · ↑ ↓{/if}</span
+                  >
                   {@render photo(p!)}
                   {@render analysis(p!)}
                 </section>
@@ -1074,6 +1099,16 @@
   }
   .stage.two {
     grid-template-columns: 1fr 1fr 240px;
+    /* Both panes share the rows (label, photo, caption, analysis): the photos get the same height. */
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+  .stage.two .pane,
+  .stage.two .info {
+    grid-row: 1 / -1;
+  }
+  .stage.two .pane {
+    display: grid;
+    grid-template-rows: subgrid;
   }
   .pane {
     display: flex;
@@ -1152,9 +1187,9 @@
     margin: 0;
     padding: 6px 4px;
     font-size: 12px;
-    max-height: 30%;
+    max-height: 240px;
     overflow: auto;
-    flex: none;
+    align-content: start;
   }
   .analysis dt {
     color: var(--text-dim);
@@ -1205,6 +1240,11 @@
     .stage,
     .stage.two {
       grid-template-columns: 1fr;
+      grid-template-rows: none;
+    }
+    .stage.two .pane {
+      display: flex;
+      grid-row: auto;
     }
     .keys {
       display: none;

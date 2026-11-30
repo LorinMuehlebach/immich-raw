@@ -286,6 +286,18 @@ try {
   await ai.keyboard.press('ArrowDown');
   const badRows = await ai.locator('.stage .pane').nth(1).locator('.analysis dd.bad').allInnerTexts();
   check("compare shows the analysis, the deciding measurement in red", (await ai.locator('.stage .pane .analysis').count()) === 2 && badRows.some((t) => /41 % of best/.test(t)), { rows, badRows });
+  const heights = await ai.locator('.stage .pane .frame').evaluateAll((fs) => fs.map((f) => Math.round(f.getBoundingClientRect().height)));
+  check('both photos in compare have the same height', heights.length === 2 && heights[0] === heights[1] && heights[0] > 100, heights);
+  // R: compare against the shot on the right; it goes left, the old one right.
+  await ai.keyboard.press('r');
+  const swapped = await paneNames();
+  await ai.keyboard.press('ArrowDown');
+  const afterSwap = await paneNames();
+  await ai.keyboard.press('c');
+  await ai.keyboard.press('c');
+  const reopened = await paneNames();
+  check('R compares against another shot; compare opens on the best again', swapped.join() === 'DSC5.JPG,DSC4.JPG' && afterSwap.join() === 'DSC5.JPG,DSC3.JPG' && reopened[0] === 'DSC4.JPG', { swapped, afterSwap, reopened });
+  if (reopened[1] !== 'DSC5.JPG') await ai.keyboard.press('ArrowDown');
   await ai.keyboard.press('g');
   await ai.keyboard.press('ArrowUp');
   // B on the set-aside shot (DSC5, the last of the stack) makes it the best.

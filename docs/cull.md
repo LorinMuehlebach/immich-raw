@@ -15,8 +15,10 @@ weak shots aside and marks photos to delete, in one step, and its verdicts show 
   column stays open (empty on a photo in no stack), so the photos keep their size.
   **Open stacks** (S) shows every shot in the grid instead.
 - **Grid, loupe, compare:** Space opens the photo you're on large, and Space or Esc goes back. C
-  shows two side by side: in a stack, its best stays on the left and ↑ ↓ change the shot on the
-  right; elsewhere, the photo and the next one. Z, or a click on the photo, zooms in (3×) at that point, on
+  shows two side by side, at the same size: in a stack, its best stays on the left and ↑ ↓ change
+  the shot on the right; elsewhere, the photo and the next one. **R** (or **◧ Compare against**
+  in the stack column) compares against the shot on the right instead: it goes to the left, and
+  the one there to the right. Compare opens on the best again each time. Z, or a click on the photo, zooms in (3×) at that point, on
   Immich's full-size image (on both photos when comparing).
 - **Histogram and clipping:** the loupe shows the brightness histogram of Immich's preview. J
   shows the clipped parts on the photo: red blown, blue black.
@@ -38,6 +40,7 @@ weak shots aside and marks photos to delete, in one step, and its verdicts show 
 | Ctrl+G | Stack the chosen photos |
 | Ctrl+Shift+G | Take the stack apart |
 | O | Take this shot out of its stack |
+| R | Compare: compare the stack's other shots against this one |
 | S | Open stacks: every shot in the grid |
 
 "Decided" means picked, rejected, starred, kept or marked by you.
