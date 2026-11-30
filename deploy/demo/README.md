@@ -31,7 +31,8 @@ file, write `-f compose.yml` instead, in the folder you downloaded it to.
 
 Then open **http://localhost:8088** and log in as `admin@example.com` / `raw-editor-e2e`. Open a
 RAW from the album "immich-raw samples" and click the iris button (Edit RAW) in the viewer's
-toolbar. The first start downloads Immich, its database and the sample photos, which takes a few
+toolbar. Select photos in Immich, and the selection bar has **Export**, **Geotag** and **Cull
+with immich-raw** (the [cull view](../../docs/cull.md)). The first start downloads Immich, its database and the sample photos, which takes a few
 minutes. `docker compose -f oci://ghcr.io/lorinmuehlebach/immich-raw-demo logs seed` shows how far
 the photos are.
 
@@ -46,13 +47,28 @@ docker compose -f oci://ghcr.io/lorinmuehlebach/immich-raw-demo --profile culler
 
 This adds the culler and 15 test shots on 2015-06-01 (album "immich-raw bursts"): three bursts
 with a too dark, a too bright and a blurred shot among sharp ones, and a single photo. They come
-as RAW (DNG), RAW + JPEG pairs and JPEGs. Open one of the RAWs from the album, then use
-**Auto-stack…** in the filmstrip: Preview shows the stacks it would make and why each shot lost;
-Apply makes them. You can also select the shots in Immich and click **Auto-stack** in the
-selection bar. More: [docs/culler.md](../../docs/culler.md).
+as RAW (DNG), RAW + JPEG pairs and JPEGs.
+
+- **In the cull view:** open the album, select its photos (click the first one's check mark,
+  then Ctrl+A), click **Cull with immich-raw** and then **✦ Auto cull**. It stacks the bursts,
+  picks the best of each, sets the weak shots aside and marks photos to delete; ↑ ↓ go through
+  a stack. More: [docs/cull.md](../../docs/cull.md).
+- **In the editor:** open one of the RAWs from the album, then use **Auto-stack…** in the
+  filmstrip: Preview shows the stacks it would make and why each shot lost; Apply makes them.
+  More: [docs/culler.md](../../docs/culler.md).
 
 The culler image is about 1.8 GB and is built for x86-64 only; on ARM computers (Apple
 silicon) Docker runs it emulated and slowly.
+
+## With other plugins
+
+The demo runs immich-raw on its own, in front of Immich. With
+[immich-plugin-loader](https://github.com/LorinMuehlebach/immich-plugins) in front instead,
+immich-raw is one plugin among others, for example
+[immich-video](https://github.com/LorinMuehlebach/immich-video); that is the setup the
+[installation guide](../../docs/installation.md) recommends. immich-plugins has a demo of its own
+with both plugins (`demo/compose.yml` there). It builds them from checkouts next to it, so it is for
+development rather than a quick try.
 
 ## Other devices
 
@@ -107,9 +123,13 @@ address and login, so the e2e scripts run against it. To try changes, build the 
 checkout (`-p` and the port keep it apart from the test Immich):
 
 ```sh
-DEMO_PORT=8091 docker compose -f deploy/demo/compose.yml -f deploy/demo/compose.build.yml \
+DEMO_PORT=8090 docker compose -f deploy/demo/compose.yml -f deploy/demo/compose.build.yml \
   -p immich-raw-demo-test --profile culler up -d --build
 ```
+
+The e2e scripts run against it with `IMMICH_URL=http://127.0.0.1:8090`; on Linux add
+`BROWSER_CHANNEL=chromium` (they use Edge by default) and run
+`node_modules/.bin/playwright-core install chromium` once.
 
 - [Dockerfile](Dockerfile) builds the seed image: the samples come from
   `spikes/decode-bench/fetch-samples.mjs`, and [make-bursts.mjs](make-bursts.mjs) makes the bursts

@@ -83,7 +83,7 @@ services:
     restart: 'no'
 
   # Profile "culler": bursts of similar shots on 2015-06-01 (album "immich-raw bursts") to try
-  # Auto-stack on, and the culler itself.
+  # the cull view's Auto cull and Auto-stack on, and the culler itself.
   seed-bursts:
     profiles: [culler]
     image: ghcr.io/lorinmuehlebach/immich-raw-demo-seed:latest
