@@ -31,16 +31,33 @@ class SharpnessParts(NamedTuple):
     photo: float  # the sharpest 5 % of tiles
     face: float | None  # the largest face's eye band
     subject: float | None  # the largest animal's box
+    coarse: float = 0.0  # the photo's structure at a 4x larger scale (see Features.photo_coarse)
 
 
-def _detail_energy(rgb: np.ndarray) -> np.ndarray | None:
+def _stretched(rgb: np.ndarray) -> np.ndarray | None:
     g = gray(fit_long_edge(rgb, ANALYSIS_EDGE))
     lo, hi = np.percentile(g, [1, 99])
     if hi - lo < 1e-3:
         return None
-    g = np.clip((g - lo) / (hi - lo), 0.0, 1.0)
-    band = cv2.GaussianBlur(g, (0, 0), 0.8) - cv2.GaussianBlur(g, (0, 0), 2.0)
+    return np.clip((g - lo) / (hi - lo), 0.0, 1.0)
+
+
+def _band_energy(g: np.ndarray, fine: float, wide: float) -> np.ndarray:
+    band = cv2.GaussianBlur(g, (0, 0), fine) - cv2.GaussianBlur(g, (0, 0), wide)
     return band * band
+
+
+def _detail_energy(rgb: np.ndarray) -> np.ndarray | None:
+    g = _stretched(rgb)
+    return None if g is None else _band_energy(g, 0.8, 2.0)
+
+
+def _top_tiles(energy: np.ndarray) -> float:
+    """The strongest 5 % of tiles above the flattest tenth (the noise floor)."""
+    tiles = _tiles(energy)
+    floor = float(np.percentile(tiles, 10))
+    k = max(3, math.ceil(0.05 * tiles.size))
+    return math.sqrt(max(0.0, float(np.sort(tiles)[-k:].mean()) - floor))
 
 
 def _tiles(energy: np.ndarray) -> np.ndarray:
@@ -76,13 +93,15 @@ def measure_sharpness_parts(
     subject_boxes: list[tuple[float, float, float, float]] | None = None,
 ) -> SharpnessParts:
     """Larger is sharper. Boxes are in the pixel coordinates of `rgb`."""
-    energy = _detail_energy(rgb)
-    if energy is None:
+    g = _stretched(rgb)
+    if g is None:
         return SharpnessParts(0.0, None, None)
+    energy = _band_energy(g, 0.8, 2.0)
     tiles = _tiles(energy)
     floor = float(np.percentile(tiles, 10))
     k = max(3, math.ceil(0.05 * tiles.size))
     photo = math.sqrt(max(0.0, float(np.sort(tiles)[-k:].mean()) - floor))
+    coarse = _top_tiles(_band_energy(g, 3.2, 8.0))
     scale = energy.shape[1] / rgb.shape[1]
 
     face = None
@@ -98,7 +117,7 @@ def measure_sharpness_parts(
     if subject_boxes:
         largest = max(subject_boxes, key=lambda b: b[2] * b[3])
         subject = _box_sharpness(_box_region(energy, largest, scale), floor)
-    return SharpnessParts(photo, face, subject)
+    return SharpnessParts(photo, face, subject, coarse)
 
 
 def measure_sharpness(rgb: np.ndarray, face_boxes: list[tuple[float, float, float, float]] | None = None) -> float:

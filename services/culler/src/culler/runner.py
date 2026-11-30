@@ -23,6 +23,7 @@ from culler.features import Analyzer
 from culler.frames import build_frames
 from culler.grouping import apply_joins, group_frames, split_chains
 from culler.immich import ImmichClient, ImmichError
+from culler.marks import Mark, judge_mark
 from culler.models import RENDER_KEY, Asset, Features, Frame, Stack, extension, parse_time
 from culler.planner import (
     AssetState,
@@ -281,13 +282,15 @@ class Runner:
         progress: Progress | None,
         linked: frozenset[str] | set[str] = frozenset(),
     ) -> tuple[dict[str, Features], list[str]]:
-        """Features for frames that have a neighbour in time (others can't be stacked), and for the
-        frames in `linked` (the user added them to a stack, or such a stack is theirs). Returns
-        (features by frame id, frame ids still waiting for Immich's preview)."""
+        """Features for frames that have a neighbour in time (others can't be stacked), for the
+        frames in `linked` (the user added them to a stack, or such a stack is theirs), and with
+        marks for deletion on singles (`marks.singles`) for every frame. Returns (features by
+        frame id, frame ids still waiting for Immich's preview)."""
         analyzer = self.analyzer(cfg)
         jobs: list[tuple[Frame, Asset, str]] = []
+        singles = cfg.marks.enabled and cfg.marks.singles
         for chain in split_chains(frames, cfg.grouping):
-            if len(chain) < 2 and not any(f.id in linked for f in chain):
+            if len(chain) < 2 and not singles and not any(f.id in linked for f in chain):
                 continue
             # The same kind of preview for every frame of a chain, so they compare fairly.
             if all(f.raw_id for f in chain):
@@ -319,7 +322,10 @@ class Runner:
             if cached is not None:
                 out[f.id] = cached
             else:
-                todo.append((f, a, source, self.store.features(a.id, analyzer.upgradable_key, a.thumbhash)))
+                old = next(
+                    (o for k in analyzer.upgradable_keys if (o := self.store.features(a.id, k, a.thumbhash))), None
+                )
+                todo.append((f, a, source, old if old is not None and analyzer.can_upgrade(old) else None))
 
         raw_from_file = cfg.lighting.raw_source == "file"
 
@@ -362,7 +368,7 @@ class Runner:
                 data, raw_path = fut.result()
                 try:
                     if data is not None and old is not None:
-                        feats = analyzer.add_animals(old, data)
+                        feats = analyzer.upgrade(old, data)
                         self.store.put_features(feats, analyzer.cache_key, a.thumbhash)
                         out[f.id] = feats
                     elif data is not None:
@@ -450,10 +456,16 @@ class Runner:
 
         placed: set[str] = set()
         brackets: list[set[str]] = []
+        marks: dict[str, Mark] = {}
         if release:
             groups: list[list[str]] = [[f.id] for f in active]
             features: dict[str, Features] = {}
             pending: list[str] = []
+            # Taking a stack apart keeps the marks for deletion the shots had.
+            for f in active:
+                meta = next((prev[a].meta for a in f.asset_ids if a in prev and prev[a].meta), None) or {}
+                if meta.get("mark"):
+                    marks[f.id] = Mark(meta["mark"], meta.get("markMetrics") or {})
         else:
             linked = set(joins) | {t for ts in joins.values() for t in ts}
             features, pending = self.measure(active, live, cfg, progress, linked)
@@ -467,6 +479,9 @@ class Runner:
             groups.sort(key=lambda g: (frames_by_id[g[0]].taken, frames_by_id[g[0]].name))
             groups += [[f.id] for f in active if f.id not in features]
             groups, placed, unplaced = apply_joins(groups, joins, set(features))
+            for fid, feats in features.items():
+                if fid in frames_by_id and (m := judge_mark(feats, cfg.marks)):
+                    marks[fid] = m
             ignored += [
                 {"frameId": fid, "edit": "join", "why": why}
                 for fid, why in sorted(unplaced.items())
@@ -512,15 +527,26 @@ class Runner:
         released = [
             f
             for f in [*active, *(frames_by_id[fid] for fid in sorted(removed))]
-            if f.id not in grouped and any(a in prev or culler_tags(live.assets[a], root) for a in f.asset_ids)
+            if f.id not in grouped
+            and (f.id in marks or any(a in prev or culler_tags(live.assets[a], root) for a in f.asset_ids))
         ]
-        plan = plan_changes(desired, released, live, prev, culler_stacks, root, run_id, utcnow())
+        plan = plan_changes(desired, released, live, prev, culler_stacks, root, run_id, utcnow(), marks)
 
         report = self._report(scope, dry_run, desired, released, fs, excluded, pending, features, plan, frames_by_id)
         report["counts"]["takenApart"] = len(taken_apart)
+        # The marks for deletion as planned (after favourites, stars, Keep and taken-off marks).
+        marked: dict[str, dict[str, Any]] = {}
+        for f in fs.frames:
+            st = next((s for a in f.asset_ids if (s := plan.states.get(a)) and s.meta and s.meta.get("mark")), None)
+            if st:
+                marked[f.id] = {"reason": st.meta["mark"], "metrics": st.meta.get("markMetrics") or {}}
+        report["counts"]["marked"] = {
+            r: sum(1 for m in marked.values() if m["reason"] == r) for r in ("dark", "bright", "unsharp")
+        }
         for g in report["groups"]:
             for fr in g["frames"]:
                 fr["joined"] = fr["frameId"] in placed
+                fr["mark"] = marked.get(fr["frameId"])
         pending_ids = set(pending)
         report["singles"] = [
             {
@@ -533,6 +559,7 @@ class Runner:
                 if f.id in removed
                 else (rows[f.id]["excluded"] if f.id in taken_apart else None),
                 "pending": f.id in pending_ids,
+                "mark": marked.get(f.id),
             }
             for f in sorted(fs.frames, key=lambda f: (f.taken, f.name))
             if f.id not in grouped

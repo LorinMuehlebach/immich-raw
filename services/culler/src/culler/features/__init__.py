@@ -26,11 +26,12 @@ log = logging.getLogger(__name__)
 
 # Bump when a measurement changes, so cached features are recomputed.
 # 2: RAW exposure from the RAW file. 3: faces, people and smiles measured apart. 4: animals.
-FEATURE_VERSION = 4
-# Measurements of this version are brought up to date instead of measured again: only the animals
-# are new since, found on the preview (`add_animals`). Measuring again would download and decode
-# every RAW file once more (about 1.5 s a photo instead of 0.1 s).
-UPGRADABLE_VERSION = 3
+# 5: the darkest and brightest 1 % and the coarse structure (marks for deletion).
+FEATURE_VERSION = 5
+# Measurements of these versions taken on Immich's preview are brought up to date from the preview
+# (`upgrade`) instead of measured again from scratch. Those taken on a RAW file need it again: the
+# brightest 1 % of a RAW is only known from the RAW (Immich's preview is auto-brightened).
+UPGRADABLE_VERSIONS = (3, 4)
 
 
 class Analyzer:
@@ -101,23 +102,40 @@ class Analyzer:
         return self._key(FEATURE_VERSION, self.cfg.analysis_dict())
 
     @property
-    def upgradable_key(self) -> str:
-        """The key UPGRADABLE_VERSION gave the same settings (it didn't look for animals)."""
-        analysis = {k: v for k, v in self.cfg.analysis_dict().items() if k != "animals"}
-        return self._key(UPGRADABLE_VERSION, analysis)
+    def upgradable_keys(self) -> list[str]:
+        """The keys UPGRADABLE_VERSIONS gave the same settings (3 didn't look for animals)."""
+        keys = []
+        for v in UPGRADABLE_VERSIONS:
+            analysis = self.cfg.analysis_dict()
+            if v < 4:
+                analysis = {k: x for k, x in analysis.items() if k != "animals"}
+            keys.append(self._key(v, analysis))
+        return keys
 
-    def add_animals(self, f: Features, data: bytes) -> Features:
-        """UPGRADABLE_VERSION's measurements with the animals added: found on Immich's preview
-        (`data`, the one `f` was measured on), and sharpness on the largest. Nothing else is
-        measured again, so a RAW file isn't needed."""
+    @staticmethod
+    def can_upgrade(f: Features) -> bool:
+        return f.exposure_source == "preview"
+
+    def upgrade(self, f: Features, data: bytes) -> Features:
+        """Older measurements of Immich's preview (`data`, the one `f` was measured on) brought up
+        to date: the animals (version 3), the ends of the brightness and the coarse structure (4).
+        Faces, eyes and the embedding stay as measured."""
         rgb = decode_jpeg(data)
         h, w = rgb.shape[:2]
         found = self.people.detect(rgb) if self.people else []
         animals = relevant_animals(found, self.cfg.subjects, w, h)
-        subject = None
-        if animals:
-            subject = measure_sharpness_parts(rgb, [face.box for face in f.faces], [a.box for a in animals]).subject
-        return replace(f, animals=animals, subject_sharpness=subject)
+        boxes = [face.box for face in f.faces]
+        measured = measure_exposure(rgb, boxes, [b.box for b in f.bodies])
+        sharp = measure_sharpness_parts(rgb, boxes, [a.box for a in animals])
+        return replace(
+            f,
+            exposure=measured.photo,
+            face_exposure=measured.faces,
+            body_exposure=measured.people,
+            animals=animals,
+            subject_sharpness=sharp.subject,
+            photo_coarse=sharp.coarse,
+        )
 
     def analyse(
         self, data: bytes, asset_id: str, source: Literal["raw", "jpeg", "render"], raw_path: Path | None = None
@@ -166,4 +184,5 @@ class Analyzer:
             face_sharpness=sharp.face is not None,
             animals=animals,
             subject_sharpness=sharp.subject,
+            photo_coarse=sharp.coarse,
         )

@@ -122,6 +122,30 @@ Code: [services/culler/](../services/culler/).
      favourite in a group. Neither is ever a close call.
    - The other survivors are runner-ups (`Culling/Runner-up`). The best gets `Culling/Best`.
 
+## Marks for deletion
+
+The checks above compare the shots of a burst with each other. Marks judge every photo on its own,
+also single photos and every shot of a burst where all of them are bad. A mark is only a tag,
+`Culling/Delete?/…`: nothing is trashed. Search Immich for the tag, check the photos, and trash
+them yourself.
+
+| Mark | When | Tag |
+|---|---|---|
+| Too dark | Even the brightest 1 % of the photo is near black: for a RAW file, lost in the sensor's noise (measured on the RAW: about 10 stops under, while 8 stops under can still be pushed back); for a JPEG, below about 16 of 255 | `Delete?/Too dark` |
+| Too bright | At least 90 % of the photo is clipped, or 70 % with even its darkest 1 % near white | `Delete?/Too bright` |
+| Unsharp | Even the sharpest 5 % of the photo has almost no fine detail, while there is coarse structure: a blurred scene. A plain one (a clear sky, a wall) isn't marked | `Delete?/Unsharp` |
+
+- A photo gets one mark at most, in this order.
+- Night scenes with lights, fireworks and silhouettes keep a bright part and aren't marked too dark.
+- **Never marked:** favourites, photos with stars, and photos you tagged `Culling/Keep`.
+- **Your choice wins:** take a mark off and the culler never marks that photo again.
+- **Undo** of a run takes its marks off too.
+- The values come from `services/culler/scripts/calibrate_marks.py`: the sample RAWs made darker,
+  brighter and blurred in steps. They are starting values, set so that only clear cases are marked;
+  one-directional camera shake isn't caught. Turn the marks or any of them off in `[marks]`.
+- **Cost:** marking single photos means measuring every photo, not only bursts. For RAW files the
+  RAW is downloaded (about 1.5 s a photo). `singles = false` keeps the marks to bursts.
+
 ## What it changes in Immich
 
 - **One stack per group**, best in front (for a bracket: the middle exposure):
@@ -130,6 +154,8 @@ Code: [services/culler/](../services/culler/).
 - **Tags** on every file of each capture, under `Culling/` (the root can be changed): `Best`,
   `Runner-up`, `Rejected/Lighting`, `Rejected/Blur`, `Rejected/Eyes closed` or `Bracket`. The best of
   a close call also gets `Close call`, so search for that tag to find the stacks worth a look.
+  Marked photos get `Delete?/Too dark`, `Delete?/Too bright` or `Delete?/Unsharp` as well, single
+  photos too ([Marks for deletion](#marks-for-deletion)); `Culling/Keep` is yours and stays.
   - `Culling/Rejected` itself, without a reason after it, is yours: the editor's X sets it (see
     [Workflow → Filmstrip](workflow.md#filmstrip)), and the culler never removes it.
   - When a photo's tag changes (say Runner-up becomes Best), Immich 3.4 sometimes loses the new tag a
@@ -301,16 +327,24 @@ labels = ["bird", "cat", "dog", "horse"]   # default: COCO's ten animals
 [smiles]
 enabled = true
 min_score = 0.4          # a face counts as smiling from this score
+
+[marks]
+enabled = true           # marks for deletion (see "Marks for deletion")
+singles = true           # also judge photos without a burst (measures every photo)
+dark_raw_high = -10.25   # too dark: the brightest 1 % of a RAW below this (log2 of white)
+unsharp_fine = 0.004     # unsharp: less fine detail than this
 ```
 
 ## Resources
 
 - **Speed:** about 0.3 s per photo on a desktop CPU (CLIP about 70 ms, the people and animal detector
-  about 30 ms). Only photos that have a neighbour within 90 s are measured.
+  about 30 ms). With the marks for deletion every photo is measured, otherwise only photos that
+  have a neighbour within 90 s.
 - **Models:** CLIP, YuNet (faces), MediaPipe's face landmarker (eyes, smiles) and its object
   detector EfficientDet-Lite0 (people and animals, 7 MB). After updating to this version, a photo
-  already measured is only looked at again for animals: the culler fetches its preview again, but not
-  its RAW file (about 0.1 s a photo instead of 1.5 s for a RAW).
+  already measured from its preview is brought up to date from the preview again (about 0.1 s). One
+  whose exposure was measured on its RAW file is measured again, RAW included (about 1.5 s), once:
+  the marks need the RAW's brightest part.
 - **Downloads:** for RAW files the original is downloaded as well.
 - **Cache:** measurements are cached in `/data`, so re-runs are quick.
 - **Memory and size:** about 1 GB of RAM while working; the image is about 1.8 GB including the

@@ -87,7 +87,8 @@ def create_app(service: Service, auth: Authenticator | None = None) -> FastAPI:
         ids = body_dict(payload).get("ids")
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or len(ids) > MAX_LOOKUP:
             raise ValueError(f"ids: expected up to {MAX_LOOKUP} asset ids")
-        return {"items": service.lookup(ids)}
+        items, marks = service.lookup(ids)
+        return {"items": items, "marks": marks}
 
     @api.get("/picks", dependencies=[Depends(reader)])
     def picks() -> dict:

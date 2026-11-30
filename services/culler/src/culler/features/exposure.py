@@ -102,12 +102,14 @@ def exposure_from_linear(
     y = lin[..., 0] * 0.2126 + lin[..., 1] * 0.7152 + lin[..., 2] * 0.0722
     log_y = np.log2(np.maximum(y, LOG_FLOOR))
     flat = log_y.ravel()
-    p5, p95 = np.percentile(flat, [5, 95])
+    p1, p5, p95, p99 = np.percentile(flat, [1, 5, 95, 99])
     photo = ExposureStats(
         key=_weighted_key(flat, centre_weights(h, w).ravel()) + key_offset,
         clip_hi=clip_hi,
         clip_lo=clip_lo,
         range=float(p95 - p5),
+        low=float(p1),
+        high=float(p99),
     )
     faces = (
         _region(log_y, hi, lo, box_mask(h, w, face_boxes, box_scale, FACE_INSET), key_offset) if face_boxes else None
