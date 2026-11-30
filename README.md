@@ -40,7 +40,8 @@ Each feature has a guide with screenshots.
   with the best shot in front, the others tagged with why they lost, exposure brackets kept whole
   and close calls marked; from the editor or from Immich's selection.
 - **[Cull view](docs/cull.md):** look through photos selected in Immich (grid, loupe, compare),
-  pick, reject and star them by key, and review and trash the ones marked for deletion.
+  pick, reject and star them by key, with the AI's stacks, best shots and marks for deletion on
+  every photo (auto-stack is part of it), and review and trash what's marked.
 - **[Geotagging](docs/geotag.md):** positions for photos selected in Immich from GPS tracks (GPX,
   KML, TCX), with the camera's time zone and clock taken into account.
 - **[HDR](docs/hdr.md):** merge an exposure bracket into one HDR DNG, aligned and deghosted, stacked

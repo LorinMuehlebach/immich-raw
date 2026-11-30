@@ -1,12 +1,11 @@
 // Adds an "Edit RAW" icon button to Immich's asset viewer toolbar ("Edit" on a photo that has no
 // RAW), a "Compare stack" button there
 // for photos in a culler stack (opens the editor's stack window), and to the toolbar shown while
-// photos are selected an "Export" button (the editor's export page) and, with two or more photos
-// and the culler installed, an "Auto-stack" button (the editor's auto-stack page), and a
-// "Geotag" button (the editor's geotag page: positions from GPS tracks).
+// photos are selected an "Export" button (the editor's export page), a "Geotag" button (the
+// editor's geotag page: positions from GPS tracks) and a "Cull" button (the cull view, with the
+// culler's auto-stack in it).
 // Loaded into Immich's page by the reverse proxy (/immich-raw/inject.js) or as a userscript.
-import { createCullerCheck } from './culler.ts';
-import { HANDOFF_PREFIX, cullPageUrl, exportPageUrl, geotagPageUrl, newHandoffKey, reviewPageUrl, staleHandoffKeys, type SelectionHandoff } from './handoff.ts';
+import { HANDOFF_PREFIX, exportPageUrl, geotagPageUrl, newHandoffKey, reviewPageUrl, staleHandoffKeys, type SelectionHandoff } from './handoff.ts';
 import { createEditTargetResolver, type EditTarget } from './raw.ts';
 import { editorUrl, isExcludedPath, isInstalledApp, pageContext, parseViewerRoute, stackPageUrl, type ViewerRoute } from './routes.ts';
 import { captureSelectedIds, installDownloadCatcher, selectedCount, selectionBar, visibleSelectedIds } from './selection.ts';
@@ -34,10 +33,6 @@ const STACK_ICON_PATH =
 // Material Design Icons "export-variant" (Apache-2.0).
 const EXPORT_ICON_PATH =
   'M12,1L8,5H11V14H13V5H16M18,23H6C4.89,23 4,22.1 4,21V9A2,2 0 0,1 6,7H9V9H6V21H18V9H15V7H18A2,2 0 0,1 20,9V21A2,2 0 0,1 18,23Z';
-
-// Material Design Icons "star-box-multiple-outline" (Apache-2.0): a stack of photos, the best starred.
-const CULL_ICON_PATH =
-  'M4 6V20H18V22H3C2.4 22 2 21.6 2 21V6H4M12.1 10.6L10.2 8.8L12.8 8.4L14 6L15.2 8.4L17.8 8.8L15.9 10.7L16.3 13.3L14 12L11.6 13.2L12.1 10.6M8 2H20C21.11 2 22 2.9 22 4V16C22 17.11 21.11 18 20 18H8C6.9 18 6 17.11 6 16V4C6 2.9 6.9 2 8 2M8 4V16H20V4H8Z';
 
 // Material Design Icons "map-marker" (Apache-2.0).
 const GEOTAG_ICON_PATH =
@@ -151,22 +146,12 @@ const createExportButton = (group: Element) =>
     exportPageUrl,
   );
 
-const createCullButton = (group: Element) =>
-  selectionButton(
-    group,
-    CULL_BUTTON_ATTR,
-    'Auto-stack and pick the best',
-    'Auto-stack with immich-raw: stacks similar photos of the selection and picks the best of each (you choose what counts first)',
-    CULL_ICON_PATH,
-    cullPageUrl,
-  );
-
 const createReviewButton = (group: Element) =>
   selectionButton(
     group,
     REVIEW_BUTTON_ATTR,
     'Cull with immich-raw',
-    'Cull with immich-raw: look through the selected photos, pick, reject, and review the ones marked for deletion',
+    'Cull with immich-raw: look through the selected photos, pick, reject and star them, let the AI stack bursts and pick the best (with the culler), and review the ones marked for deletion',
     REVIEW_ICON_PATH,
     reviewPageUrl,
   );
@@ -224,8 +209,6 @@ function install() {
   installDownloadCatcher();
   const resolve = createEditTargetResolver();
   const resolveStack = createCullerStackResolver(`${EDITOR_BASE}culler/api/v1`);
-  const cullerCheck = createCullerCheck(`${EDITOR_BASE}culler/api/v1`);
-  let cullerOk = false;
   let generation = 0;
 
   const removeButtons = (attr: string, keep?: (b: HTMLElement) => boolean) => {
@@ -255,23 +238,8 @@ function install() {
       else group.prepend(createReviewButton(group));
     }
 
-    // Auto-stack: two photos or more, and only where the culler works for this user (asked in
-    // the background; a changed answer updates the toolbar).
-    const several = !!bar && (selectedCount(bar) ?? 0) >= 2;
-    if (several) {
-      void cullerCheck().then((ok) => {
-        if (ok === cullerOk) return;
-        cullerOk = ok;
-        schedule();
-      });
-    }
-    const showCull = several && cullerOk;
-    removeButtons(CULL_BUTTON_ATTR, (b) => showCull && inGroup(b));
-    if (showCull && group && !group.querySelector(`[${CULL_BUTTON_ATTR}]`)) {
-      const exportButton = group.querySelector(`[${EXPORT_BUTTON_ATTR}]`);
-      if (exportButton) exportButton.after(createCullButton(group));
-      else group.prepend(createCullButton(group));
-    }
+    // The auto-stack button is part of the cull view now (its Stacks view): take an old one away.
+    removeButtons(CULL_BUTTON_ATTR);
   }
 
   async function update() {

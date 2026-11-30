@@ -183,10 +183,10 @@ A run that finds nothing new changes nothing.
 | Reject a shot yourself (X in the editor, or the tag `Culling/Rejected`) | Never removes that tag, and never makes that shot the best |
 | Take one of its reject tags off (U or P in the editor, or in Immich) | Leaves that shot a runner-up from then on |
 | Take a photo out of a stack | Leaves that photo alone from then on |
-| Delete a whole stack | Doesn't stack that group again (only **Include them** on the auto-stack page, or a run with `--force`, does) |
+| Delete a whole stack | Doesn't stack that group again (only **Include them** in the cull view's Stacks, or a run with `--force`, does) |
 | Save an edit of a shot that isn't in front | The edit joins the stack without taking the front |
-| Take a shot out of a stack (− on the auto-stack page) | Leaves that shot alone from then on (until **Include previously stacked pictures**) |
-| Add a single photo to a stack (on the auto-stack page) | Keeps it in that stack, also when it doesn't look alike or was taken much later |
+| Take a shot out of a stack (− in the cull view's Stacks) | Leaves that shot alone from then on (until **Include previously stacked pictures**) |
+| Add a single photo to a stack (in the cull view's Stacks) | Keeps it in that stack, also when it doesn't look alike or was taken much later |
 
 **Undo** works per run, newest run first.
 - It puts back the stacks, tags, reject flags and details the run changed.

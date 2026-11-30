@@ -1,6 +1,8 @@
 // The cull view (?review=<key>) against a mocked Immich: five captures (a RAW + JPEG pair in one
 // stack, a marked dark photo, a photo the user marked, a kept one, a plain one), the keys, keep,
-// mark, trash and undo. The culler isn't there (its API answers 404), so marks come from tags.
+// mark, trash and undo. First without the culler (its API answers 404: marks come from tags), then
+// with a mocked culler: its stacks and verdicts on the photos, the AI filters, collapsed stacks,
+// B (make best), and a preview from the Stacks view (auto-stack) showing on the photos.
 // Usage: node e2e/probe-review.mjs [screenshot.png]   (needs `npx playwright-core install chromium` once)
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,6 +41,50 @@ const trashed = new Set();
 const calls = [];
 const jpeg = readFileSync(join(repo, 'docs/images/masks/ai-landscape.jpg'));
 
+// ---- the mocked culler (on once `cullerOn`)
+let cullerOn = false;
+const verdict = (groupId, frameId, role, reason, rank, size, closeCall) => ({ groupId, frameId, role, reason, rank, groupSize: size, pinned: false, closeCall, metrics: {} });
+// DSC3, DSC4, DSC5 are one stack: DSC4 best, DSC3 runner-up, DSC5 set aside (blur); a close call.
+const lookup = {
+  [id(5)]: verdict('g1', id(5), 'best', null, 1, 3, true),
+  [id(4)]: verdict('g1', id(4), 'runner-up', null, 2, 3, true),
+  [id(6)]: verdict('g1', id(6), 'rejected', 'blur', 3, 3, true),
+};
+const frame = (n, name, role, reason, rank, extra = {}) => ({ frameId: id(n), name, assetIds: [id(n)], faceId: id(n), taken: null, role, reason, rank, pinned: false, metrics: {}, ...extra });
+const runs = {
+  'r-best': { id: 'r-best', status: 'done', dryRun: false, summary: { changes: 1 }, report: { groups: [], singles: [] } },
+  'r-prev': {
+    id: 'r-prev',
+    status: 'done',
+    dryRun: true,
+    summary: { photos: 6, frames: 5, groups: 1, changes: 3 },
+    report: {
+      counts: { photos: 6, frames: 5, groups: 1 },
+      groups: [{ id: 'g2', primaryId: id(2), closeCall: false, frames: [frame(1, 'DSC1.ARW', 'best', null, 1, { assetIds: [id(1), id(2)], faceId: id(2) }), frame(3, 'DSC2.JPG', 'rejected', 'lighting', 2, { mark: { reason: 'dark', metrics: { high: -9 } } })] }],
+      singles: [],
+    },
+  },
+};
+async function culler(route, method, path, body) {
+  if (!cullerOn) return route.fulfill({ status: 404, json: {} });
+  const p = path.replace(/^.*\/culler\/api\/v1/, '');
+  if (p === '/me') return route.fulfill({ json: { ok: true, tagRoot: ROOT, eyes: true, people: true, owner: 'u' } });
+  if (p === '/assets/lookup') return route.fulfill({ json: { items: Object.fromEntries(body.ids.filter((a) => lookup[a]).map((a) => [a, lookup[a]])), marks: {} } });
+  if (p === '/groups/g1/best') {
+    calls.push(['best', body.assetId]);
+    for (const v of Object.values(lookup)) if (v.role === 'best') [v.role, v.rank] = ['runner-up', 2];
+    Object.assign(lookup[body.assetId], { role: 'best', reason: null, rank: 1, pinned: true });
+    return route.fulfill({ json: { runId: 'r-best' } });
+  }
+  if (p === '/runs' && method === 'POST') {
+    calls.push(['run', body.dryRun]);
+    return route.fulfill({ json: { runId: 'r-prev' } });
+  }
+  const run = /^\/runs\/([^/?]+)$/.exec(p);
+  if (run && runs[run[1]]) return route.fulfill({ json: runs[run[1]] });
+  return route.fulfill({ status: 404, json: { message: `culler: not mocked ${method} ${p}` } });
+}
+
 const editor = await startEditor();
 const browser = await launch();
 const { check, failed } = checker();
@@ -51,14 +97,14 @@ try {
     },
     ['k1', [id(2), id(3), id(4), id(5), id(6)]],
   );
-  await page.route('**/api/**', async (route) => {
+  const handler = async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname;
     const method = req.method();
     const body = req.postDataJSON?.() ?? null;
     const live = () => assets.filter((a) => !trashed.has(a.id));
-    if (path.includes('/culler/')) return route.fulfill({ status: 404, json: {} });
+    if (path.includes('/culler/')) return culler(route, method, path, body);
     if (path === '/api/users/me') return route.fulfill({ json: { id: 'u', name: 'Test', email: 't@example.com' } });
     if (path === '/api/server/version') return route.fulfill({ json: { major: 3, minor: 4, patch: 0 } });
     if (path === '/api/search/metadata') {
@@ -115,7 +161,8 @@ try {
     if (one && method === 'GET') return route.fulfill({ json: { ...assets.find((a) => a.id === one[1]), tags: Object.entries(tagged).filter(([, s]) => s.has(one[1])).map(([i]) => ({ id: i, value: tags[i] })) } });
     if (/\/thumbnail$/.test(path)) return route.fulfill({ body: jpeg, headers: { 'content-type': 'image/jpeg' } });
     return route.fulfill({ status: 404, json: { message: `not mocked: ${method} ${path}` } });
-  });
+  };
+  await page.route('**/api/**', handler);
 
   await page.goto(`${editor.base}?review=k1`);
   await page.locator('.cell').first().waitFor({ timeout: 60000 });
@@ -167,7 +214,51 @@ try {
   check('C shows two side by side', (await page.locator('.stage .pane').count()) === 2);
   await page.locator('.histo').waitFor({ timeout: 10000 });
   check('the loupe shows a histogram', (await page.locator('.histo span').count()) === 64);
-  if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
+  check('without the culler: no AI filters and no Stacks view', (await page.getByRole('button', { name: /^Close calls/ }).count()) === 0 && (await page.getByRole('button', { name: /Stacks$/ }).count()) === 0);
+
+  // ---- With the culler (AI).
+  cullerOn = true;
+  const ai = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  ai.on('pageerror', (e) => console.error('page error:', e.message));
+  await ai.addInitScript(
+    ([key, ids]) => {
+      localStorage.setItem(`immich-raw.export.${key}`, JSON.stringify({ ids, context: 'timeline', expected: ids.length, returnPath: '/photos', createdAt: Date.now() }));
+    },
+    ['k2', [id(2), id(3), id(4), id(5), id(6)]],
+  );
+  await ai.route('**/api/**', handler);
+  await ai.goto(`${editor.base}?review=k2`);
+  await ai.locator('.cell').first().waitFor({ timeout: 60000 });
+  const aiCount = async (label) => Number(await ai.getByRole('button', { name: new RegExp(`^${label}`) }).locator('.n').innerText());
+  check("the AI's verdicts show on the photos", (await ai.locator('.cell .b.ai').count()) === 3 && (await ai.locator('.cell .b.stack', { hasText: '1/3' }).count()) === 1);
+  check('AI filters: close calls and set aside', (await aiCount('Close calls')) === 3 && (await aiCount('Set aside by AI')) === 1);
+  await ai.keyboard.press('s');
+  check('S collapses a stack to its best', (await ai.locator('.cell').count()) === 3 && (await ai.locator('.cell .b.stack', { hasText: '▣ 3' }).count()) === 1);
+  await ai.keyboard.press('s');
+  // B on the set-aside shot (DSC5) makes it the best.
+  await ai.getByRole('button', { name: /^Set aside by AI/ }).click();
+  await ai.keyboard.press('Space');
+  await ai.locator('.ai-head').waitFor({ timeout: 10000 });
+  const head = await ai.locator('.ai-head').innerText();
+  await ai.keyboard.press('b');
+  await ai.waitForFunction(() => /Made the best/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 15000 });
+  check('B makes the shot the best of its stack', /Rejected: not sharp/.test(head) && calls.some((c) => c[0] === 'best' && c[1] === id(6)), head);
+  await ai.getByRole('button', { name: /^All/ }).click();
+  await ai.getByRole('button', { name: 'Grid' }).click();
+  const best = await ai.locator('.cell', { has: ai.locator('.b.ai.best') }).getAttribute('aria-label');
+  check('the grid shows the new best', /DSC5/.test(best ?? ''), best);
+
+  // Stacks view (auto-stack): Preview, and the proposal shows on the photos.
+  await ai.getByRole('button', { name: /Stacks$/ }).click();
+  await ai.getByRole('heading', { name: /Auto-stack 5 selected photos/ }).waitFor({ timeout: 10000 });
+  check('the Stacks view is the auto-stack panel', (await ai.locator('fieldset.choices input[type="checkbox"]').count()) > 0);
+  await ai.getByRole('button', { name: 'Preview', exact: true }).click();
+  await ai.locator('section.result').waitFor({ timeout: 15000 });
+  await ai.getByRole('button', { name: 'Grid' }).click();
+  const dashed = await ai.locator('.cell .b.ai.suggested').count();
+  const pairBest = await ai.locator('.cell', { hasText: '' }).first().locator('.b.ai.best').count();
+  check('the preview shows on the photos (dashed), with its mark', dashed === 2 && pairBest === 1 && (await ai.locator('.cell .b.mark.suggested, .cell .b.mark').count()) >= 1 && /Preview:/.test(await ai.locator('.notice').innerText()), { dashed, pairBest });
+  if (process.argv[2]) await ai.screenshot({ path: process.argv[2] });
 } finally {
   await browser.close();
   await editor.close();

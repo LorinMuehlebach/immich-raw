@@ -490,12 +490,12 @@ async function stacking() {
   await thumbs.first().hover();
   await thumbs.first().locator('[role="checkbox"]').click();
   await page.keyboard.press('Control+a');
-  const cull = page.locator('[data-raw-editor-cull]');
+  const cull = page.locator('[data-raw-editor-review]');
   await cull.waitFor({ timeout: 15000 });
   await page.waitForTimeout(1000);
-  await outline('[data-raw-editor-cull]');
-  await shot('stacking', 'immich-auto-stack');
   const [cullPage] = await Promise.all([ctx.waitForEvent('page'), cull.click()]);
+  // Auto-stack is the cull view's Stacks view.
+  await cullPage.getByRole('button', { name: /Stacks$/ }).click({ timeout: 60000 });
   await cullPage.locator('h2', { hasText: 'Auto-stack' }).waitFor({ timeout: 60000 });
   await cullPage.getByRole('button', { name: 'Preview', exact: true }).click();
   await cullPage.locator('section.result .stack-row').first().waitFor({ timeout: 180000 });

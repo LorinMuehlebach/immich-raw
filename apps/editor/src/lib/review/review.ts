@@ -3,6 +3,7 @@
 // keep, and marks for deletion (the culler's `<root>/Delete?/…` tags, or the user's own
 // `<root>/Delete?`). Pure, so it can be tested; reading and writing Immich is in immich.ts.
 import { isRawFilename } from '@immich-raw/inject/raw';
+import type { CullInfo, RunReport } from '../immich/culler.ts';
 
 export type MarkReason = 'dark' | 'bright' | 'unsharp';
 export const MARK_REASONS: readonly MarkReason[] = ['dark', 'bright', 'unsharp'];
@@ -52,14 +53,17 @@ export interface Capture {
 
 /** What is known of a capture's tags (any of its files). */
 export interface CaptureTags {
+  /** Rejected: by you (X) or set aside by the culler (`<root>/Rejected/…`). */
   rejected: boolean;
+  /** Rejected by you (X): `<root>/Rejected` itself. */
+  ownReject?: boolean;
   kept: boolean;
   userMark: boolean;
   /** The culler's mark, if any. */
   mark: MarkReason | null;
 }
 
-export const NO_TAGS: CaptureTags = { rejected: false, kept: false, userMark: false, mark: null };
+export const NO_TAGS: CaptureTags = { rejected: false, ownReject: false, kept: false, userMark: false, mark: null };
 
 const stemOf = (name: string) => name.replace(/\.[^.]+$/, '').toLowerCase();
 /** The editor's JPEGs of a RAW are named `<stem>.edit.jpg`, `<stem>.edit-2.jpg`, … */
@@ -69,19 +73,24 @@ const isEdit = (name: string) => /\.edit(-\d+)?$/i.test(stemOf(name));
 /** RAW + JPEG of one press of the shutter: the same name, camera, and at most this far apart. */
 const PAIR_MS = 2000;
 
+/** Two files' cameras can be one camera: the same, or one of them unknown (a JPEG without EXIF). */
+const sameCamera = (a: string, b: string) => a === b || !a || !b;
+
 /**
  * One capture per press of the shutter, in the order taken. Files with the same name (apart from
- * the extension and `.edit`), the same camera and at most 2 s apart, or in the same Immich stack,
- * are one capture.
+ * the extension and `.edit`), the same camera (or an unknown one) and at most 2 s apart, or in the
+ * same Immich stack, are one capture.
  */
 export function buildCaptures(files: readonly ReviewFile[]): Capture[] {
   const groups: ReviewFile[][] = [];
   const byKey = new Map<string, ReviewFile[][]>();
   const sorted = [...files].sort((a, b) => a.taken - b.taken || a.name.localeCompare(b.name));
   for (const f of sorted) {
-    const key = `${baseStem(f.name)}|${f.camera}`;
+    const key = baseStem(f.name);
     const candidates = byKey.get(key) ?? [];
-    const g = candidates.find((c) => c.some((o) => (o.stackId && o.stackId === f.stackId) || Math.abs(o.taken - f.taken) <= PAIR_MS || isEdit(f.name)));
+    const g = candidates.find((c) =>
+      c.some((o) => sameCamera(o.camera, f.camera) && ((o.stackId && o.stackId === f.stackId) || Math.abs(o.taken - f.taken) <= PAIR_MS || isEdit(f.name))),
+    );
     if (g) g.push(f);
     else {
       const n = [f];
@@ -112,8 +121,15 @@ export function buildCaptures(files: readonly ReviewFile[]): Capture[] {
 export function captureTags(c: Capture, tagged: Record<string, ReadonlySet<string>>, root: string): CaptureTags {
   const t = reviewTags(root);
   const has = (value: string) => c.fileIds.some((id) => tagged[value]?.has(id));
-  const rejected = has(t.reject) || Object.entries(tagged).some(([v, ids]) => v.startsWith(`${t.reject}/`) && c.fileIds.some((id) => ids.has(id)));
-  return { rejected, kept: has(t.keep), userMark: has(t.userMark), mark: MARK_REASONS.find((r) => has(t.marks[r])) ?? null };
+  const ownReject = has(t.reject);
+  const rejected = ownReject || Object.entries(tagged).some(([v, ids]) => v.startsWith(`${t.reject}/`) && c.fileIds.some((id) => ids.has(id)));
+  return { rejected, ownReject, kept: has(t.keep), userMark: has(t.userMark), mark: MARK_REASONS.find((r) => has(t.marks[r])) ?? null };
+}
+
+/** What the culler (AI) says about a shot: its stack, and its place in it. */
+export interface AiVerdict extends CullInfo {
+  /** From a preview (dry run): not in Immich yet. */
+  preview: boolean;
 }
 
 export interface ReviewItem {
@@ -121,6 +137,37 @@ export interface ReviewItem {
   tags: CaptureTags;
   /** A mark the culler suggested in a dry run (not a tag yet). */
   suggested: { reason: MarkReason; metrics: Record<string, unknown> } | null;
+  /** The culler's verdict, if it stacked the shot (or would, in a preview). */
+  ai?: AiVerdict | null;
+}
+
+/** The culler's verdicts as applied (its lookup, by file id), per capture. */
+export function aiFromLookup(c: Capture, info: Record<string, CullInfo>): AiVerdict | null {
+  const found = c.fileIds.map((id) => info[id]).find((i) => i?.role);
+  return found ? { ...found, preview: false } : null;
+}
+
+/** A run's verdicts and marks by file id: the preview's (or the applied run's) stacks. */
+export function fromReport(report: RunReport | null | undefined, preview: boolean): { ai: Map<string, AiVerdict>; marks: ReturnType<typeof suggestedMarks> } {
+  const ai = new Map<string, AiVerdict>();
+  for (const g of report?.groups ?? []) {
+    for (const f of g.frames) {
+      const v: AiVerdict = {
+        groupId: g.id,
+        frameId: f.frameId,
+        role: f.role,
+        reason: f.reason,
+        rank: f.rank,
+        groupSize: g.frames.length,
+        pinned: f.pinned,
+        closeCall: !!g.closeCall,
+        metrics: f.metrics,
+        preview,
+      };
+      for (const id of f.assetIds) ai.set(id, v);
+    }
+  }
+  return { ai, marks: suggestedMarks({ groups: report?.groups ?? [], singles: report?.singles ?? [] }) };
 }
 
 /** Why the item is up for deletion: the user's mark first, then the culler's tag, then a suggestion. */
@@ -130,19 +177,21 @@ export function markOf(i: ReviewItem): MarkReason | 'user' | null {
   return i.tags.mark ?? i.suggested?.reason ?? null;
 }
 
-/** Something was decided about it: stars, pick, reject, keep, or the user's own mark. */
+/** You decided something about it: stars, pick, reject, keep, or your own mark (not the AI's verdicts). */
 export function decided(i: ReviewItem): boolean {
-  return i.capture.favorite || (i.capture.rating ?? 0) > 0 || i.tags.rejected || i.tags.kept || i.tags.userMark;
+  return i.capture.favorite || (i.capture.rating ?? 0) > 0 || !!i.tags.ownReject || i.tags.kept || i.tags.userMark;
 }
 
-export type ReviewFilter = 'all' | 'unreviewed' | 'picked' | 'rejected' | 'marked' | 'kept';
-export const FILTERS: { id: ReviewFilter; label: string }[] = [
+export type ReviewFilter = 'all' | 'unreviewed' | 'picked' | 'rejected' | 'marked' | 'kept' | 'closeCalls' | 'setAside';
+export const FILTERS: { id: ReviewFilter; label: string; ai?: boolean }[] = [
   { id: 'all', label: 'All' },
   { id: 'unreviewed', label: 'Unreviewed' },
   { id: 'picked', label: 'Picked' },
   { id: 'rejected', label: 'Rejected' },
   { id: 'marked', label: 'Marked for deletion' },
   { id: 'kept', label: 'Kept' },
+  { id: 'closeCalls', label: 'Close calls', ai: true },
+  { id: 'setAside', label: 'Set aside by AI', ai: true },
 ];
 
 export function matches(i: ReviewItem, f: ReviewFilter): boolean {
@@ -159,7 +208,56 @@ export function matches(i: ReviewItem, f: ReviewFilter): boolean {
       return markOf(i) !== null;
     case 'kept':
       return i.tags.kept;
+    case 'closeCalls':
+      return !!i.ai?.closeCall;
+    case 'setAside':
+      return i.ai?.role === 'rejected';
   }
+}
+
+/** A stack's place in the grid: its colour and the shot's place in it ("2/5"). */
+export interface StackMark {
+  groupId: string;
+  hue: number;
+  index: number;
+  size: number;
+}
+
+export function stackMarks(items: readonly ReviewItem[]): Map<string, StackMark> {
+  const byGroup = new Map<string, ReviewItem[]>();
+  for (const i of items) if (i.ai) byGroup.set(i.ai.groupId, [...(byGroup.get(i.ai.groupId) ?? []), i]);
+  const out = new Map<string, StackMark>();
+  let n = 0;
+  for (const [groupId, members] of byGroup) {
+    if (members.length < 2) continue;
+    const hue = (n++ * 137) % 360;
+    const ranked = [...members].sort((a, b) => (a.ai!.rank ?? 99) - (b.ai!.rank ?? 99));
+    ranked.forEach((i, k) => out.set(i.capture.id, { groupId, hue, index: k + 1, size: members.length }));
+  }
+  return out;
+}
+
+/**
+ * Stacks collapsed: only the shot in front of each stack (the best, or a bracket's first), where
+ * the stack's first shot is. Shots in no stack stay.
+ */
+export function collapseStacks(items: readonly ReviewItem[], marks: Map<string, StackMark>): ReviewItem[] {
+  const front = new Map<string, ReviewItem>();
+  for (const i of items) {
+    const m = marks.get(i.capture.id);
+    if (m?.index === 1) front.set(m.groupId, i);
+  }
+  const done = new Set<string>();
+  const out: ReviewItem[] = [];
+  for (const i of items) {
+    const m = marks.get(i.capture.id);
+    if (!m) out.push(i);
+    else if (!done.has(m.groupId)) {
+      done.add(m.groupId);
+      out.push(front.get(m.groupId) ?? i);
+    }
+  }
+  return out;
 }
 
 const REASON_ORDER: Record<MarkReason | 'user', number> = { user: 0, dark: 1, bright: 2, unsharp: 3 };

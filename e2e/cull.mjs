@@ -317,20 +317,22 @@ try {
   await thumbs.first().locator('[role="checkbox"]').click();
   await immich.locator('[data-raw-editor-export]').waitFor({ timeout: 10000 });
   await immich.waitForTimeout(1500);
-  check('one photo selected: no auto-stack button', (await immich.locator('[data-raw-editor-cull]').count()) === 0);
+  check('one photo selected: the cull button is there', (await immich.locator('[data-raw-editor-review]').count()) === 1);
+  check('no separate auto-stack button any more', (await immich.locator('[data-raw-editor-cull]').count()) === 0);
   for (const i of [1, 2, 3]) await thumbs.nth(i).click();
-  const cullButton = immich.locator('[data-raw-editor-cull]');
+  const cullButton = immich.locator('[data-raw-editor-review]');
   await cullButton.waitFor({ timeout: 15000 });
-  check('four selected: the auto-stack button, next to Export', (await immich.locator('[data-raw-editor-export] + [data-raw-editor-cull]').count()) === 1);
-  await immich.screenshot({ path: join(outDir, 'immich-auto-stack-button.png') });
+  await immich.screenshot({ path: join(outDir, 'immich-cull-button.png') });
   const [cullPage] = await Promise.all([context.waitForEvent('page'), cullButton.click()]);
   cullPage.on('pageerror', (e) => errors.push(e.message));
+  // The cull view; auto-stack is its Stacks view (the AI).
+  await cullPage.getByRole('button', { name: /Stacks$/ }).click({ timeout: 60000 });
   await cullPage.locator('h2', { hasText: 'Auto-stack' }).waitFor({ timeout: 60000 });
   const cullHeading = (await cullPage.locator('h2').first().textContent())?.trim();
   const boxes = await cullPage.locator('fieldset.choices input[type="checkbox"]').count();
   const previouslyStacked = cullPage.getByLabel('Include previously stacked pictures');
   const forceShown = (await previouslyStacked.count()) === 1 && !(await previouslyStacked.isChecked());
-  check('it opens the auto-stack page with the options, "include previously stacked" unchecked', cullHeading === 'Auto-stack 4 selected photos' && boxes === 6 && forceShown, {
+  check('the cull view opens, and its Stacks view has the options, "include previously stacked" unchecked', cullHeading === 'Auto-stack 4 selected photos' && boxes === 6 && forceShown, {
     cullHeading,
     boxes,
     forceShown,
@@ -445,7 +447,7 @@ try {
     (ids) => localStorage.setItem('immich-raw.export.e2e-apart', JSON.stringify({ ids, context: 'timeline', expected: ids.length, returnPath: '/photos', createdAt: Date.now() })),
     selIds,
   );
-  await cullPage.goto(`${BASE}/immich-raw/?cull=e2e-apart`);
+  await cullPage.goto(`${BASE}/immich-raw/?cull=e2e-apart`); // old auto-stack links open the cull view on Stacks
   await cullPage.getByRole('button', { name: 'Preview', exact: true }).click();
   const note = cullPage.locator('section.result .note');
   await note.or(cullPage.locator('.err')).first().waitFor({ timeout: 180000 });

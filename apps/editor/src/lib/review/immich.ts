@@ -4,9 +4,9 @@
 import { deleteAssets, getAllTags, getStack, restoreAssets, searchAssets, tagAssets, untagAssets, upsertTags, type AssetResponseDto } from '@immich/sdk';
 import { mapLimit } from '../export/album-plan.ts';
 import { assetsById } from '../export/album.ts';
-import { cullerStatus, getRun, startRun, waitForRun } from '../immich/culler.ts';
+import { cullerStatus, lookupCull, makeBest, waitForRun, type CullerStatus } from '../immich/culler.ts';
 import { applyFlag, immichFlags, type FlagAction } from '../immich/shot-flags.ts';
-import { buildCaptures, captureTags, reviewTags, suggestedMarks, type Capture, type ReviewFile, type ReviewItem } from './review.ts';
+import { aiFromLookup, buildCaptures, captureTags, reviewTags, type Capture, type ReviewFile, type ReviewItem } from './review.ts';
 
 const IDS_PER_SEARCH = 200;
 
@@ -22,9 +22,10 @@ export function reviewFile(a: AssetResponseDto): ReviewFile {
   };
 }
 
-/** The culler's tag root (also without the culler: its default). */
-export async function tagRoot(): Promise<string> {
-  return (await cullerStatus().catch(() => null))?.tagRoot ?? 'Culling';
+/** The culler, when it works for this user (null: the page works without the AI). */
+export async function cullerFor(): Promise<CullerStatus | null> {
+  const s = await cullerStatus(true).catch(() => null);
+  return s?.ok ? s : null;
 }
 
 /** The selected photos and the other files of their stacks (Immich shows a stack as one photo). */
@@ -58,10 +59,14 @@ async function filesWithTag(ids: string[], tagId: string): Promise<Set<string>> 
 export interface Loaded {
   root: string;
   items: ReviewItem[];
+  culler: CullerStatus | null;
+  /** How many of the selected photos were found. */
+  found: number;
 }
 
 export async function loadReview(ids: string[]): Promise<Loaded> {
-  const [files, root, tags] = await Promise.all([loadFiles(ids), tagRoot(), getAllTags()]);
+  const [files, culler, tags] = await Promise.all([loadFiles(ids), cullerFor(), getAllTags()]);
+  const root = culler?.tagRoot ?? 'Culling';
   const t = reviewTags(root);
   const wanted = new Set([...Object.values(t.marks), t.userMark, t.keep, t.reject]);
   const relevant = tags.filter((tag) => wanted.has(tag.value) || tag.value.startsWith(`${t.reject}/`));
@@ -72,8 +77,14 @@ export async function loadReview(ids: string[]): Promise<Loaded> {
   // `<root>/Delete?/Too dark`. The user's own mark is what is left without one of those.
   const userMarked = tagged[t.userMark];
   if (userMarked) for (const v of Object.values(t.marks)) for (const id of tagged[v] ?? []) userMarked.delete(id);
-  const items = buildCaptures(files.map(reviewFile)).map((capture) => ({ capture, tags: captureTags(capture, tagged, root), suggested: null }));
-  return { root, items };
+  // The same for `<root>/Rejected`: your own reject is what is left without one of the culler's.
+  const ownRejects = tagged[t.reject];
+  if (ownRejects) for (const [v, ids] of Object.entries(tagged)) if (v.startsWith(`${t.reject}/`)) for (const id of ids) ownRejects.delete(id);
+  // The culler's stacks and verdicts, as applied.
+  const info = culler ? ((await lookupCull(fileIds).catch(() => null)) ?? {}) : {};
+  const items = buildCaptures(files.map(reviewFile)).map((capture) => ({ capture, tags: captureTags(capture, tagged, root), suggested: null, ai: aiFromLookup(capture, info) }));
+  const selected = new Set(ids);
+  return { root, items, culler, found: files.filter((f) => selected.has(f.id)).length };
 }
 
 async function tagId(value: string): Promise<string> {
@@ -141,16 +152,8 @@ export class ReviewActions {
   }
 }
 
-/**
- * Asks the culler what it would mark among these files: a dry run (nothing changes in Immich).
- * Null when the culler isn't there for this user.
- */
-export async function findMarks(fileIds: string[], onProgress?: (text: string) => void): Promise<ReturnType<typeof suggestedMarks> | null> {
-  const status = await cullerStatus(true).catch(() => null);
-  if (!status?.ok) return null;
-  const id = await startRun({ kind: 'assets', ids: fileIds }, true);
-  const done = await waitForRun(id, (r) => onProgress?.(r.total ? `${r.phase ?? 'working'}: ${r.done} of ${r.total}` : (r.phase ?? 'working')));
-  if (done.status !== 'done') throw new Error(done.error ?? 'The culler could not check the photos.');
-  const run = await getRun(id);
-  return suggestedMarks({ groups: run?.report?.groups ?? [], singles: run?.report?.singles ?? [] });
+/** Puts this shot in front of its stack (the culler keeps the choice); resolves when done. */
+export async function makeBestOf(groupId: string, c: Capture): Promise<void> {
+  const run = await waitForRun(await makeBest(groupId, c.showId));
+  if (run.status !== 'done') throw new Error(run.error ?? 'The culler could not change the stack.');
 }

@@ -1,15 +1,14 @@
 <script lang="ts">
-  // The page Immich's "Auto-stack" button opens for the selected photos (?cull=<key>): choose what
-  // counts, look at a preview if wanted, then stack the similar photos and pick the best of each.
+  // Auto-stack, inside the cull view (its "Stacks" view): choose what counts, look at a preview if
+  // wanted, then stack the similar photos, pick the best of each and mark the ones to delete.
   // The result lists every stack (its preferred shot and all its shots) and the single photos, in
   // the order taken. A shot can be taken out of its stack (−) and a single photo added to the stack
   // before or after it; the culler remembers these edits. Stacks open in the stack window, and
-  // every change can be undone here, newest first.
+  // every change can be undone here, newest first. `onRun` hears of every result, so the cull
+  // view's grid shows the stacks, picks and marks too.
   import type { SelectionHandoff } from '@immich-raw/inject/handoff';
   import { editorUrl } from '@immich-raw/inject/routes';
   import { onDestroy, onMount } from 'svelte';
-  import { readHandoff } from '../handoff.ts';
-  import { getSession, initApi } from '../immich/api.ts';
   import {
     badgeFor,
     describeRun,
@@ -45,20 +44,23 @@
   import StackViewer from './StackViewer.svelte';
   import { imageLoader, thumbUrl } from './images.ts';
 
-  const key = new URLSearchParams(location.search).get('cull') ?? '';
+  interface Props {
+    handoff: SelectionHandoff;
+    /** The handoff's key: what was stacked is kept for this tab under it. */
+    handoffKey: string;
+    culler: CullerStatus;
+    /** Every result on show: a preview (dryRun) or what is applied (`stacked`); null when undone. */
+    onRun?: (run: CullRun | null, stacked: boolean) => void;
+  }
+  let { handoff, handoffKey, culler, onRun }: Props = $props();
   // What was stacked, for this tab: back from the editor or after a reload it shows again.
-  const SAVED_KEY = `immich-raw.cull-run.${key}`;
+  const savedKey = () => `immich-raw.cull-run.${handoffKey}`;
 
   interface Applied {
     id: string;
     edits: RunEdits;
   }
 
-  let status = $state<'loading' | 'auth' | 'ready' | 'error'>('loading');
-  let handoff = $state.raw<SelectionHandoff | null>(null);
-  let culler = $state.raw<CullerStatus | null>(null);
-  let error = $state('');
-  const backUrl = $derived(handoff?.returnPath ?? '/');
 
   let options = $state<CullOptions>(loadCullOptions());
   /** Also stack the shots whose stack was taken apart in Immich (the culler leaves them alone otherwise). */
@@ -86,8 +88,8 @@
   const controller = new AbortController();
   const { img, dispose } = imageLoader();
 
-  const count = $derived(handoff ? handoff.expected || handoff.ids.length : 0);
-  const unread = $derived(handoff ? Math.max(0, handoff.expected - handoff.ids.length) : 0);
+  const count = $derived(handoff.expected || handoff.ids.length);
+  const unread = $derived(Math.max(0, handoff.expected - handoff.ids.length));
   const changes = $derived(run?.summary?.changes ?? 0);
   // Shots left alone that weren't taken out on this page: the note is for those.
   const takenApart = $derived(
@@ -107,33 +109,8 @@
   const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
 
-  onMount(async () => {
-    document.title = 'Auto-stack · immich-raw';
-    initApi();
-    handoff = readHandoff(key);
-    try {
-      if (!(await getSession())) {
-        status = 'auth';
-        return;
-      }
-    } catch (e) {
-      error = `Can't reach Immich: ${message(e)}`;
-      status = 'error';
-      return;
-    }
-    if (!handoff || handoff.ids.length < 2) {
-      error = 'Select two photos or more in Immich and click the auto-stack button again.';
-      status = 'error';
-      return;
-    }
-    culler = await cullerStatus();
-    if (!culler) {
-      error = "The culler service isn't reachable, or it works on another Immich user's library.";
-      status = 'error';
-      return;
-    }
-    status = 'ready';
-    await restore();
+  onMount(() => {
+    void restore();
   });
 
   onDestroy(() => {
@@ -150,7 +127,7 @@
   async function restore() {
     let saved: Saved | null = null;
     try {
-      saved = JSON.parse(sessionStorage.getItem(SAVED_KEY) ?? 'null') as Saved | null;
+      saved = JSON.parse(sessionStorage.getItem(savedKey()) ?? 'null') as Saved | null;
     } catch {
       return;
     }
@@ -161,12 +138,13 @@
     stacked = true;
     applied = saved.applied ?? [];
     edits = saved.edits ?? NO_EDITS;
+    onRun?.(r, true);
   }
 
   function save() {
     try {
-      if (stacked && run) sessionStorage.setItem(SAVED_KEY, JSON.stringify({ shown: run.id, applied, edits } satisfies Saved));
-      else sessionStorage.removeItem(SAVED_KEY);
+      if (stacked && run) sessionStorage.setItem(savedKey(), JSON.stringify({ shown: run.id, applied, edits } satisfies Saved));
+      else sessionStorage.removeItem(savedKey());
     } catch {
       // storage blocked: the result shows until the page is left
     }
@@ -192,7 +170,7 @@
     }
   }
 
-  const scope = () => ({ kind: 'assets' as const, ids: handoff?.ids ?? [] });
+  const scope = () => ({ kind: 'assets' as const, ids: handoff.ids });
 
   /** Keeps an applied run for Undo when it changed something (Immich, or the culler's memory of an edit). */
   function remember(r: CullRun, used: RunEdits) {
@@ -203,7 +181,10 @@
   async function preview() {
     if (busy) return;
     const r = await track(() => startRun(scope(), true, { options, force, edits }), 'preview');
-    if (r) run = r;
+    if (r) {
+      run = r;
+      onRun?.(r, false);
+    }
   }
 
   /** Applies the preview on show (when it has the current choices), or stacks right away. */
@@ -217,6 +198,7 @@
     stacked = true;
     remember(r, used);
     save();
+    onRun?.(r, true);
   }
 
   // --- the user's edits ---------------------------------------------------------------------------------
@@ -244,6 +226,7 @@
         run = r;
         if (applyNow) remember(r, used);
         save();
+        onRun?.(r, stacked);
       }
       doApply = againApply;
       againApply = false;
@@ -281,6 +264,7 @@
       run = null;
       edits = top.edits;
       save();
+      onRun?.(null, false);
       notice = `Undone: the photos are as they were before.${notes.length ? ` ${notes.join(' ')}` : ''}`;
       return;
     }
@@ -321,7 +305,7 @@
   }
 
   function openInEditor(rawId: string) {
-    location.assign(editorUrl(import.meta.env.BASE_URL, rawId, handoff?.context ?? 'timeline', location.pathname + location.search));
+    location.assign(editorUrl(import.meta.env.BASE_URL, rawId, handoff.context ?? 'timeline', location.pathname + location.search));
   }
 
   // --- showing it ----------------------------------------------------------------------------------------------
@@ -384,191 +368,164 @@
   </li>
 {/snippet}
 
-<div class="page">
-  <header>
-    <a class="back" href={backUrl} title="Back to Immich">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z" /></svg>
-    </a>
-    <span class="name">immich-raw</span>
-    <span class="dim">Auto-stack</span>
-  </header>
-  <main>
-    {#if status === 'loading'}
-      <p class="dim">Loading…</p>
-    {:else if status === 'auth'}
-      <div class="card">
-        <h2>Log in to Immich first</h2>
-        <p>Auto-stack uses your Immich session. <a href="/auth/login">Open Immich</a>, log in, then select the photos again.</p>
-      </div>
-    {:else if status === 'error'}
-      <div class="card">
-        <h2>Can't auto-stack</h2>
-        <p>{error}</p>
-        <a class="button" href={backUrl}>Back to Immich</a>
-      </div>
-    {:else if handoff}
-      <div class="column">
-        <div class="card">
-          <h2>Auto-stack {plural(count, 'selected photo')}</h2>
-          <p class="dim">
-            Stacks the similar photos among them (bursts, re-takes), puts the best one in front and tags the others with the reason: lighting, then
-            sharpness, then closed eyes. Nothing is deleted.
+<div class="column">
+  <div class="card">
+    <h2>Auto-stack {plural(count, 'selected photo')}</h2>
+    <p class="dim">
+      Stacks the similar photos among them (bursts, re-takes), puts the best one in front and tags the others with the reason: lighting, then
+      sharpness, then closed eyes. Photos too dark, too bright or unsharp on their own are marked for deletion. Nothing is deleted.
+    </p>
+    {#if unread}
+      <p class="warn">Immich had {handoff.expected} photos selected, but only {handoff.ids.length} could be read. Select them again to include the others.</p>
+    {/if}
+
+    <h3>What counts</h3>
+    <CullOptionsFields {options} status={culler} disabled={!!busy || stacked} onChange={setOptions} />
+    <label class="force" title="Photos you took out of a stack, or whose stack you deleted, in Immich. The culler leaves them alone unless you include them here.">
+      <input type="checkbox" checked={force} disabled={!!busy || stacked} onchange={(e) => setForce(e.currentTarget.checked)} />
+      Include previously stacked pictures
+    </label>
+    {#if culler?.eyes === false}<p class="dim small">Faces, eyes and smiles are off: the culler has no face models.</p>{/if}
+    {#if culler?.people === false}<p class="dim small">People without a visible face aren't found: the culler has no people model.</p>{/if}
+
+    {#if busy}
+      <p class="progress">
+        {busy === 'preview' ? 'Checking' : busy === 'apply' ? 'Stacking' : busy === 'undo' ? 'Undoing' : 'Updating'}: {runPhase(progress)}
+      </p>
+    {/if}
+    {#if runError}<p class="err">{runError}</p>{/if}
+    {#if notice}<p class="ok">{notice}</p>{/if}
+
+    <div class="buttons">
+      {#if stacked}
+        {#if applied.length}
+          <button
+            onclick={undo}
+            disabled={!!busy || windowChanged}
+            title={windowChanged ? 'Stacks were changed in the stack window since, so this page can no longer undo its changes' : 'Undo the last change'}
+          >
+            Undo
+          </button>
+        {/if}
+        <span class="spacer"></span>
+      {:else}
+        <button onclick={preview} disabled={!!busy}>Preview</button>
+        <span class="spacer"></span>
+        <button class="primary" onclick={stack} disabled={!!busy || (!!run?.dryRun && !changes && !hasEdits(edits))}>Stack and pick the best</button>
+      {/if}
+    </div>
+  </div>
+
+  {#if run}
+    <section class="result" aria-label={stacked ? 'Stacks' : 'Preview'}>
+      <p><strong>{stacked ? 'Done' : 'Preview'}:</strong> {describeRun(run.summary && { ...run.summary, takenApart })}.</p>
+      {#if run.summary?.errors}
+        <p class="err">{plural(run.summary.errors, 'change')} in Immich failed; the culler's log has the details.</p>
+      {:else if !stacked}
+        <p class="dim">
+          {changes ? `Nothing has changed yet. Stacking makes ${plural(changes, 'change')} in Immich (stacks, tags, reject flags).` : 'Immich is already up to date.'}
+        </p>
+      {/if}
+      {#if rows.length}
+        <p class="dim small">
+          − takes a shot out of its stack; click a single photo to add it to the stack before or after it.{stacked ? ' Click a stack to compare its shots.' : ''}
+        </p>
+      {/if}
+      {#if takenApart && !run.force}
+        <div class="note">
+          <p>
+            {plural(takenApart, 'shot was', 'shots were')} left alone: their stacks were taken apart in Immich before (or they were taken out of
+            one), and the culler doesn't stack them again on its own.
           </p>
-          {#if unread}
-            <p class="warn">Immich had {handoff.expected} photos selected, but only {handoff.ids.length} could be read. Select them again to include the others.</p>
-          {/if}
-
-          <h3>What counts</h3>
-          <CullOptionsFields {options} status={culler} disabled={!!busy || stacked} onChange={setOptions} />
-          <label class="force" title="Photos you took out of a stack, or whose stack you deleted, in Immich. The culler leaves them alone unless you include them here.">
-            <input type="checkbox" checked={force} disabled={!!busy || stacked} onchange={(e) => setForce(e.currentTarget.checked)} />
-            Include previously stacked pictures
-          </label>
-          {#if culler?.eyes === false}<p class="dim small">Faces, eyes and smiles are off: the culler has no face models.</p>{/if}
-          {#if culler?.people === false}<p class="dim small">People without a visible face aren't found: the culler has no people model.</p>{/if}
-
-          {#if busy}
-            <p class="progress">
-              {busy === 'preview' ? 'Checking' : busy === 'apply' ? 'Stacking' : busy === 'undo' ? 'Undoing' : 'Updating'}: {runPhase(progress)}
-            </p>
-          {/if}
-          {#if runError}<p class="err">{runError}</p>{/if}
-          {#if notice}<p class="ok">{notice}</p>{/if}
-
-          <div class="buttons">
-            {#if stacked}
-              {#if applied.length}
-                <button
-                  onclick={undo}
-                  disabled={!!busy || windowChanged}
-                  title={windowChanged ? 'Stacks were changed in the stack window since, so this page can no longer undo its changes' : 'Undo the last change'}
-                >
-                  Undo
-                </button>
-              {/if}
-              <span class="spacer"></span>
-              <a class="button primary" href={backUrl}>Back to Immich</a>
-            {:else}
-              <button onclick={preview} disabled={!!busy}>Preview</button>
-              <span class="spacer"></span>
-              <button class="primary" onclick={stack} disabled={!!busy || (!!run?.dryRun && !changes && !hasEdits(edits))}>Stack and pick the best</button>
-            {/if}
-          </div>
+          {#if !stacked}<button onclick={includeTakenApart} disabled={!!busy}>Include them</button>{/if}
         </div>
+      {/if}
+      {#if ignored.length}
+        <p class="warn small">
+          Not done: {ignored.map((x) => `${names.get(x.frameId) ?? x.frameId} (${x.why})`).join(', ')}.
+        </p>
+      {/if}
 
-        {#if run}
-          <section class="result" aria-label={stacked ? 'Stacks' : 'Preview'}>
-            <p><strong>{stacked ? 'Done' : 'Preview'}:</strong> {describeRun(run.summary && { ...run.summary, takenApart })}.</p>
-            {#if run.summary?.errors}
-              <p class="err">{plural(run.summary.errors, 'change')} in Immich failed; the culler's log has the details.</p>
-            {:else if !stacked}
-              <p class="dim">
-                {changes ? `Nothing has changed yet. Stacking makes ${plural(changes, 'change')} in Immich (stacks, tags, reject flags).` : 'Immich is already up to date.'}
-              </p>
-            {/if}
-            {#if rows.length}
-              <p class="dim small">
-                − takes a shot out of its stack; click a single photo to add it to the stack before or after it.{stacked ? ' Click a stack to compare its shots.' : ''}
-              </p>
-            {/if}
-            {#if takenApart && !run.force}
-              <div class="note">
-                <p>
-                  {plural(takenApart, 'shot was', 'shots were')} left alone: their stacks were taken apart in Immich before (or they were taken out of
-                  one), and the culler doesn't stack them again on its own.
-                </p>
-                {#if !stacked}<button onclick={includeTakenApart} disabled={!!busy}>Include them</button>{/if}
-              </div>
-            {/if}
-            {#if ignored.length}
-              <p class="warn small">
-                Not done: {ignored.map((x) => `${names.get(x.frameId) ?? x.frameId} (${x.why})`).join(', ')}.
-              </p>
-            {/if}
+      {#if closeCalls.length}
+        <div class="note close-calls">
+          <p>
+            {plural(closeCalls.length, 'close call')}: the best and the next shot nearly tied. Worth a look before you keep the pick:
+          </p>
+          <ul>
+            {#each closeCalls as r (r.groupId)}
+              <li>
+                <button onclick={() => showStack(r.groupId)} title="Show this stack">
+                  <img use:img={thumbUrl(r.best.faceId)} alt={r.best.name} draggable="false" />
+                  <span>{clock(r.taken)} · {plural(r.shots.length, 'shot')}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
 
-            {#if closeCalls.length}
-              <div class="note close-calls">
-                <p>
-                  {plural(closeCalls.length, 'close call')}: the best and the next shot nearly tied. Worth a look before you keep the pick:
-                </p>
-                <ul>
-                  {#each closeCalls as r (r.groupId)}
-                    <li>
-                      <button onclick={() => showStack(r.groupId)} title="Show this stack">
-                        <img use:img={thumbUrl(r.best.faceId)} alt={r.best.name} draggable="false" />
-                        <span>{clock(r.taken)} · {plural(r.shots.length, 'shot')}</span>
+      {#if rows.length}
+        <ul class="rows">
+          {#each rows as r (r.kind === 'stack' ? r.groupId : `s-${r.singles[0]?.frameId}`)}
+            {#if r.kind === 'stack'}
+              <li class="row stack-row" id={`stack-${r.groupId}`} class:close={r.closeCall}>
+                <div class="lead">
+                  <button class="lead-pic" disabled={!stacked} onclick={() => (open = r.best.faceId)} title={stacked ? 'Compare the shots of this stack' : r.best.name}>
+                    <img use:img={thumbUrl(r.best.faceId)} alt={r.best.name} draggable="false" />
+                    <span class="count">{r.shots.length}</span>
+                  </button>
+                  <span class="caption">{caption(r)}</span>
+                  <span class="sub">{details(r)} · {clock(r.taken)}</span>
+                </div>
+                <ul class="shots">
+                  {#each r.shots as f (f.frameId)}
+                    {@render shot(r, f)}
+                  {/each}
+                </ul>
+              </li>
+            {:else}
+              <li class="row singles-row">
+                <span class="sub">{r.singles.length === 1 ? 'Single photo' : `${r.singles.length} single photos`} · {clock(r.taken)}</span>
+                <ul class="shots">
+                  {#each r.singles as s (s.frameId)}
+                    {@const choices = choosing === s.frameId ? stackChoices(rows, s.frameId) : null}
+                    <li class="shot single" class:pending={pending.has(s.frameId)}>
+                      <button
+                        class="pic"
+                        onclick={() => (choosing = choosing === s.frameId ? null : s.frameId)}
+                        disabled={!canEdit || s.pending || pending.has(s.frameId)}
+                        aria-expanded={choosing === s.frameId}
+                        title={s.pending ? `${s.name}: waiting for Immich's preview` : `${s.name}${s.leftAlone ? ' (taken out of a stack before)' : ''}\nClick to add it to a stack`}
+                      >
+                        <img use:img={thumbUrl(s.faceId)} alt={s.name} draggable="false" />
+                        {#if s.leftAlone}<span class="tag">taken out</span>{/if}
                       </button>
+                      {#if choices}
+                        <div class="choose" role="dialog" aria-label={`Add ${s.name} to a stack`}>
+                          <p class="small">Add {s.name} to</p>
+                          {#each [['the stack before', choices.before], ['the stack after', choices.after]] as const as [label, target] (label)}
+                            {#if target}
+                              <button onclick={() => addTo(s.frameId, target)}>
+                                <img use:img={thumbUrl(target.best.faceId)} alt="" draggable="false" />
+                                <span>{label} <span class="dim">· {plural(target.shots.length, 'shot')} · {clock(target.taken)}</span></span>
+                              </button>
+                            {/if}
+                          {/each}
+                          {#if !choices.before && !choices.after}<p class="dim small">There's no stack before or after it.</p>{/if}
+                        </div>
+                      {/if}
                     </li>
                   {/each}
                 </ul>
-              </div>
+              </li>
             {/if}
-
-            {#if rows.length}
-              <ul class="rows">
-                {#each rows as r (r.kind === 'stack' ? r.groupId : `s-${r.singles[0]?.frameId}`)}
-                  {#if r.kind === 'stack'}
-                    <li class="row stack-row" id={`stack-${r.groupId}`} class:close={r.closeCall}>
-                      <div class="lead">
-                        <button class="lead-pic" disabled={!stacked} onclick={() => (open = r.best.faceId)} title={stacked ? 'Compare the shots of this stack' : r.best.name}>
-                          <img use:img={thumbUrl(r.best.faceId)} alt={r.best.name} draggable="false" />
-                          <span class="count">{r.shots.length}</span>
-                        </button>
-                        <span class="caption">{caption(r)}</span>
-                        <span class="sub">{details(r)} · {clock(r.taken)}</span>
-                      </div>
-                      <ul class="shots">
-                        {#each r.shots as f (f.frameId)}
-                          {@render shot(r, f)}
-                        {/each}
-                      </ul>
-                    </li>
-                  {:else}
-                    <li class="row singles-row">
-                      <span class="sub">{r.singles.length === 1 ? 'Single photo' : `${r.singles.length} single photos`} · {clock(r.taken)}</span>
-                      <ul class="shots">
-                        {#each r.singles as s (s.frameId)}
-                          {@const choices = choosing === s.frameId ? stackChoices(rows, s.frameId) : null}
-                          <li class="shot single" class:pending={pending.has(s.frameId)}>
-                            <button
-                              class="pic"
-                              onclick={() => (choosing = choosing === s.frameId ? null : s.frameId)}
-                              disabled={!canEdit || s.pending || pending.has(s.frameId)}
-                              aria-expanded={choosing === s.frameId}
-                              title={s.pending ? `${s.name}: waiting for Immich's preview` : `${s.name}${s.leftAlone ? ' (taken out of a stack before)' : ''}\nClick to add it to a stack`}
-                            >
-                              <img use:img={thumbUrl(s.faceId)} alt={s.name} draggable="false" />
-                              {#if s.leftAlone}<span class="tag">taken out</span>{/if}
-                            </button>
-                            {#if choices}
-                              <div class="choose" role="dialog" aria-label={`Add ${s.name} to a stack`}>
-                                <p class="small">Add {s.name} to</p>
-                                {#each [['the stack before', choices.before], ['the stack after', choices.after]] as const as [label, target] (label)}
-                                  {#if target}
-                                    <button onclick={() => addTo(s.frameId, target)}>
-                                      <img use:img={thumbUrl(target.best.faceId)} alt="" draggable="false" />
-                                      <span>{label} <span class="dim">· {plural(target.shots.length, 'shot')} · {clock(target.taken)}</span></span>
-                                    </button>
-                                  {/if}
-                                {/each}
-                                {#if !choices.before && !choices.after}<p class="dim small">There's no stack before or after it.</p>{/if}
-                              </div>
-                            {/if}
-                          </li>
-                        {/each}
-                      </ul>
-                    </li>
-                  {/if}
-                {/each}
-              </ul>
-            {:else if !takenApart || run.force}
-              <p class="dim">No photos to show.</p>
-            {/if}
-          </section>
-        {/if}
-      </div>
-    {/if}
-  </main>
+          {/each}
+        </ul>
+      {:else if !takenApart || run.force}
+        <p class="dim">No photos to show.</p>
+      {/if}
+    </section>
+  {/if}
 </div>
 
 {#if open}
@@ -576,40 +533,8 @@
 {/if}
 
 <style>
-  .page {
-    height: 100%;
-    overflow: auto;
-    background: var(--bg-view);
-  }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 48px;
-    padding: 0 12px;
-    background: var(--panel);
-    border-bottom: 1px solid #111;
-  }
-  .back {
-    display: inline-flex;
-    padding: 6px;
-    border-radius: 4px;
-    color: var(--text);
-  }
-  .back:hover {
-    background: var(--panel-2);
-  }
-  .name {
-    color: var(--text-bright);
-    font-weight: 600;
-  }
   .dim {
     color: var(--text-dim);
-  }
-  main {
-    display: flex;
-    justify-content: center;
-    padding: 32px 16px;
   }
   .column {
     width: 960px;
@@ -647,9 +572,6 @@
   .small {
     font-size: 12px;
   }
-  a {
-    color: var(--accent);
-  }
   .button {
     display: inline-block;
     padding: 4px 10px;
@@ -671,8 +593,7 @@
     gap: 8px;
     margin-top: 14px;
   }
-  .buttons button,
-  .buttons .button {
+  .buttons button {
     padding: 6px 14px;
   }
   .spacer {
@@ -972,8 +893,7 @@
     border-radius: 3px;
   }
   @media (pointer: coarse) {
-    .buttons button,
-    .buttons .button {
+    .buttons button {
       padding: 10px 16px;
     }
     .force {
@@ -999,9 +919,6 @@
     }
   }
   @media (max-width: 499px) {
-    main {
-      padding: 16px;
-    }
     .note {
       flex-direction: column;
       align-items: stretch;

@@ -50,11 +50,12 @@ the lines to the culler's settings file ([Your picks](culler.md#your-picks)).
 
 ## From Immich's selection
 
-Select two photos or more in Immich (in the timeline, an album or a person's page) and click
-**Auto-stack** (a stack of photos with a star) in the selection bar. It opens a page for those
-photos with the same checkboxes as **Auto-stack…** in the editor.
-
-![The Auto-stack button in Immich's selection bar](images/stacking/immich-auto-stack.jpg)
+Select photos in Immich (in the timeline, an album or a person's page) and click **Cull with
+immich-raw** in the selection bar. It opens the [cull view](cull.md); its **✦ Stacks** view is
+auto-stack, with the same checkboxes as **Auto-stack…** in the editor. What it proposes or did
+also shows on the photos in the cull view's grid, loupe and compare (see
+[the cull view → AI](cull.md#ai-stacks-best-shots-and-marks)). Old links to the auto-stack page
+open the cull view on Stacks.
 
 - **Preview** shows the result and changes nothing. Every stack is a row, with its preferred shot
   large and all its shots beside it. Single photos come between the stacks, all in the order taken.
