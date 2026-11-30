@@ -2,17 +2,15 @@
 // - in the asset viewer: "Edit RAW" ("Edit" on a photo that has no RAW) and, for photos in a
 //   culler stack, "Compare stack" (the editor's stack window);
 // - in the toolbar shown while photos are selected: "Export" (the editor's export page),
-//   "Auto-stack" (two or more photos, where the culler serves this user), "Geotag" (positions
-//   from GPS tracks) and "Cull" (the cull view).
+//   "Geotag" (positions from GPS tracks) and "Cull" (the cull view, with the culler's auto-stack
+//   in it).
 // Loaded into Immich's page by immich-plugin-loader (/immich-raw/inject.js). Without the loader
 // (this container's own pass-through) registerPlugin starts the runtime bundled with the kit.
 // The runtime places the buttons, keeps them across Immich's re-renders, leaves out shared
 // links, trash and the locked folder, and reads the full selection.
 import { withHandoff } from '@immich-frontend-plugins/kit/handoff';
 import { openPluginPage } from '@immich-frontend-plugins/kit/pwa';
-import { refreshPlugin, registerPlugin, type ClickContext, type SelectedAssets, type ViewerRoute } from '@immich-frontend-plugins/kit/register';
-import { serviceAvailable } from '@immich-frontend-plugins/kit/services';
-import { createCullerCheck } from './culler.ts';
+import { registerPlugin, type ClickContext, type SelectedAssets, type ViewerRoute } from '@immich-frontend-plugins/kit/register';
 import { HANDOFF_PREFIX } from './handoff.ts';
 import { createEditTargetResolver } from './raw.ts';
 import { editorUrl, stackPageUrl } from './routes.ts';
@@ -34,10 +32,6 @@ const STACK_ICON_PATH =
 const EXPORT_ICON_PATH =
   'M12,1L8,5H11V14H13V5H16M18,23H6C4.89,23 4,22.1 4,21V9A2,2 0 0,1 6,7H9V9H6V21H18V9H15V7H18A2,2 0 0,1 20,9V21A2,2 0 0,1 18,23Z';
 
-// Material Design Icons "star-box-multiple-outline" (Apache-2.0): a stack of photos, the best starred.
-const CULL_ICON_PATH =
-  'M4 6V20H18V22H3C2.4 22 2 21.6 2 21V6H4M12.1 10.6L10.2 8.8L12.8 8.4L14 6L15.2 8.4L17.8 8.8L15.9 10.7L16.3 13.3L14 12L11.6 13.2L12.1 10.6M8 2H20C21.11 2 22 2.9 22 4V16C22 17.11 21.11 18 20 18H8C6.9 18 6 17.11 6 16V4C6 2.9 6.9 2 8 2M8 4V16H20V4H8Z';
-
 // Material Design Icons "map-marker" (Apache-2.0).
 const GEOTAG_ICON_PATH =
   'M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z';
@@ -48,7 +42,6 @@ const REVIEW_ICON_PATH =
 
 const editTarget = createEditTargetResolver();
 const inCullerStack = createCullerStackResolver(CULLER_API);
-const cullerServesUser = createCullerCheck(CULLER_API);
 
 /** The page Immich is on, to come back to from the editor. */
 const returnPath = () => location.pathname + location.search;
@@ -57,16 +50,6 @@ async function editHref(route: ViewerRoute): Promise<string> {
   const t = await editTarget(route.assetId);
   if (!t) throw new Error('no edit target');
   return editorUrl(EDITOR_BASE, t.sourceId, route.context, returnPath(), t.copyId);
-}
-
-/** Whether the culler works for this user. The loader's health check (when there is a loader) saves the request while it is down. */
-let lastCuller: boolean | null = null;
-async function cullerAvailable(): Promise<boolean> {
-  const ok = (await serviceAvailable(NAME, 'culler')) !== false && (await cullerServesUser());
-  // A changed answer (the culler came up, or another user logged in) asks the buttons again.
-  if (lastCuller !== null && ok !== lastCuller) refreshPlugin(NAME);
-  lastCuller = ok;
-  return ok;
 }
 
 /** Opens an editor page (`?<param>=<handoff key>`) for the selected photos. */
@@ -115,28 +98,19 @@ registerPlugin({
       onClick: openWith('export'),
     },
     {
-      id: 'auto-stack',
-      label: 'Auto-stack and pick the best',
-      title: 'Auto-stack with immich-raw: stacks similar photos of the selection and picks the best of each (you choose what counts first)',
-      icon: CULL_ICON_PATH,
-      order: 11,
-      visible: async (ctx) => ctx.count >= 2 && (await cullerAvailable()),
-      onClick: openWith('cull'),
-    },
-    {
       id: 'geotag',
       label: 'Geotag with immich-raw',
       title: 'Geotag with immich-raw: positions for the selected photos from GPS tracks (GPX, KML, TCX)',
       icon: GEOTAG_ICON_PATH,
-      order: 12,
+      order: 11,
       onClick: openWith('geotag'),
     },
     {
       id: 'review',
       label: 'Cull with immich-raw',
-      title: 'Cull with immich-raw: look through the selected photos, pick, reject, and review the ones marked for deletion',
+      title: 'Cull with immich-raw: look through the selected photos, pick, reject and star them, let the AI stack bursts and pick the best (with the culler), and review the ones marked for deletion',
       icon: REVIEW_ICON_PATH,
-      order: 13,
+      order: 12,
       onClick: openWith('review'),
     },
   ],

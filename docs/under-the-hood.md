@@ -17,8 +17,8 @@ and no photo is sent anywhere else: the AI models are downloaded to the browser 
   on the page:
   - Edit RAW in the photo viewer;
   - Compare stack there, for photos in a stack the culler made;
-  - in the bar shown while photos are selected, Export, Geotag, Cull and, with the culler,
-    Auto-stack. A click opens the page in the same tab; Shift, Ctrl or Cmd opens a new one.
+  - in the bar shown while photos are selected, Export, Geotag and Cull. A click opens the page
+    in the same tab; Shift, Ctrl or Cmd opens a new one.
 
   To find out which photos are selected (Immich keeps only those on screen in the page), the
   runtime presses Immich's download shortcut (Shift+D) and catches the request, so nothing is

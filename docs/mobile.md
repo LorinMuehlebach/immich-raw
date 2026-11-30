@@ -24,7 +24,7 @@ or the install button in the address bar of Chrome and Edge. The browser offers 
 ([Installation → Requirements](installation.md#requirements)). The editor then opens in the app's window too, with no
 browser bar around it:
 - **Edit RAW** opens the editor in the app, and its **Back to Immich** button (or Esc) goes back;
-- **Export** and **Auto-stack** in the selection bar open their pages in the app as well, not in a
+- **Export** and **Cull** in the selection bar open their pages in the app as well, not in a
   new browser tab (in a browser tab they still open a new one);
 - the app's title bar turns dark while the editor is open.
 

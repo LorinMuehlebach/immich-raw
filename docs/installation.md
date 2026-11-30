@@ -219,7 +219,7 @@ The culler groups bursts and similar shots into Immich stacks and puts the best 
 on top. It tags the others with the reason they lost: lighting, blur or closed eyes. It works on
 RAWs, JPEGs and RAW + JPEG pairs. It sorts new uploads automatically. You can also run it on a day
 or an album from the editor's filmstrip (**Auto-stack…**), or on photos selected in Immich
-(**Auto-stack** in the selection bar), with a preview first and undo afterwards.
+(**Auto cull** in the cull view), with undo afterwards.
 The **stack window** (the number on a stack in the filmstrip, or **Compare stack** in Immich's photo
 viewer) shows a stack's shots one at a time with what the culler measured; pick the one you prefer
 and move the others to Immich's trash. How to use it, with pictures:
