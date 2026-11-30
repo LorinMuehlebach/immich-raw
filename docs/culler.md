@@ -126,8 +126,8 @@ Code: [services/culler/](../services/culler/).
 
 The checks above compare the shots of a burst with each other. Marks judge every photo on its own,
 also single photos and every shot of a burst where all of them are bad. A mark is only a tag,
-`Culling/Delete?/…`: nothing is trashed. Search Immich for the tag, check the photos, and trash
-them yourself.
+`Culling/Delete?/…`: nothing is trashed. Check them in the [cull view](cull.md#marked-for-deletion)
+(or search Immich for the tag) and trash them yourself.
 
 | Mark | When | Tag |
 |---|---|---|

@@ -6,11 +6,11 @@
 // "Geotag" button (the editor's geotag page: positions from GPS tracks).
 // Loaded into Immich's page by the reverse proxy (/immich-raw/inject.js) or as a userscript.
 import { createCullerCheck } from './culler.ts';
-import { HANDOFF_PREFIX, cullPageUrl, exportPageUrl, geotagPageUrl, newHandoffKey, staleHandoffKeys, type SelectionHandoff } from './handoff.ts';
+import { HANDOFF_PREFIX, cullPageUrl, exportPageUrl, geotagPageUrl, newHandoffKey, reviewPageUrl, staleHandoffKeys, type SelectionHandoff } from './handoff.ts';
 import { createEditTargetResolver, type EditTarget } from './raw.ts';
 import { editorUrl, isExcludedPath, isInstalledApp, pageContext, parseViewerRoute, stackPageUrl, type ViewerRoute } from './routes.ts';
 import { captureSelectedIds, installDownloadCatcher, selectedCount, selectionBar, visibleSelectedIds } from './selection.ts';
-import { ACTIONS_SELECTOR, BUTTON_ATTR, CULL_BUTTON_ATTR, EXPORT_BUTTON_ATTR, GEOTAG_BUTTON_ATTR, STACK_BUTTON_ATTR } from './selectors.ts';
+import { ACTIONS_SELECTOR, BUTTON_ATTR, CULL_BUTTON_ATTR, EXPORT_BUTTON_ATTR, GEOTAG_BUTTON_ATTR, REVIEW_BUTTON_ATTR, STACK_BUTTON_ATTR } from './selectors.ts';
 import { createCullerStackResolver } from './stack.ts';
 
 // The userscript build declares this at the top of the file so users can change it.
@@ -42,6 +42,10 @@ const CULL_ICON_PATH =
 // Material Design Icons "map-marker" (Apache-2.0).
 const GEOTAG_ICON_PATH =
   'M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z';
+
+// An image with a check mark, after Material Design Icons "image-check-outline" (Apache-2.0).
+const REVIEW_ICON_PATH =
+  'M21,9V19A2,2 0 0,1 19,21H5A2,2 0 0,1 3,19V5A2,2 0 0,1 5,3H15V5H5V19H19V9H21M7,15L10,11L12,13.5L15,10L18,15H7M21.5,2.5L17.5,6.5L15.5,4.5L14.5,5.5L17.5,8.5L22.5,3.5L21.5,2.5Z';
 
 /** A round icon button styled like `ref` (one of Immich's own). */
 function iconButton(ref: Element | null | undefined, label: string, iconPath: string): HTMLButtonElement {
@@ -157,6 +161,16 @@ const createCullButton = (group: Element) =>
     cullPageUrl,
   );
 
+const createReviewButton = (group: Element) =>
+  selectionButton(
+    group,
+    REVIEW_BUTTON_ATTR,
+    'Cull with immich-raw',
+    'Cull with immich-raw: look through the selected photos, pick, reject, and review the ones marked for deletion',
+    REVIEW_ICON_PATH,
+    reviewPageUrl,
+  );
+
 const createGeotagButton = (group: Element) =>
   selectionButton(
     group,
@@ -233,6 +247,12 @@ function install() {
       const exportButton = group.querySelector(`[${EXPORT_BUTTON_ATTR}]`);
       if (exportButton) exportButton.after(createGeotagButton(group));
       else group.prepend(createGeotagButton(group));
+    }
+    removeButtons(REVIEW_BUTTON_ATTR, inGroup);
+    if (group && !group.querySelector(`[${REVIEW_BUTTON_ATTR}]`)) {
+      const geotagButton = group.querySelector(`[${GEOTAG_BUTTON_ATTR}]`);
+      if (geotagButton) geotagButton.after(createReviewButton(group));
+      else group.prepend(createReviewButton(group));
     }
 
     // Auto-stack: two photos or more, and only where the culler works for this user (asked in

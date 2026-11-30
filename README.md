@@ -39,6 +39,8 @@ Each feature has a guide with screenshots.
 - **[Stacking and best pick](docs/stacking.md)** (optional culler): bursts and re-takes stacked
   with the best shot in front, the others tagged with why they lost, exposure brackets kept whole
   and close calls marked; from the editor or from Immich's selection.
+- **[Cull view](docs/cull.md):** look through photos selected in Immich (grid, loupe, compare),
+  pick, reject and star them by key, and review and trash the ones marked for deletion.
 - **[Geotagging](docs/geotag.md):** positions for photos selected in Immich from GPS tracks (GPX,
   KML, TCX), with the camera's time zone and clock taken into account.
 - **[HDR](docs/hdr.md):** merge an exposure bracket into one HDR DNG, aligned and deghosted, stacked

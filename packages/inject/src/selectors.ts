@@ -13,5 +13,7 @@ export const EXPORT_BUTTON_ATTR = 'data-raw-editor-export';
 export const CULL_BUTTON_ATTR = 'data-raw-editor-cull';
 /** Marks our geotag button in the selection toolbar. */
 export const GEOTAG_BUTTON_ATTR = 'data-raw-editor-geotag';
+/** Marks our cull view button in the selection toolbar. */
+export const REVIEW_BUTTON_ATTR = 'data-raw-editor-review';
 /** Marks our "Compare stack" button in the asset viewer. */
 export const STACK_BUTTON_ATTR = 'data-raw-editor-stack';

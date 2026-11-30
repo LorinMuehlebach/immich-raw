@@ -1,5 +1,5 @@
 // How Immich's selection buttons hand the selected photos to an editor page (export: ?export=<key>,
-// auto-stack: ?cull=<key>, geotag: ?geotag=<key>): the asset ids go into localStorage (Immich and the editor share the
+// auto-stack: ?cull=<key>, geotag: ?geotag=<key>, cull view: ?review=<key>): the asset ids go into localStorage (Immich and the editor share the
 // origin) under a one-off key. A URL would be too long for thousands of ids.
 
 // Both pages use it (the name is older than the auto-stack page).
@@ -26,6 +26,8 @@ export const exportPageUrl = (base: string, key: string): string => pageUrl(base
 export const cullPageUrl = (base: string, key: string): string => pageUrl(base, 'cull', key);
 /** The geotag page: positions from GPS tracks for the selected photos. */
 export const geotagPageUrl = (base: string, key: string): string => pageUrl(base, 'geotag', key);
+/** The cull view: look through the selected photos, flag them, review and trash what is marked. */
+export const reviewPageUrl = (base: string, key: string): string => pageUrl(base, 'review', key);
 
 export function newHandoffKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(9));

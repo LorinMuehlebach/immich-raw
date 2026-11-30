@@ -29,6 +29,8 @@ photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checko
 - `node e2e/probe-geotag.mjs [screenshot.png]`: the geotag page with a mocked Immich API.
 - `node e2e/probe-depth.mjs [mask.png] [lens-blur.png]`: Depth Range masks and Lens Blur with the
   real depth model (downloaded from Hugging Face once) on a DNG made from a docs screenshot.
+- `node e2e/probe-review.mjs [screenshot.png]`: the cull view with a mocked Immich (captures,
+  keys, keep, marks, trash and undo).
 - `node e2e/probe-denoise.mjs [screenshot.png]`: AI Denoise with the real model on a noisy DNG made
   the same way (about a minute on the CPU).
 - `node e2e/smoke.mjs <out-dir>`: end-to-end test (open, edit, save, export, reopen, re-save).

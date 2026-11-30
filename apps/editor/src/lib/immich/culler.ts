@@ -93,6 +93,14 @@ export interface ReportFrame {
   metrics: CullMetrics;
   /** The user added it to this stack. */
   joined?: boolean;
+  /** Marked for deletion on its own (too dark, too bright, unsharp); see docs/culler.md. */
+  mark?: ReportMark | null;
+}
+
+/** A mark for deletion in a run's report. */
+export interface ReportMark {
+  reason: 'dark' | 'bright' | 'unsharp';
+  metrics: Record<string, unknown>;
 }
 
 /** A shot of the run's photos that is in no stack. */
@@ -106,6 +114,7 @@ export interface ReportSingle {
   leftAlone: string | null;
   /** Immich hasn't made its preview yet. */
   pending: boolean;
+  mark?: ReportMark | null;
 }
 
 /** The user's own changes to the stacks: shots taken out of their stack, shots added to one (by the
