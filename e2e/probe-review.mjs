@@ -297,6 +297,15 @@ try {
   await ai.keyboard.press('c');
   const reopened = await paneNames();
   check('R compares against another shot; compare opens on the best again', swapped.join() === 'DSC5.JPG,DSC4.JPG' && afterSwap.join() === 'DSC5.JPG,DSC3.JPG' && reopened[0] === 'DSC4.JPG', { swapped, afterSwap, reopened });
+  const leftThumb = await ai.locator('.stackcol .shot.left').getAttribute('aria-label');
+  const rightThumb = await ai.locator('.stackcol .shot.current').getAttribute('aria-label');
+  check('the stack column shows which shots are compared, left and right', /DSC4/.test(leftThumb ?? '') && /DSC3/.test(rightThumb ?? '') && (await ai.locator('.stackcol .side-tag').count()) === 2, { leftThumb, rightThumb });
+  await ai.keyboard.press('z');
+  await ai.keyboard.press('ArrowDown');
+  const zoom = await ai.locator('.stage .pane .frame img').evaluateAll((is) => is.map((i) => i.style.transform));
+  check('a zoom stays on when the shot changes', zoom.length === 2 && zoom.every((t) => t === 'scale(3)'), zoom);
+  await ai.keyboard.press('z');
+  await ai.keyboard.press('ArrowUp');
   if (reopened[1] !== 'DSC5.JPG') await ai.keyboard.press('ArrowDown');
   await ai.keyboard.press('g');
   await ai.keyboard.press('ArrowUp');

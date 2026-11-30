@@ -332,8 +332,8 @@
 
   /** Shows this shot (and remembers it as the one its stack shows). */
   function show(id: string) {
+    // A zoom stays on (at the same spot) from one photo to the next, to compare details.
     currentId = id;
-    zoomed = false;
     const e = entryOf.get(id);
     if (e && e.shots.length > 1) front = { ...front, [e.key]: id };
   }
@@ -667,10 +667,12 @@
             <ol class="shots">
               {#each e.shots as s, k (s.capture.id)}
                 {@const sb = s.ai ? badgeFor(s.ai) : null}
+                {@const cmp = view === 'compare' && reference ? (s === pair[0] ? 'left' : s === pair[1] ? 'right' : null) : null}
                 <li>
-                  <button class="shot" class:current={s === current} class:dimmed={s.tags.rejected || s.ai?.role === 'rejected'} onclick={() => show(s.capture.id)} aria-label={`${k + 1} of ${e.shots.length}: ${s.capture.name}`}>
+                  <button class="shot" class:current={cmp ? cmp === 'right' : s === current} class:left={cmp === 'left'} class:dimmed={s.tags.rejected || s.ai?.role === 'rejected'} onclick={() => show(s.capture.id)} aria-label={`${k + 1} of ${e.shots.length}: ${s.capture.name}`}>
                     <img src={thumbUrl(s.capture.showId)} alt="" loading="lazy" draggable="false" />
-                    <span class="shot-tag">{k + 1}{sb ? ` ${sb.icon}` : ''}{view === 'compare' && s === reference ? ' ◧' : ''}{s.capture.favorite ? ' ♥' : ''}{markOf(s) ? ' 🗑' : ''}</span>
+                    {#if cmp}<span class="side-tag {cmp}">{cmp === 'left' ? '◧ left' : 'right ◨'}</span>{/if}
+                    <span class="shot-tag">{k + 1}{sb ? ` ${sb.icon}` : ''}{s.capture.favorite ? ' ♥' : ''}{markOf(s) ? ' 🗑' : ''}</span>
                   </button>
                 </li>
               {/each}
@@ -1017,6 +1019,22 @@
   .shot.current {
     border-color: var(--accent, #4a90d9);
   }
+  .shot.left {
+    border-color: #e0a040;
+  }
+  .side-tag {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    font-size: 11px;
+    border-radius: 3px;
+    padding: 0 4px;
+    color: #fff;
+    background: var(--accent, #4a90d9);
+  }
+  .side-tag.left {
+    background: #b57a1f;
+  }
   .shot.dimmed img {
     opacity: 0.45;
   }
@@ -1172,6 +1190,10 @@
   }
   .histo span.edge {
     background: #e66;
+  }
+  .stage.two .pane:first-child:not(.active) .frame {
+    outline: 2px solid #e0a040;
+    outline-offset: -2px;
   }
   .pane.active .frame {
     outline: 2px solid var(--accent, #4a90d9);

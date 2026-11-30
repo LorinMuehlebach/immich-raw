@@ -18,8 +18,10 @@ weak shots aside and marks photos to delete, in one step, and its verdicts show 
   shows two side by side, at the same size: in a stack, its best stays on the left and ↑ ↓ change
   the shot on the right; elsewhere, the photo and the next one. **R** (or **◧ Compare against**
   in the stack column) compares against the shot on the right instead: it goes to the left, and
-  the one there to the right. Compare opens on the best again each time. Z, or a click on the photo, zooms in (3×) at that point, on
-  Immich's full-size image (on both photos when comparing).
+  the one there to the right. Compare opens on the best again each time. The stack column marks the
+  two shots compared: ◧ left (orange) and right ◨ (blue). Z, or a click on the photo, zooms in (3×) at that point, on
+  Immich's full-size image (on both photos when comparing). The zoom stays on, at the same spot,
+  when you go to another shot, to compare details; Z or Esc zooms out.
 - **Histogram and clipping:** the loupe shows the brightness histogram of Immich's preview. J
   shows the clipped parts on the photo: red blown, blue black.
 
