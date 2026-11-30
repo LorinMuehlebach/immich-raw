@@ -61,6 +61,19 @@ try {
   check('removes most of the noise in the sky', after < before * 0.5, JSON.stringify({ before, after }));
   const notice = await page.evaluate(() => globalThis.__editor.notice ?? '');
   check('the notice names the file', /noisy-denoised\.jpg/.test(notice), notice);
+
+  // Preview a detail: a 128 px patch, run as one 192 px tile (SCUNet takes multiples of 64 only).
+  await page.getByRole('button', { name: 'Preview a detail' }).click();
+  await page.waitForFunction(() => {
+    const up = globalThis.__editor.upscale;
+    return up.preview || up.previewError;
+  }, null, { timeout: 300000 });
+  const preview = await page.evaluate(() => {
+    const up = globalThis.__editor.upscale;
+    const p = up.preview;
+    return { error: up.previewError, w: p?.after.width, h: p?.after.height, bw: p?.before.width };
+  });
+  check('the detail preview runs', !preview.error && preview.w === preview.bw && preview.w === 128, JSON.stringify(preview));
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
 } finally {
   await browser.close();

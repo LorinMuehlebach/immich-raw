@@ -182,6 +182,12 @@ describe('Denoise', () => {
   });
 
   it('refuses to enlarge with it', async () => {
-    await expect(upscaleImage(noise(8, 8), upscaler('denoise', 1), 2, 32, fakeModel(1))).rejects.toThrow('up to 1x');
+    await expect(upscaleImage(noise(8, 8), upscaler('denoise', 1), 2, 64, fakeModel(1))).rejects.toThrow('up to 1x');
+  });
+
+  it('refuses tiles that are no multiple of 64', async () => {
+    await expect(upscaleImage(noise(8, 8), upscaler('denoise', 1), 1, 160, fakeModel(1))).rejects.toThrow('multiples of 64');
+    const out = await upscaleImage(noise(40, 30), upscaler('denoise', 1), 1, 64, fakeModel(1));
+    expect([out.width, out.height]).toEqual([40, 30]);
   });
 });

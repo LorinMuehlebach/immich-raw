@@ -152,7 +152,7 @@ import { clampZoom, panBy, viewScale, zoomAnchored, zoomTo, type Frame, type Zoo
 import { AiMasks } from './ai-masks.svelte.ts';
 import { MaskEditor, READ_ONLY_NOTICE, initialMaskUi, type MaskUi } from './mask-editor.ts';
 import { aiClient, aiConsent, imageToMask } from '../ai.svelte.ts';
-import { CANCELLED, tileSide, upscaler, type Progress, type UpscaleScale, type UpscaleStyle, type UpscaleTask } from '@immich-raw/ai';
+import { CANCELLED, previewSide, tileSide, upscaler, type Progress, type UpscaleScale, type UpscaleStyle, type UpscaleTask } from '@immich-raw/ai';
 import { saveUpscaled, type UpscaleSaveStep } from '../immich/save-upscaled.ts';
 import { PATCH, UpscaleState } from './upscale.svelte.ts';
 import { UPSCALE_QUALITY, checkUpscale, formatDuration, runLabel, upscaledDownloadName, type UpscaleCheck } from './upscale.ts';
@@ -3084,7 +3084,7 @@ export class Editor {
     try {
       const backend = await up.loadBackend();
       const u = upscaler(s.style, s.scale);
-      const side = u.fixedSide ?? PATCH + 2 * u.pad;
+      const side = previewSide(u, PATCH);
       const seconds = (side * side * up.rate(s.style)) / 1e6;
       if (!backend.gpu && seconds > 60) throw new Error(`Without a GPU the ${s.style} preview would take ${formatDuration(seconds)}. Try Sharp, or open the editor over HTTPS or on localhost.`);
       up.previewStatus = this.fullImage ? 'Rendering…' : 'Loading full resolution…';
