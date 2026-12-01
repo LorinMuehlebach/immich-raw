@@ -45,6 +45,7 @@ def client(tmp_path):
     auth = Authenticator("http://immich", lambda: service.owner_id, transport=httpx.MockTransport(immich_users))
     with TestClient(create_app(service, auth)) as c:
         c.immich = immich
+        c.service = service
         yield c
     service.stop()
 
@@ -247,3 +248,20 @@ def test_webhook_needs_the_secret(client):
     assert client.post(f"{BASE}/hooks/immich", json={}, headers={"X-Culler-Secret": "nope"}).status_code == 404
     payload = {"trigger": "AssetCreate", "data": {"asset": {"id": "x", "ownerId": "owner"}}}
     assert client.post(f"{BASE}/hooks/immich", json=payload, headers={"X-Culler-Secret": "s3cret"}).status_code == 204
+
+
+def test_a_run_lists_the_photos_measured_so_far(client):
+    rid = client.post(
+        f"{BASE}/runs",
+        json={"scope": {"kind": "day", "date": "2024-05-01"}, "dryRun": True},
+        cookies=OWNER,
+        headers=WRITE,
+    ).json()["runId"]
+    done = wait(client, rid)
+    assert "partial" not in done
+    # Once done, nothing is kept: the report has the final word.
+    assert client.get(f"{BASE}/runs/{rid}?since=0", cookies=OWNER).json()["partial"] == {"items": [], "next": 0}
+    # While running: the items after `since`, and where to go on from.
+    client.service._partials[rid] = [{"frameId": "a"}, {"frameId": "b"}, {"frameId": "c"}]
+    r = client.get(f"{BASE}/runs/{rid}?since=1", cookies=OWNER).json()["partial"]
+    assert r == {"items": [{"frameId": "b"}, {"frameId": "c"}], "next": 3}

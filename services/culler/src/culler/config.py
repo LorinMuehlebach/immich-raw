@@ -224,6 +224,8 @@ class Config:
     base_path: str = "/immich-raw/culler"
     webhook_secret: str = field(default="", repr=False)
     threads: int = 2
+    # Log how long each step of a run took, and add it to the run's report (timing.py).
+    timing: bool = False
     grouping: GroupingConfig = field(default_factory=GroupingConfig)
     brackets: BracketsConfig = field(default_factory=BracketsConfig)
     lighting: LightingConfig = field(default_factory=LightingConfig)
@@ -336,6 +338,8 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         simple["port"] = int(env["CULLER_PORT"])
     if env.get("CULLER_THREADS"):
         simple["threads"] = max(1, int(env["CULLER_THREADS"]))
+    if env.get("CULLER_TIMING"):
+        simple["timing"] = _env_bool(env["CULLER_TIMING"])
     cfg = replace(cfg, **simple)
 
     watcher: dict[str, Any] = {}

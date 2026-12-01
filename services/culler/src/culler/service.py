@@ -54,6 +54,9 @@ class Service:
         self.owner_id: str | None = None
         self.owner_email: str | None = None
         self._jobs: queue.Queue = queue.Queue()
+        # The running run's photos measured so far (Runner.run's `partial`), until it ends.
+        self._partials: dict[str, list[dict[str, Any]]] = {}
+        self._partials_lock = threading.Lock()
         self._worker = threading.Thread(target=self._work, name="worker", daemon=True)
         self.watcher = Watcher(
             cfg.watcher, self.client, self.store, lambda scope, dry: self.submit_run(scope, dry, None, "watcher")
@@ -163,6 +166,10 @@ class Service:
             def progress(phase: str, done: int, total: int, rid: str = rid) -> None:
                 self.store.update_run(rid, phase=phase, done=done, total=total)
 
+            def partial(item: dict[str, Any], rid: str = rid) -> None:
+                with self._partials_lock:
+                    self._partials.setdefault(rid, []).append(item)
+
             try:
                 if job.kind == "run":
                     if job.before:
@@ -176,6 +183,7 @@ class Service:
                         release=job.release,
                         edits=job.edits,
                         progress=progress,
+                        partial=partial,
                     )
                     if job.after:
                         job.after()
@@ -187,6 +195,21 @@ class Service:
             except Exception as e:
                 log.exception("run %s failed", rid)
                 self.store.update_run(rid, status="failed", phase=None, error=str(e), finished_at=utcnow())
+            finally:
+                with self._partials_lock:
+                    self._partials.pop(rid, None)
+
+    def run(self, run_id: str, since: int | None = None) -> dict[str, Any] | None:
+        """The stored run; with `since`, while it runs, also `partial`: the photos measured or
+        scored after the first `since` (`items`), and where to go on from (`next`)."""
+        run = self.store.run(run_id)
+        if run is None or since is None:
+            return run
+        with self._partials_lock:
+            items = list(self._partials.get(run_id, ()))
+        since = max(0, since)
+        run["partial"] = {"items": items[since:], "next": max(since, len(items))}
+        return run
 
     # --- reading --------------------------------------------------------------------------------------
     def lookup(self, ids: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:

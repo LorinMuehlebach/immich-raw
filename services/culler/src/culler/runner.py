@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 import uuid
 from collections import Counter, deque
 from collections.abc import Callable
@@ -45,8 +46,9 @@ from culler.planner import (
     snapshot_before,
     tag_value,
 )
-from culler.ranking import dismiss_uninteresting, rank_brackets, rank_group, survivors
+from culler.ranking import dismiss_uninteresting, measured_metrics, rank_brackets, rank_group, survivors
 from culler.store import FrameFlags, Store, utcnow
+from culler.timing import Timings, format_timing
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +59,8 @@ BASE_FILTER: dict[str, Any] = {
 }
 DAY_MARGIN = timedelta(hours=14)  # local dates can be up to 14 h away from UTC
 DOWNLOAD_AHEAD = 6
+# Each photo's own results while a run still measures and scores (see Runner.run's `partial`).
+Partial = Callable[[dict[str, Any]], None]
 
 Progress = Callable[[str, int, int], None]
 
@@ -182,6 +186,9 @@ class Runner:
         self.store = store
         self._analyzer_factory = analyzer
         self._analyzers: dict[str, Analyzer] = {}
+        # The current run's timings (on with the `timing` setting); see timing.py.
+        self.timings = Timings()
+        self._partial: Partial | None = None
 
     def close(self) -> None:
         for a in self._analyzers.values():
@@ -207,7 +214,9 @@ class Runner:
         key = repr(cfg.analysis_dict())
         if key not in self._analyzers:
             self._analyzers[key] = self._analyzer_factory(cfg)
-        return self._analyzers[key]
+        analyzer = self._analyzers[key]
+        analyzer.timings = self.timings
+        return analyzer
 
     # --- finding photos -----------------------------------------------------------------------------------
     def _search(self, extra: dict[str, Any]) -> list[dict]:
@@ -290,12 +299,16 @@ class Runner:
         cfg: Config,
         progress: Progress | None,
         linked: frozenset[str] | set[str] = frozenset(),
+        fresh: bool = False,
     ) -> tuple[dict[str, Features], list[str]]:
         """Features for frames that have a neighbour in time (others can't be stacked), for the
         frames in `linked` (the user added them to a stack, or such a stack is theirs), and with
         marks for deletion on singles (`marks.singles`) for every frame. Returns (features by
-        frame id, frame ids still waiting for Immich's preview)."""
+        frame id, frame ids still waiting for Immich's preview). `fresh`: measure again, ignoring
+        cached features (to time it)."""
+        started = time.perf_counter()
         analyzer = self.analyzer(cfg)
+        t = self.timings
         jobs: list[tuple[Frame, Asset, str]] = []
         singles = cfg.marks.enabled and cfg.marks.singles
         for chain in split_chains(frames, cfg.grouping):
@@ -327,9 +340,13 @@ class Runner:
             if not a.thumbhash:
                 pending.append(f.id)
                 continue
-            cached = self.store.features(a.id, analyzer.cache_key, a.thumbhash)
+            cached = None if fresh else self.store.features(a.id, analyzer.cache_key, a.thumbhash)
             if cached is not None:
                 out[f.id] = cached
+                t.count("cached")
+                self._measured(f, cached, cfg)
+            elif fresh:
+                todo.append((f, a, source, None))
             else:
                 old = next(
                     (o for k in analyzer.upgradable_keys if (o := self.store.features(a.id, k, a.thumbhash))), None
@@ -341,7 +358,8 @@ class Runner:
         def fetch(a: Asset, source: str, preview_only: bool) -> tuple[bytes | None, Path | None]:
             """Immich's preview, and for RAW frames the RAW file (a temp file the caller deletes)."""
             try:
-                data = self.client.thumbnail(a.id, "preview")
+                with t.step("measure/download preview"):
+                    data = self.client.thumbnail(a.id, "preview")
             except ImmichError as e:
                 log.warning("preview of %s: %s", a.name, e)
                 return None, None
@@ -351,7 +369,8 @@ class Runner:
             os.close(fd)
             path = Path(name)
             try:
-                self.client.original(a.id, path)
+                with t.step("measure/download RAW file"):
+                    self.client.original(a.id, path)
             except ImmichError as e:
                 log.warning("RAW file of %s: %s; measuring its preview", a.name, e)
                 path.unlink(missing_ok=True)
@@ -362,6 +381,7 @@ class Runner:
         total = len(jobs) - len(pending)
         if progress:
             progress("measuring", done, total)
+        t.add("measure/look up the cache", time.perf_counter() - started)
         with ThreadPoolExecutor(max_workers=4) as pool:
             queue: deque = deque()
             it = iter(todo)
@@ -374,28 +394,44 @@ class Runner:
                 nxt = next(it, None)
                 if nxt:
                     queue.append((nxt, pool.submit(fetch, nxt[1], nxt[2], nxt[3] is not None)))
-                data, raw_path = fut.result()
+                with t.step("measure/wait for downloads"):
+                    data, raw_path = fut.result()
                 try:
                     if data is not None and old is not None:
                         feats = analyzer.upgrade(old, data)
-                        self.store.put_features(feats, analyzer.cache_key, a.thumbhash)
+                        with t.step("measure/save"):
+                            self.store.put_features(feats, analyzer.cache_key, a.thumbhash)
                         out[f.id] = feats
+                        t.count("upgraded")
+                        self._measured(f, feats, cfg)
                     elif data is not None:
                         feats = analyzer.analyse(data, a.id, source, raw_path)
-                        self.store.put_features(feats, analyzer.cache_key, a.thumbhash)
+                        with t.step("measure/save"):
+                            self.store.put_features(feats, analyzer.cache_key, a.thumbhash)
                         out[f.id] = feats
+                        t.count("measured")
+                        self._measured(f, feats, cfg)
+                        if raw_path:
+                            t.count("with RAW file")
                 except Exception:
                     log.exception("could not analyse %s", a.name)
                 finally:
                     if raw_path:
-                        raw_path.unlink(missing_ok=True)
+                        with t.step("measure/delete RAW file"):
+                            raw_path.unlink(missing_ok=True)
                 done += 1
                 if progress:
                     progress("measuring", done, total)
         return out, pending
 
     def score_aesthetic(
-        self, frame_ids: list[str], features: dict[str, Features], live: Live, cfg: Config, progress: Progress | None
+        self,
+        frame_ids: list[str],
+        features: dict[str, Features],
+        live: Live,
+        cfg: Config,
+        progress: Progress | None,
+        fresh: bool = False,
     ) -> dict[str, float]:
         """TOPIQ's aesthetic scores (frame id -> 1-10) of these frames, measured on the same preview as
         their other features; cached per photo. Empty without the model."""
@@ -408,15 +444,19 @@ class Runner:
             a = live.assets.get(features[fid].asset_id)
             if a is None:
                 continue
-            cached = self.store.aesthetic(a.id, AESTHETIC_MODEL, a.thumbhash)
+            cached = None if fresh else self.store.aesthetic(a.id, AESTHETIC_MODEL, a.thumbhash)
             if cached is not None:
                 out[fid] = cached
+                self.timings.count("aesthetic cached")
+                self._scored(fid, a.id, cached)
             else:
                 todo.append((fid, a))
+        self.timings.count("aesthetic scored", len(todo))
 
         def fetch(a: Asset) -> bytes | None:
             try:
-                return self.client.thumbnail(a.id, "preview")
+                with self.timings.step("aesthetic/download preview"):
+                    return self.client.thumbnail(a.id, "preview")
             except ImmichError as e:
                 log.warning("preview of %s: %s", a.name, e)
                 return None
@@ -424,8 +464,10 @@ class Runner:
         if progress:
             progress("scoring", 0, len(todo))
         with ThreadPoolExecutor(max_workers=4) as pool:
-            previews = pool.map(fetch, [a for _, a in todo])
-            for done, ((fid, a), data) in enumerate(zip(todo, previews, strict=True), start=1):
+            previews = iter(pool.map(fetch, [a for _, a in todo]))
+            for done, (fid, a) in enumerate(todo, start=1):
+                with self.timings.step("aesthetic/wait for downloads"):
+                    data = next(previews)
                 try:
                     score = analyzer.score_aesthetic(data) if data is not None else None
                 except Exception:
@@ -434,9 +476,27 @@ class Runner:
                 if score is not None:
                     self.store.put_aesthetic(a.id, AESTHETIC_MODEL, a.thumbhash, score)
                     out[fid] = score
+                    self._scored(fid, a.id, score)
                 if progress:
                     progress("scoring", done, len(todo))
         return out
+
+    def _measured(self, f: Frame, feats: Features, cfg: Config) -> None:
+        if self._partial is None:
+            return
+        mark = judge_mark(feats, cfg.marks)
+        self._partial(
+            {
+                "frameId": f.id,
+                "assetIds": list(f.asset_ids),
+                "metrics": measured_metrics(feats, cfg),
+                "mark": {"reason": mark.reason, "metrics": mark.metrics} if mark else None,
+            }
+        )
+
+    def _scored(self, frame_id: str, asset_id: str, score: float) -> None:
+        if self._partial is not None:
+            self._partial({"frameId": frame_id, "assetIds": [asset_id], "metrics": {"aesthetic": round(score, 2)}})
 
     # --- a run --------------------------------------------------------------------------------------------
     def run(
@@ -449,7 +509,44 @@ class Runner:
         release: bool = False,
         progress: Progress | None = None,
         edits: Edits | None = None,
+        timing: bool | None = None,
+        fresh: bool = False,
+        partial: Partial | None = None,
     ) -> dict[str, Any]:
+        """`timing`: time each step (default: the `timing` setting); the report gets `timing` and
+        the log a table (timing.py). `fresh`: measure and score again, ignoring cached results.
+        `partial`: called with each photo's own results as soon as they are known, while the run
+        goes on (`{"frameId", "assetIds", "metrics", "mark"}` once measured, `{"frameId",
+        "assetIds", "metrics": {"aesthetic"}}` once scored); the report has the final word."""
+        self.timings = Timings(self.cfg.timing if timing is None else timing)
+        self._partial = partial
+        try:
+            report = self._run(run_id, scope, dry_run, options, force, release, progress, edits, fresh)
+            if not dry_run:
+                self.timings.lap("save")
+        finally:
+            self._partial = None
+            timings, self.timings = self.timings, Timings()
+            for a in self._analyzers.values():
+                a.timings = self.timings
+        if timings.enabled:
+            report["timing"] = timings.to_json()
+            log.info("run %s took:\n%s", run_id, format_timing(report["timing"]))
+        return report
+
+    def _run(
+        self,
+        run_id: str,
+        scope: Scope,
+        dry_run: bool,
+        options: dict | None,
+        force: bool,
+        release: bool,
+        progress: Progress | None,
+        edits: Edits | None,
+        fresh: bool,
+    ) -> dict[str, Any]:
+        lap = self.timings.lap
         edits = edits or Edits()
         cfg = run_overrides(self.cfg, options)
         root = cfg.tags.root
@@ -459,7 +556,9 @@ class Runner:
         prev_scope = self.store.asset_states(scope_ids)
         # Whole groups: photos grouped before with any photo in scope come along.
         ids = scope_ids | self.store.asset_ids_of_groups({s.group_id for s in prev_scope.values()})
+        lap("find photos")
         loaded = self.load(ids, root)
+        lap("load from Immich")
         live = loaded.live
         prev = self.store.asset_states(live.assets)
         culler_stacks = {
@@ -521,7 +620,12 @@ class Runner:
                     marks[f.id] = Mark(meta["mark"], meta.get("markMetrics") or {})
         else:
             linked = set(joins) | {t for ts in joins.values() for t in ts}
-            features, pending = self.measure(active, live, cfg, progress, linked)
+            lap("prepare")
+            if repr(cfg.analysis_dict()) not in self._analyzers:
+                self.analyzer(cfg)
+                lap("load models")
+            features, pending = self.measure(active, live, cfg, progress, linked, fresh)
+            lap("measure")
             measured = [f for f in active if f.id in features]
             emb = {fid: f.embedding for fid, f in features.items() if f.embedding is not None}
             # Exposure brackets are stacks of their own, kept out of the scenes' grouping.
@@ -558,7 +662,9 @@ class Runner:
                 if len(g) > 1 and not is_bracket(g)
                 for fid in survivors([frames_by_id[f] for f in g], features, cfg)
             ]
-            aesthetic = self.score_aesthetic([*wanted, *singles], features, live, cfg, progress)
+            lap("group")
+            aesthetic = self.score_aesthetic([*wanted, *singles], features, live, cfg, progress, fresh)
+            lap("aesthetic")
         # Auto select: the single photos scoring below min_score (the planner leaves out favourites,
         # photos with stars or kept, and those whose reject the user took off).
         dismissed = {
@@ -680,6 +786,7 @@ class Runner:
             if f.id not in grouped
         ]
         report["edits"] = {"ignored": ignored}
+        lap("rank, plan")
         if dry_run:
             return report
 
@@ -705,14 +812,17 @@ class Runner:
         touched |= {a for g in desired if g.id in stack_groups for a in g.members}
         before = snapshot_before(touched, live, prev, root)
         on_progress = (lambda d, t: progress("applying", d, t)) if progress else None
+        lap("snapshot for undo")
         res = execute(self.client, plan.ops, progress=on_progress) if plan.ops else ExecResult()
         states = self._fix_failed(plan, res, prev)
+        lap("apply in Immich")
         notes: list[str] = []
         if tagged := tag_assets_of(plan.ops):
             if progress:
                 progress("checking tags", 0, 0)
             want = {a: set(s.tags) if (s := states.get(a)) else set() for a in tagged}
             notes = settle_tags(self.client, want, root, self.tag_checks)
+            lap("check tags")
         group_primary = dict(plan.group_primary)
         flag_assets = {a for fid in flags_before for a in frames_by_id[fid].asset_ids}
         gone = prev_group_ids - used

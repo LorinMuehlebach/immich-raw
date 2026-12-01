@@ -3,7 +3,7 @@
 // keep, and marks for deletion (the culler's `<root>/Delete?/…` tags, or the user's own
 // `<root>/Delete?`). Pure, so it can be tested; reading and writing Immich is in immich.ts.
 import { isRawFilename } from '@immich-raw/inject/raw';
-import type { CullInfo, RunEdits, RunReport } from '../immich/culler.ts';
+import type { CullInfo, CullMetrics, PartialItem, RunEdits, RunReport } from '../immich/culler.ts';
 
 export type MarkReason = 'dark' | 'bright' | 'unsharp';
 export const MARK_REASONS: readonly MarkReason[] = ['dark', 'bright', 'unsharp'];
@@ -133,6 +133,9 @@ export interface ReviewItem {
   ai?: CullInfo | null;
   /** The culler's mark for deletion: what it measured, and the shot's id for it. */
   cullMark?: { metrics: Record<string, unknown>; frameId: string } | null;
+  /** While Auto cull runs: what it has measured of this shot so far (its own metrics, and the mark
+   * it would get). Shown until the run's report replaces it; never acted on. */
+  measured?: { metrics: CullMetrics; mark: { reason: MarkReason; metrics: Record<string, unknown> } | null } | null;
 }
 
 /** The culler's verdicts (its lookup, by file id), per capture. */
@@ -181,7 +184,33 @@ export function previewItems(items: readonly ReviewItem[], report: RunReport, cu
     const m = i.capture.fileIds.map((id) => marks[id]).find(Boolean) ?? null;
     const capture = !ai?.groupId && cullerStacked.has(i.capture.id) ? { ...i.capture, stackId: null } : i.capture;
     const tags = { ...i.tags, rejected: !!i.tags.ownReject || ai?.role === 'rejected', mark: m?.reason ?? null };
-    return { ...i, capture, tags, ai, cullMark: m ? { metrics: m.metrics, frameId: m.frameId } : null };
+    return { ...i, capture, tags, ai, cullMark: m ? { metrics: m.metrics, frameId: m.frameId } : null, measured: null };
+  });
+}
+
+/** What was measured of a shot so far, shaped as the culler's info (no verdict yet), to show with
+ * the same rows as a verdict's metrics. */
+export function measuredInfo(m: NonNullable<ReviewItem['measured']>): CullInfo {
+  return { groupId: null, frameId: '', role: null, reason: null, rank: null, groupSize: null, pinned: false, metrics: m.metrics };
+}
+
+/** The items with what a running Auto cull has measured so far (its `partial` items, in order):
+ * each shot gets its own metrics and the mark it would get, a TOPIQ score is added to them. */
+export function withMeasured(items: readonly ReviewItem[], partial: readonly PartialItem[]): ReviewItem[] {
+  if (!partial.length) return [...items];
+  const byFile = new Map<string, PartialItem[]>();
+  for (const p of partial) for (const id of p.assetIds) byFile.set(id, [...(byFile.get(id) ?? []), p]);
+  return items.map((i) => {
+    const mine = [...new Set(i.capture.fileIds.flatMap((id) => byFile.get(id) ?? []))];
+    if (!mine.length) return i;
+    let measured = i.measured ?? { metrics: {}, mark: null };
+    for (const p of mine) {
+      measured = {
+        metrics: { ...measured.metrics, ...p.metrics },
+        mark: p.mark === undefined ? measured.mark : p.mark,
+      };
+    }
+    return { ...i, measured };
   });
 }
 

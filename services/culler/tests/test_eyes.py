@@ -1,6 +1,7 @@
 """Eye state from measurements taken on real stage photos (Wikimedia Commons, Dylan LeBlanc at
 Orange Blossom Special 2025, CC BY-SA 4.0), checked by eye. Only the numbers are kept here."""
 
+import numpy as np
 import pytest
 
 from culler.config import EyesConfig
@@ -91,3 +92,28 @@ def test_a_turned_face_counts_its_nearer_eye():
     # Turned 52 degrees: the far eye, seen from the side, measures 0.615.
     assert eye_openness(EyeMeasure((0.1, 0.1), (0.615, 0.12), 52, 0), CFG) == pytest.approx(0.14, abs=0.01)
     assert eye_openness(EyeMeasure((0.1, 0.1), (0.615, 0.12), 10, 0), CFG) == 1.0  # facing the camera: averaged
+
+
+def test_faces_are_found_on_a_smaller_copy_and_given_back_in_the_photos_pixels():
+    from culler.features.faces import DETECT_EDGE, FaceDetector, detect_scale
+
+    assert detect_scale(1440, 2160, 40) == DETECT_EDGE / 2160
+    assert detect_scale(720, 1280, 40) == 1.0  # small enough already
+    assert detect_scale(1440, 2160, 24) == 20 / 24  # a 24 px face stays at least 20 px
+
+    class Stub:
+        def setInputSize(self, size):
+            self.size = size
+
+        def detect(self, img):
+            # One face at (100, 50), 40 x 60 px in the copy, its 5 landmarks, score 0.9.
+            return None, np.array([[100, 50, 40, 60, *range(10), 0.9]], np.float32)
+
+    det = FaceDetector.__new__(FaceDetector)
+    det._det, det.min_face_px = Stub(), 40
+    (face,) = det.detect(np.zeros((1440, 2160, 3), np.uint8))
+    assert det._det.size == (1280, 853)
+    fx, fy = 2160 / 1280, 1440 / 853
+    assert face.box == pytest.approx((100 * fx, 50 * fy, 40 * fx, 60 * fy))
+    assert face.landmarks[1] == pytest.approx((2 * fx, 3 * fy))
+    assert face.score == pytest.approx(0.9)

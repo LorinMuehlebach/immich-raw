@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CullInfo } from '../immich/culler.ts';
-import { NO_TAGS, aiFromLookup, buildCaptures, buildEntries, captureTags, counts, markDetail, markOf, mergeEdits, nextUnreviewed, previewItems, reviewTags, stackEdits, visible, type ReviewFile, type ReviewItem } from './review.ts';
+import { NO_TAGS, aiFromLookup, buildCaptures, buildEntries, captureTags, counts, markDetail, markOf, mergeEdits, nextUnreviewed, previewItems, reviewTags, stackEdits, visible, withMeasured, type ReviewFile, type ReviewItem } from './review.ts';
 
 const T = Date.parse('2024-05-01T10:00:00Z');
 const file = (id: string, name: string, sec: number, extra: Partial<ReviewFile> = {}): ReviewFile => ({ id, name, taken: T + sec * 1000, stackId: null, rating: null, favorite: false, camera: 'Sony A7', ...extra });
@@ -175,6 +175,22 @@ describe('an Auto cull preview', () => {
     const again = previewItems(own, report, new Set());
     expect(again.find((i) => i.capture.id === 'd')!.capture.stackId).toBe('old');
     expect(again.find((i) => i.capture.id === 'e')!.tags.rejected).toBe(true);
+  });
+
+  it('shows what a running Auto cull measured so far, until its report replaces it', () => {
+    const live = withMeasured(before, [
+      { frameId: 'a', assetIds: ['a'], metrics: { faces: 2, closed: 0, clipHiPct: 1.5 }, mark: null },
+      { frameId: 'd', assetIds: ['d'], metrics: { faces: 0, closed: 0 }, mark: { reason: 'unsharp', metrics: { fine: 0.001 } } },
+      { frameId: 'a', assetIds: ['a'], metrics: { aesthetic: 5.1 } },
+    ]);
+    const by = Object.fromEntries(live.map((i) => [i.capture.id, i]));
+    expect(by.a!.measured).toEqual({ metrics: { faces: 2, closed: 0, clipHiPct: 1.5, aesthetic: 5.1 }, mark: null });
+    expect(by.d!.measured?.mark?.reason).toBe('unsharp');
+    expect(by.b!.measured).toBeUndefined();
+    // Only shown: not a mark, a reject or a verdict yet.
+    expect(markOf(by.d!)).toBeNull();
+    expect(by.d!.ai).toBeNull();
+    expect(previewItems(live, report, new Set()).every((i) => !i.measured)).toBe(true);
   });
 });
 

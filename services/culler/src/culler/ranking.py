@@ -224,6 +224,27 @@ def _metrics(c: Candidate, best: Candidate, cfg: Config, aesthetic: float | None
     return out
 
 
+def measured_metrics(f: Features, cfg: Config) -> dict:
+    """What one photo's own measurements say, before it is compared with any other (the metrics a
+    run shows while it is still measuring; _metrics has the ones relative to the best)."""
+    out: dict = {
+        "clipHiPct": round(100 * f.exposure.clip_hi, 1),
+        "clipLoPct": round(100 * f.exposure.clip_lo, 1),
+        "faces": f.faces_known,
+        "closed": f.faces_closed,
+    }
+    openness = f.eyes_openness()
+    if openness:
+        out["eyesOpen"] = round(100 * sum(openness) / len(openness))
+        out["eyesLeast"] = round(100 * min(openness))
+    if cfg.people.enabled:
+        out["people"] = len(f.bodies)
+    if any(face.smile is not None for face in f.faces):
+        out["smiling"] = f.faces_smiling(cfg.smiles.min_score)
+        out["smileFaces"] = sum(1 for face in f.faces if face.smile is not None)
+    return out
+
+
 def dismiss_uninteresting(
     result: GroupResult, frames: list[Frame], aesthetic: dict[str, float], cfg: Config
 ) -> GroupResult:

@@ -74,8 +74,8 @@ def create_app(service: Service, auth: Authenticator | None = None) -> FastAPI:
         return {"runs": service.store.runs(max(1, min(limit, 200)))}
 
     @api.get("/runs/{run_id}", dependencies=[Depends(reader)])
-    def get_run(run_id: str) -> dict:
-        run = service.store.run(run_id)
+    def get_run(run_id: str, since: int | None = None) -> dict:
+        run = service.run(run_id, since)
         if not run:
             raise HTTPException(404, "unknown run")
         return run

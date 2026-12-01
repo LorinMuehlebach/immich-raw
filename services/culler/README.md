@@ -48,6 +48,7 @@ Layout of `src/culler/`:
   - `executor.py` applies the changes;
   - `runner.py` runs everything in order;
   - `store.py` is the SQLite state in `/data`.
+  - `timing.py`: how long each step took (`culler run --time`, `CULLER_TIMING`).
 - **Serving:**
   - `api.py`, `auth.py`: the HTTP API, behind the proxy at `/immich-raw/culler/`;
   - `watcher.py`: new uploads;

@@ -180,6 +180,18 @@ export interface CullRun {
   sourceRun: string | null;
   /** Only when asked for one run (getRun), not in the list. */
   report?: RunReport | null;
+  /** While it runs (getRun with `since`): the photos measured or scored since then. */
+  partial?: { items: PartialItem[]; next: number };
+}
+
+/** One photo's own results, as soon as the run has them: once measured (its metrics, and its mark
+ * for deletion or null), and again once TOPIQ scored it (`metrics.aesthetic` only, no `mark`).
+ * Only a glimpse: the run's report decides stacks, verdicts and marks. */
+export interface PartialItem {
+  frameId: string;
+  assetIds: string[];
+  metrics: CullMetrics;
+  mark?: { reason: 'dark' | 'bright' | 'unsharp'; metrics: Record<string, unknown> } | null;
 }
 
 export interface CullerStatus {
@@ -444,8 +456,8 @@ export async function getPicks(): Promise<PicksSummary | null> {
   return call<PicksSummary>('GET', '/picks');
 }
 
-export async function getRun(id: string): Promise<CullRun | null> {
-  return call<CullRun>('GET', `/runs/${encodeURIComponent(id)}`);
+export async function getRun(id: string, since?: number): Promise<CullRun | null> {
+  return call<CullRun>('GET', `/runs/${encodeURIComponent(id)}${since === undefined ? '' : `?since=${since}`}`);
 }
 
 export async function listRuns(limit = 20): Promise<CullRun[]> {
@@ -460,12 +472,15 @@ export async function lastUndoableRun(): Promise<CullRun | null> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Polls until the run has finished; reports progress on the way. */
+/** Polls until the run has finished; reports progress on the way, each time with the photos
+ * measured since the last time (`run.partial.items`). */
 export async function waitForRun(id: string, onProgress?: (run: CullRun) => void, signal?: AbortSignal, intervalMs = 1000): Promise<CullRun> {
+  let since = 0;
   for (;;) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-    const run = await getRun(id);
+    const run = await getRun(id, onProgress ? since : undefined);
     if (!run) throw new CullerError(502, 'the culler service is not reachable');
+    if (run.partial) since = run.partial.next;
     onProgress?.(run);
     if (run.status === 'done' || run.status === 'failed') return run;
     await sleep(intervalMs);

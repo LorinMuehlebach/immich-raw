@@ -97,8 +97,10 @@ Code: [services/culler/](../services/culler/).
        giraffe), found by the same object detector as people.
      - Without either, on the sharpest 5 % of the photo, so a blurred background doesn't matter.
    - **Eyes:**
-     - Faces are found with YuNet. Faces smaller than 40 px, much smaller than the main face, or
-       turned away are ignored.
+     - Faces are found with YuNet, on a copy of the preview at most 1280 px on the long side
+       (about 3× faster on a small server; a 40 px face stays at least 20 px, which YuNet still
+       finds). Faces smaller than 40 px, much smaller than the main face, or turned away are
+       ignored. Eyes and smiles are measured on the full preview.
      - MediaPipe's face landmarks give how far each eye is open. An eye counts as closed when it is
        less than 0.155 open (height/width, both eyes averaged), or both blink scores are at least 0.5.
        These values were checked on real stage photos.
@@ -272,11 +274,19 @@ paste it into a new workflow's JSON editor, or send it to `POST /api/workflows`:
 python -m culler run --day 2024-05-01            # dry run: prints the stacks and why each shot lost
 python -m culler run --day 2024-05-01 --apply    # changes Immich (also --album <id>, --from/--to, --ids)
 python -m culler run --day 2024-05-01 --options '{"blur": {"min_ratio": 0.6}}'   # try other thresholds
+python -m culler run --day 2024-05-01 --time --fresh   # how long each step took, measuring everything again
 python -m culler calibrate --day 2024-05-01      # similarity and gap of neighbouring shots
 python -m culler runs                            # recent runs
 python -m culler undo <run id>
 python -m culler picks                           # how often you chose another best, and suggestions
 ```
+
+`--time` lists how long each step of the run took, and inside measuring and scoring each part of a
+photo's work (download, each model, the RAW decode), with its count and mean. `--fresh` measures and
+scores every photo again instead of taking them from the cache, so the parts show up. With
+`CULLER_TIMING=true` every run is timed: the table goes to the log and to the run's report
+(`timing`). Downloads run ahead on other threads, so the parts can add up to more than their step;
+`wait for downloads` is how long the work stood still for one.
 
 `calibrate` helps tune the grouping. It lists each pair of neighbouring shots with their similarity and
 time gap. It marks the pairs that would be grouped, and where a new moment would start.
@@ -293,6 +303,7 @@ time gap. It marks the pairs that would be grouped, and where a new moment would
 | `CULLER_WEBHOOK_SECRET` or `…_FILE` | | Turns on the webhook route |
 | `CULLER_TAG_ROOT` | `Culling` | Root of the tags |
 | `CULLER_THREADS` | `2` | Threads for the image model |
+| `CULLER_TIMING` | `false` | Log how long each step of every run took (also `timing = true` in `culler.toml`) |
 
 The API key needs these permissions:
 - `asset.read`, `asset.view`, `asset.download`, `asset.update`
@@ -367,15 +378,17 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
   about 30 ms). With the marks for deletion every photo is measured, otherwise only photos that
   have a neighbour within 90 s.
 - **Models:** CLIP, YuNet (faces), MediaPipe's face landmarker (eyes, smiles), its object
-  detector EfficientDet-Lite0 (people and animals, 7 MB) and TOPIQ's aesthetic model (280 MB). TOPIQ
+  detector EfficientDet-Lite0 (people and animals, 7 MB) and TOPIQ's aesthetic model (185 MB). TOPIQ
   is not downloaded at runtime: the Docker build fetches pyiqa's weights (checked against their
   hash) and exports them to ONNX with PyTorch in a build stage
   ([export_topiq.py](../services/culler/scripts/export_topiq.py)); the image only carries the
-  `.onnx`. Without `topiq_iaa.onnx` in the models folder (for example `culler fetch-models` outside
-  Docker), the best shot is picked without it. After updating to this version, a photo
-  already measured from its preview is brought up to date from the preview again (about 0.1 s). One
-  whose exposure was measured on its RAW file is measured again, RAW included (about 1.5 s), once:
-  the marks need the RAW's brightest part.
+  `.onnx`. Its attention layers are stored as int8 (18 % faster, scores within 0.005 of the full
+  model); its ResNet stays float32, as int8 there changes which shot wins. Without
+  `topiq_iaa.onnx` in the models folder (for example `culler fetch-models` outside Docker), the best
+  shot is picked without it. After updating to this version, every photo is measured again once,
+  RAW files included (about 1.5 s more each on a desktop): faces are now found on a smaller copy
+  of the preview, which finds some faces near the limits differently, and a burst's shots must be
+  compared with faces found the same way.
 - **Downloads:** for RAW files the original is downloaded as well.
 - **Cache:** measurements are cached in `/data`, so re-runs are quick.
 - **Memory and size:** about 1.1 GB of RAM while working; TOPIQ adds about 0.4 GB to the image

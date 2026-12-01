@@ -24,11 +24,13 @@
     MARK_LABEL,
     markDetail,
     markOf,
+    measuredInfo,
     mergeEdits,
     nextUnreviewed,
     previewItems,
     stackEdits,
     visible,
+    withMeasured,
     type Capture,
     type Entry,
     type ReviewFilter,
@@ -281,7 +283,11 @@
 
   /** Runs the preview (again) and shows its stacks; nothing changes in Immich. */
   async function runPreview(ids: string[], force: boolean, edits: RunEdits): Promise<CullRun> {
-    const run = await previewCull(ids, options, force, edits, (r) => (running = `Auto cull: ${runPhase(r)}`));
+    const run = await previewCull(ids, options, force, edits, (r) => {
+      running = `Auto cull: ${runPhase(r)}`;
+      // Each shot's own measurements as soon as the culler has them; the report replaces them.
+      if (r.partial?.items.length) items = withMeasured(items, r.partial.items);
+    });
     const ignored = run.report?.edits?.ignored ?? [];
     if (ignored.length) throw new Error(`The culler couldn't: ${[...new Set(ignored.map((x) => x.why))].join('; ')}`);
     preview = { run, ids, force, edits };
@@ -675,6 +681,13 @@
       {@const why = shortWhy(i.ai ?? null)}
       <span class="b ai {ai.tone}" title={`AI: ${ai.label}${why ? ` (${why})` : ''}`}>{ai.icon}{why ? ` ${why}` : ''}</span>
     {/if}
+    {#if i.measured}
+      {@const score = i.measured.metrics.aesthetic}
+      <span class="b measured" title="Measured by Auto cull, not compared with the other shots yet{score != null ? ` · aesthetic ${score.toFixed(1)} of 10` : ''}"
+        >✓{score != null ? ` ${score.toFixed(1)}` : ''}</span
+      >
+      {#if i.measured.mark && !m}<span class="b mark provisional" title="Auto cull will likely mark it for deletion">🗑? {MARK_LABEL[i.measured.mark.reason]}</span>{/if}
+    {/if}
     {#if i.capture.favorite}<span class="b pick" title="Picked">♥</span>{/if}
     {#if i.tags.ownReject || (i.tags.rejected && i.ai?.role !== 'rejected')}<span class="b reject" title={i.tags.ownReject ? 'Rejected by you' : 'Rejected'}>✕</span>{/if}
     {#if i.capture.rating}<span class="b stars" title="{i.capture.rating} stars">{stars(i.capture.rating)}</span>{/if}
@@ -705,7 +718,11 @@
 {#snippet analysis(i: ReviewItem)}
   {@const m = markOf(i)}
   <dl class="analysis" aria-label={`Auto cull analysis of ${i.capture.name}`}>
-    {#if i.ai}
+    {#if i.measured}
+      <dt>Verdict</dt><dd class="dim">measured, not compared with the other shots yet</dd>
+      {#each metricRows(measuredInfo(i.measured)) as r (r.label)}<dt>{r.label}</dt><dd>{r.value}</dd>{/each}
+      {#if i.measured.mark}<dt>Delete?</dt><dd class="bad">likely {MARK_LABEL[i.measured.mark.reason]}: {markDetail(i.measured.mark.reason, i.measured.mark.metrics)}</dd>{/if}
+    {:else if i.ai}
       {#each metricRows(i.ai) as r (r.label)}<dt>{r.label}</dt><dd class:bad={r.bad}>{r.value}</dd>{/each}
     {:else}
       <dt>Verdict</dt><dd class="dim">in no stack of Auto cull</dd>
@@ -898,7 +915,13 @@
                     {#each histogram as v, k (k)}<span style:height={`${Math.max(1, v * 100)}%`} class:edge={k === 0 || k === 63}></span>{/each}
                   </div>
                 {/if}
-                {#if current.ai}
+                {#if current.measured}
+                  <div class="ai-info">
+                    <p class="ai-head">✓ Measured, not compared yet{current.measured.mark ? ` · likely 🗑 ${MARK_LABEL[current.measured.mark.reason]}` : ''}</p>
+                    {#each describeMetrics(measuredInfo(current.measured)) as line (line)}<p class="dim small">{line}</p>{/each}
+                    {#if current.measured.metrics.aesthetic != null}<p class="dim small">aesthetic {current.measured.metrics.aesthetic.toFixed(1)} of 10</p>{/if}
+                  </div>
+                {:else if current.ai}
                   {@const ab = badgeFor(current.ai)}
                   <div class="ai-info">
                     <p class="ai-head">{ab?.icon} AI: {ab?.label}{current.ai.groupSize ? ` (${current.ai.rank} of ${current.ai.groupSize})` : ''}</p>
@@ -1141,6 +1164,13 @@
   }
   .b.ai.rejected {
     background: rgba(200, 50, 50, 0.85);
+  }
+  .b.measured {
+    color: #9fd3ff;
+  }
+  .b.mark.provisional {
+    opacity: 0.7;
+    border: 1px dashed currentColor;
   }
   .cell.stacked {
     border-top: 3px solid hsl(var(--hue) 60% 50%);

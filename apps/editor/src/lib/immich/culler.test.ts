@@ -182,4 +182,21 @@ describe('culler client', () => {
     expect(run.status).toBe('done');
     expect(seen).toEqual(['queued', 'running', 'done']);
   });
+
+  it('asks only for the photos measured since the last poll', async () => {
+    const replies = [
+      { id: 'r1', status: 'running', partial: { items: [{ frameId: 'a', assetIds: ['a'], metrics: {} }], next: 1 } },
+      { id: 'r1', status: 'running', partial: { items: [{ frameId: 'b', assetIds: ['b'], metrics: {} }], next: 2 } },
+      { id: 'r1', status: 'done', partial: { items: [], next: 2 } },
+    ];
+    const urls: string[] = [];
+    setCullerFetch(async (input) => {
+      urls.push(String(input));
+      return json(200, replies.shift());
+    });
+    const got: string[] = [];
+    await waitForRun('r1', (r) => got.push(...(r.partial?.items ?? []).map((i) => i.frameId)), undefined, 1);
+    expect(urls.map((u) => u.slice(u.indexOf('?')))).toEqual(['?since=0', '?since=1', '?since=2']);
+    expect(got).toEqual(['a', 'b']);
+  });
 });

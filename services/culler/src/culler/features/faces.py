@@ -11,23 +11,41 @@ import numpy as np
 from culler.config import EyesConfig
 from culler.models import FaceInfo
 
+# YuNet looks at a copy with at most this many pixels on the long side: its time grows with the
+# pixels (on an Intel N150, 330 ms for a 2160 px preview, 117 ms at 1280). Faces smaller than
+# min_face_px are dropped anyway; the copy never makes those that count smaller than MIN_DETECT_PX,
+# which YuNet still finds well. Boxes and landmarks are given back in the photo's own pixels, so
+# eyes and smiles are still measured on the full preview.
+DETECT_EDGE = 1280
+MIN_DETECT_PX = 20
+
+
+def detect_scale(h: int, w: int, min_face_px: int) -> float:
+    """How much smaller the copy YuNet looks at is (1: the photo itself)."""
+    return min(1.0, max(DETECT_EDGE / max(h, w), MIN_DETECT_PX / max(1, min_face_px)))
+
 
 class FaceDetector:
-    def __init__(self, model_path: Path, score: float = 0.7):
+    def __init__(self, model_path: Path, score: float = 0.7, min_face_px: int = 40):
         self._det = cv2.FaceDetectorYN.create(str(model_path), "", (320, 320), score, 0.3, 50)
+        self.min_face_px = min_face_px
 
     def detect(self, rgb: np.ndarray) -> list[FaceInfo]:
         h, w = rgb.shape[:2]
-        self._det.setInputSize((w, h))
-        _, faces = self._det.detect(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+        img = rgb
+        if (scale := detect_scale(h, w, self.min_face_px)) < 1:
+            img = cv2.resize(rgb, (max(1, round(w * scale)), max(1, round(h * scale))), interpolation=cv2.INTER_AREA)
+        sh, sw = img.shape[:2]
+        fx, fy = w / sw, h / sh
+        self._det.setInputSize((sw, sh))
+        _, faces = self._det.detect(cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
         if faces is None:
             return []
         out = []
         for f in faces:
-            pts = tuple((float(f[4 + 2 * i]), float(f[5 + 2 * i])) for i in range(5))
-            out.append(
-                FaceInfo(box=(float(f[0]), float(f[1]), float(f[2]), float(f[3])), score=float(f[14]), landmarks=pts)
-            )
+            pts = tuple((float(f[4 + 2 * i]) * fx, float(f[5 + 2 * i]) * fy) for i in range(5))
+            box = (float(f[0]) * fx, float(f[1]) * fy, float(f[2]) * fx, float(f[3]) * fy)
+            out.append(FaceInfo(box=box, score=float(f[14]), landmarks=pts))
         return out
 
 

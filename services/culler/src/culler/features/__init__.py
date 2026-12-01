@@ -23,17 +23,21 @@ from culler.features.raw_exposure import measure_raw_exposure
 from culler.features.sharpness import measure_sharpness_parts
 from culler.model_files import EMBEDDING_FILES, EYES_FILES, PEOPLE_FILES, missing
 from culler.models import Features
+from culler.timing import Timings
 
 log = logging.getLogger(__name__)
 
 # Bump when a measurement changes, so cached features are recomputed.
 # 2: RAW exposure from the RAW file. 3: faces, people and smiles measured apart. 4: animals.
 # 5: the darkest and brightest 1 % and the coarse structure (marks for deletion).
-FEATURE_VERSION = 5
+# 6: faces found on a copy at most 1280 px long (faces.py), which finds some faces near the limits
+# differently; the faces' exposure, sharpness and eyes follow them.
+FEATURE_VERSION = 6
 # Measurements of these versions taken on Immich's preview are brought up to date from the preview
 # (`upgrade`) instead of measured again from scratch. Those taken on a RAW file need it again: the
-# brightest 1 % of a RAW is only known from the RAW (Immich's preview is auto-brightened).
-UPGRADABLE_VERSIONS = (3, 4)
+# brightest 1 % of a RAW is only known from the RAW (Immich's preview is auto-brightened). None since
+# version 6: `upgrade` keeps the faces, and those changed.
+UPGRADABLE_VERSIONS: tuple[int, ...] = ()
 
 
 class Analyzer:
@@ -54,6 +58,8 @@ class Analyzer:
         self.eyes = eyes
         self.people = people
         self.aesthetic = aesthetic
+        # The runner sets a run's own timings here (the `timing` setting); off otherwise.
+        self.timings = Timings()
         if not load_models:
             return
         if self.aesthetic is None and cfg.aesthetic.enabled:
@@ -76,7 +82,9 @@ class Analyzer:
                 log.warning("face models missing in %s: no faces, eyes or smiles", md)
             else:
                 try:
-                    self.faces = self.faces or FaceDetector(md / "yunet.onnx", cfg.eyes.detector_score)
+                    self.faces = self.faces or FaceDetector(
+                        md / "yunet.onnx", cfg.eyes.detector_score, cfg.eyes.min_face_px
+                    )
                     self.eyes = self.eyes or MediaPipeEyes(md / "face_landmarker.task")
                 except Exception:  # mediapipe can fail to load on some platforms
                     log.exception("could not load the face models: no faces, eyes or smiles")
@@ -108,7 +116,13 @@ class Analyzer:
 
     def score_aesthetic(self, data: bytes) -> float | None:
         """TOPIQ's aesthetic score of Immich's preview (`data`), or None without the model."""
-        return self.aesthetic.score(decode_jpeg(data)) if self.aesthetic else None
+        if not self.aesthetic:
+            return None
+        t = self.timings
+        with t.step("aesthetic/decode preview"):
+            rgb = decode_jpeg(data)
+        with t.step("aesthetic/TOPIQ"):
+            return self.aesthetic.score(rgb)
 
     def _key(self, version: int, analysis: dict[str, Any]) -> str:
         payload = {"v": version, "eyes": self.eyes_available, "people": self.people_available, **analysis}
@@ -138,13 +152,18 @@ class Analyzer:
         """Older measurements of Immich's preview (`data`, the one `f` was measured on) brought up
         to date: the animals (version 3), the ends of the brightness and the coarse structure (4).
         Faces, eyes and the embedding stay as measured."""
-        rgb = decode_jpeg(data)
+        t = self.timings
+        with t.step("measure/decode preview"):
+            rgb = decode_jpeg(data)
         h, w = rgb.shape[:2]
-        found = self.people.detect(rgb) if self.people else []
+        with t.step("measure/people, animals (EfficientDet)"):
+            found = self.people.detect(rgb) if self.people else []
         animals = relevant_animals(found, self.cfg.subjects, w, h)
         boxes = [face.box for face in f.faces]
-        measured = measure_exposure(rgb, boxes, [b.box for b in f.bodies])
-        sharp = measure_sharpness_parts(rgb, boxes, [a.box for a in animals])
+        with t.step("measure/exposure (preview)"):
+            measured = measure_exposure(rgb, boxes, [b.box for b in f.bodies])
+        with t.step("measure/sharpness"):
+            sharp = measure_sharpness_parts(rgb, boxes, [a.box for a in animals])
         return replace(
             f,
             exposure=measured.photo,
@@ -159,19 +178,24 @@ class Analyzer:
         self, data: bytes, asset_id: str, source: Literal["raw", "jpeg", "render"], raw_path: Path | None = None
     ) -> Features:
         """`data`: Immich's preview. `raw_path`: the RAW file, for exposure (see raw_exposure.py)."""
-        rgb = decode_jpeg(data)
+        t = self.timings
+        with t.step("measure/decode preview"):
+            rgb = decode_jpeg(data)
         faces = []
         if self.eyes_available:
-            faces = relevant_faces(self.faces.detect(rgb), self.cfg.eyes)
+            with t.step("measure/faces (YuNet)"):
+                faces = relevant_faces(self.faces.detect(rgb), self.cfg.eyes)
             for face in faces:
-                m = self.eyes.measure(rgb, face)
+                with t.step("measure/eyes, smile (landmarker, per face)"):
+                    m = self.eyes.measure(rgb, face)
                 if m is None:
                     continue
                 face.blink, face.ear, face.yaw, face.pitch = m.blink, m.ear, m.yaw, m.pitch
                 face.smile = m.smile
                 face.state = classify_eyes(m, self.cfg.eyes)
         h, w = rgb.shape[:2]
-        found = self.people.detect(rgb) if self.people else []
+        with t.step("measure/people, animals (EfficientDet)"):
+            found = self.people.detect(rgb) if self.people else []
         bodies = relevant_people(found, self.cfg.people, w, h)
         animals = relevant_animals(found, self.cfg.subjects, w, h)
         boxes = [f.box for f in faces]
@@ -179,12 +203,18 @@ class Analyzer:
         measured, exposure_source = None, "preview"
         if raw_path is not None:
             try:
-                measured = measure_raw_exposure(raw_path, boxes, body_boxes, w, self.cfg.lighting.raw_headroom_ev)
+                with t.step("measure/exposure (RAW file, LibRaw)"):
+                    measured = measure_raw_exposure(raw_path, boxes, body_boxes, w, self.cfg.lighting.raw_headroom_ev)
                 exposure_source = "raw"
             except Exception as e:  # a RAW LibRaw can't read: fall back to the preview
                 log.warning("could not read the RAW file of %s (%s): measuring its preview", asset_id, e)
-        measured = measured or measure_exposure(rgb, boxes, body_boxes)
-        sharp = measure_sharpness_parts(rgb, boxes, [a.box for a in animals])
+        if measured is None:
+            with t.step("measure/exposure (preview)"):
+                measured = measure_exposure(rgb, boxes, body_boxes)
+        with t.step("measure/sharpness"):
+            sharp = measure_sharpness_parts(rgb, boxes, [a.box for a in animals])
+        with t.step("measure/embedding (CLIP)"):
+            embedding = self.embedder.embed(rgb) if self.embedder else None
         return Features(
             asset_id=asset_id,
             source=source,
@@ -193,7 +223,7 @@ class Analyzer:
             exposure=measured.photo,
             sharpness=sharp.photo if sharp.face is None else sharp.face,
             faces=faces,
-            embedding=self.embedder.embed(rgb) if self.embedder else None,
+            embedding=embedding,
             exposure_source=exposure_source,
             bodies=bodies,
             face_exposure=measured.faces,

@@ -123,7 +123,7 @@ def test_raw_measurements_of_older_versions_are_measured_again(dngs, tmp_path):
     )
     _, first = run(runner, dry_run=True, scope=DAY)
     analyzer = runner.analyzer(runner.cfg)
-    store._x("UPDATE features SET cache_key = ?", (analyzer.upgradable_keys[-1],))
+    store._x("UPDATE features SET cache_key = ?", (analyzer._key(5, runner.cfg.analysis_dict()),))
 
     downloads, analysed, upgraded = [], [], []
     original, analyse, upgrade = immich.original, analyzer.analyse, analyzer.upgrade
@@ -143,9 +143,10 @@ def test_raw_measurements_of_older_versions_are_measured_again(dngs, tmp_path):
     store.close()
 
 
-def test_preview_measurements_of_older_versions_are_brought_up_to_date(tmp_path):
-    """Camera JPEGs measured by an older version get the new measurements from their preview,
-    without being measured from scratch; version 3's also get their animals."""
+def test_preview_measurements_of_older_versions_are_measured_again(tmp_path):
+    """Version 6 finds faces differently (faces.py), and faces decide the exposure, sharpness and
+    eyes measured: measurements of camera JPEGs by version 5 are measured again from scratch, once,
+    not brought up to date (that keeps the old faces)."""
     immich = __import__("fake_immich").FakeImmich()
     scene = make_scene(3, h=480, w=720)
     for i, k in enumerate(("j1", "j2", "j3")):
@@ -156,24 +157,19 @@ def test_preview_measurements_of_older_versions_are_brought_up_to_date(tmp_path)
     )
     _, first = run(runner, dry_run=True, scope=DAY)
     analyzer = runner.analyzer(runner.cfg)
-    # As version 3 or 4 left them: their key, and none of the new measurements.
-    v3, v4 = analyzer.upgradable_keys
-    for k, key in (("j1", v3), ("j2", v4), ("j3", v4)):
-        f = store.features(k, analyzer.cache_key, "th")
-        f.exposure.low = f.exposure.high = None
-        f.photo_coarse = None
-        store.put_features(f, key, "th")
+    assert analyzer.upgradable_keys == []
+    store._x("UPDATE features SET cache_key = ?", (analyzer._key(5, runner.cfg.analysis_dict()),))
 
     analysed, upgraded = [], []
     analyse, upgrade = analyzer.analyse, analyzer.upgrade
     analyzer.analyse = lambda *a, **kw: (analysed.append(a[1]), analyse(*a, **kw))[1]
     analyzer.upgrade = lambda f, data: (upgraded.append(f.asset_id), upgrade(f, data))[1]
     _, second = run(runner, dry_run=True, scope=DAY)
-    assert analysed == [] and sorted(upgraded) == ["j1", "j2", "j3"]
+    assert sorted(analysed) == ["j1", "j2", "j3"] and upgraded == []
     assert roles(second) == roles(first)
-    for k in ("j1", "j2", "j3"):
-        f = store.features(k, analyzer.cache_key, "th")
-        assert f.exposure.high is not None and f.photo_coarse is not None
+    analysed.clear()
+    run(runner, dry_run=True, scope=DAY)
+    assert analysed == []  # now under the current key
     store.close()
 
 

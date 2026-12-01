@@ -5,6 +5,11 @@ Runs once in the Docker build (a stage with PyTorch and pyiqa); the image itself
 already resized to 384 and both sides a multiple of 32 (see features/aesthetic.py). Output: the
 AVA mean score, 1-10.
 
+The file written is quantized: the weights of its MatMul and Gemm layers (the attention and the
+head) are int8, the ResNet-50 stays float32. That is 18 % faster on a CPU and 86 MB smaller, and
+scores stay within 0.005 of the float32 model's. The ResNet can't be quantized: int8 there (even
+with 16-bit activations) moves scores by up to 0.3 and changes the best shot of many bursts.
+
     python scripts/export_topiq.py <weights.pth> <out.onnx>
 
 The weights are the file pyiqa itself downloads (cfanet_iaa_ava_res50-3cd62bb3.pth), fetched and
@@ -14,11 +19,16 @@ checked against its pinned hash by `culler fetch-models --export`.
 from __future__ import annotations
 
 import sys
+import tempfile
+from pathlib import Path
 
 import numpy as np
 import torch
 
 SIDES = ((384, 576), (576, 384), (384, 512), (384, 672), (384, 384))
+# How far the quantized model may be from the float32 one (it measured 0.007 at most here, 0.005
+# on photos; scores are shown and cached to 0.01, and the tie-break spans 0.5).
+QUANTIZED_TOLERANCE = 0.02
 
 
 class Scorer(torch.nn.Module):
@@ -75,10 +85,9 @@ def build(weights: str) -> torch.nn.Module:
     return Scorer(net).eval()
 
 
-def main(weights: str, out: str) -> None:
+def export(model: torch.nn.Module, out: str) -> None:
     import onnxruntime as ort
 
-    model = build(weights)
     torch.manual_seed(0)
     example = torch.rand(1, 3, 384, 576)
     with torch.no_grad():
@@ -103,6 +112,40 @@ def main(weights: str, out: str) -> None:
         print(f"{h}x{w}: torch {want:.4f} onnx {got:.4f}")
         if not np.isclose(got, want, atol=1e-3):
             raise SystemExit(f"{h}x{w}: ONNX gives {got}, PyTorch {want}")
+
+
+def quantize(src: str, out: str) -> None:
+    """int8 weights for the MatMul and Gemm layers only (see the module's docstring)."""
+    import onnx
+    import onnxruntime as ort
+    from onnxruntime.quantization import QuantType, quantize_dynamic
+
+    # The export keeps a stale shape for one tensor (512 where it is 10), which the quantizer's
+    # shape inference rejects; onnxruntime doesn't need the stored shapes.
+    graph = onnx.load(src)
+    del graph.graph.value_info[:]
+    plain = str(Path(src).with_suffix(".noshapes.onnx"))
+    onnx.save(graph, plain)
+    quantize_dynamic(plain, out, weight_type=QuantType.QInt8, per_channel=True, op_types_to_quantize=["MatMul", "Gemm"])
+
+    full = ort.InferenceSession(src, providers=["CPUExecutionProvider"])
+    small = ort.InferenceSession(out, providers=["CPUExecutionProvider"])
+    rng = np.random.default_rng(0)
+    for h, w in SIDES:
+        x = rng.random((1, 3, h, w), dtype=np.float32)
+        want = float(full.run(None, {"image": x})[0][0])
+        got = float(small.run(None, {"image": x})[0][0])
+        print(f"{h}x{w}: float32 {want:.4f} int8 {got:.4f}")
+        if abs(got - want) > QUANTIZED_TOLERANCE:
+            raise SystemExit(f"{h}x{w}: quantized model gives {got}, float32 {want}")
+
+
+def main(weights: str, out: str) -> None:
+    model = build(weights)
+    with tempfile.TemporaryDirectory() as tmp:
+        full = str(Path(tmp) / "topiq_float32.onnx")
+        export(model, full)
+        quantize(full, out)
 
 
 if __name__ == "__main__":
