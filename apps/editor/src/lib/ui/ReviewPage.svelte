@@ -893,10 +893,31 @@
     gap: 6px;
     padding: 8px;
     align-content: start;
+    grid-auto-rows: max-content;
+  }
+  /* The cells (and the stack column's shots) are 3:2 boxes from a padding, not aspect-ratio: with
+     overflow hidden a browser may shrink an aspect-ratio box, and Firefox squeezed every row of a
+     long grid into the window. */
+  .cell,
+  .shot {
+    display: block;
+    width: 100%;
+    height: auto;
+    align-self: start;
+  }
+  .cell::before,
+  .shot::before {
+    content: '';
+    display: block;
+    padding-top: 66.667%;
+  }
+  .cell img,
+  .shot img {
+    position: absolute;
+    inset: 0;
   }
   .cell {
     position: relative;
-    aspect-ratio: 3 / 2;
     padding: 0;
     border: 2px solid transparent;
     border-radius: 4px;
@@ -1001,14 +1022,11 @@
   }
   .shot {
     position: relative;
-    width: 100%;
-    aspect-ratio: 3 / 2;
     padding: 0;
     border: 2px solid transparent;
     border-radius: 4px;
     background: #000;
     overflow: hidden;
-    display: block;
   }
   .shot img {
     width: 100%;
