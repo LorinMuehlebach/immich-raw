@@ -684,6 +684,27 @@
 
   const fullUrl = (id: string) => apiUrl(`/assets/${id}/thumbnail?size=fullsize`);
 
+  // The previews ← → and ↑ ↓ go to next, downloaded ahead so they show at once. Kept referenced
+  // until they are no longer neighbours, so the browser doesn't drop them half way.
+  let preloads = new Map<string, HTMLImageElement>();
+  $effect(() => {
+    if (view === 'grid' || !current) return;
+    const shots = currentEntry?.shots ?? [];
+    const near = [seq[index - 1], seq[index + 1], seq[index + 2], ...shots.slice(Math.max(0, stackPos - 1), stackPos + 3), ...pair];
+    const ids = new Set(near.flatMap((i) => (i ? [i.capture.showId] : [])));
+    const next = new Map<string, HTMLImageElement>();
+    for (const id of ids) {
+      let img = preloads.get(id);
+      if (!img) {
+        img = new Image();
+        img.decoding = 'async';
+        img.src = previewUrl(id);
+      }
+      next.set(id, img);
+    }
+    preloads = next;
+  });
+
   function stars(n: number | null) {
     return n ? '★'.repeat(n) : '';
   }
@@ -723,13 +744,19 @@
 {#snippet photo(i: ReviewItem)}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="frame" onclick={zoomAt} title="Click to zoom (Z)">
-    <img
-      src={zoomed ? fullUrl(i.capture.showId) : previewUrl(i.capture.showId)}
-      alt={i.capture.name}
-      draggable="false"
-      style:transform={zoomed ? 'scale(3)' : 'none'}
-      style:transform-origin={`${origin[0] * 100}% ${origin[1] * 100}%`}
-    />
+    <!-- Under the photo: seen only until it has loaded. -->
+    <span class="loading dim small" aria-hidden="true">Loading…</span>
+    <!-- A new element per photo: an <img> given another src keeps showing the old photo until the
+         new one has downloaded, so the wrong photo would sit next to the right name. -->
+    {#key i.capture.showId}
+      <img
+        src={zoomed ? fullUrl(i.capture.showId) : previewUrl(i.capture.showId)}
+        alt={i.capture.name}
+        draggable="false"
+        style:transform={zoomed ? 'scale(3)' : 'none'}
+        style:transform-origin={`${origin[0] * 100}% ${origin[1] * 100}%`}
+      />
+    {/key}
     {#if clipping && i === current && !zoomed}<canvas class="clip" bind:this={clipCanvas}></canvas>{/if}
   </div>
   <div class="caption">
@@ -1391,7 +1418,12 @@
     align-items: center;
     justify-content: center;
   }
+  .frame .loading {
+    position: absolute;
+    pointer-events: none;
+  }
   .frame img {
+    position: relative;
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
