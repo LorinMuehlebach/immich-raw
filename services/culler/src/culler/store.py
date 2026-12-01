@@ -151,6 +151,21 @@ class Store:
             return None
         return float(rows[0]["score"])
 
+    def forget_measurements(self, asset_ids: set[str] | list[str]) -> int:
+        """Drops the cached measurements and aesthetic scores of these photos, so the next run
+        measures them from scratch. Returns how many photos had any."""
+        ids = sorted(set(asset_ids))
+        forgotten: set[str] = set()
+        with self.transaction():
+            for i in range(0, len(ids), 500):
+                chunk = ids[i : i + 500]
+                marks = ",".join("?" * len(chunk))
+                for table in ("features", "aesthetic"):
+                    rows = self._db.execute(f"SELECT asset_id FROM {table} WHERE asset_id IN ({marks})", chunk)
+                    forgotten |= {r["asset_id"] for r in rows.fetchall()}
+                    self._db.execute(f"DELETE FROM {table} WHERE asset_id IN ({marks})", chunk)
+        return len(forgotten)
+
     def put_aesthetic(self, asset_id: str, model: str, thumbhash: str | None, score: float) -> None:
         self._x(
             "INSERT OR REPLACE INTO aesthetic(asset_id, model, thumbhash, score) VALUES(?, ?, ?, ?)",

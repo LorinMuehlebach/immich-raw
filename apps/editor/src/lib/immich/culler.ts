@@ -158,6 +158,8 @@ export interface RunReport {
   edits?: { ignored: { frameId: string; edit: 'remove' | 'join'; why: string }[] };
   errors?: string[];
   notes?: string[];
+  /** Photos whose cached measurements a run with `forget` dropped. */
+  forgotten?: number;
 }
 
 export interface CullRun {
@@ -411,11 +413,14 @@ export interface RunExtras {
   edits?: RunEdits;
   /** Take every stack and verdict of the culler on these photos apart (marks for deletion stay). */
   release?: boolean;
+  /** With release: also forget what the culler measured of them, so the next run measures again. */
+  forget?: boolean;
 }
 
-export async function startRun(scope: RunScope, dryRun: boolean, { options, settings, force, edits, release }: RunExtras = {}): Promise<string> {
+export async function startRun(scope: RunScope, dryRun: boolean, { options, settings, force, edits, release, forget }: RunExtras = {}): Promise<string> {
   const body: Record<string, unknown> = { scope, dryRun };
   if (release) body.release = true;
+  if (forget) body.forget = true;
   if (options || settings) body.options = mergeSettings(options ? runOptions(options) : {}, settings);
   if (force) body.force = true;
   if (edits && (edits.remove.length || Object.keys(edits.join).length)) body.edits = edits;

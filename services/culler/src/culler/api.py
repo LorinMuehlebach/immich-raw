@@ -58,14 +58,23 @@ def create_app(service: Service, auth: Authenticator | None = None) -> FastAPI:
     def start_run(payload: Any = Body(...)) -> dict:
         p = body_dict(payload)
         dry_run, force, release = p.get("dryRun", True), p.get("force", False), p.get("release", False)
-        if not all(isinstance(x, bool) for x in (dry_run, force, release)):
-            raise ValueError("dryRun, force, release: expected true/false")
+        forget = p.get("forget", False)
+        if not all(isinstance(x, bool) for x in (dry_run, force, release, forget)):
+            raise ValueError("dryRun, force, release, forget: expected true/false")
         if release and (p.get("edits") or force):
             raise ValueError("release: takes the culler's stacks apart; no edits or force with it")
         # release: every stack and verdict of the culler on these photos goes (marks for deletion
-        # stay); a later run may stack them again. Undo takes it back.
+        # stay); a later run may stack them again. Undo takes it back. forget (with release): their
+        # cached measurements and scores go too, so the next run measures them from scratch.
         rid = service.submit_run(
-            p.get("scope"), dry_run, p.get("options"), "ui", force=force, release=release, edits=p.get("edits")
+            p.get("scope"),
+            dry_run,
+            p.get("options"),
+            "ui",
+            force=force,
+            release=release,
+            edits=p.get("edits"),
+            forget=forget,
         )
         return {"runId": rid}
 

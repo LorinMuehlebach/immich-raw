@@ -33,6 +33,7 @@ class _Job:
     options: dict | None = None
     force: bool = False
     release: bool = False
+    forget: bool = False  # with release: also drop the photos' cached measurements
     edits: Edits = field(default_factory=Edits)
     before: Callable[[], None] | None = None
     after: Callable[[], None] | None = None
@@ -91,7 +92,10 @@ class Service:
         before: Callable[[], None] | None = None,
         after: Callable[[], None] | None = None,
         edits: dict | None = None,
+        forget: bool = False,
     ) -> str:
+        if forget and (not release or dry_run):
+            raise ValueError("forget: only when taking the culler's stacks apart (release, not a dry run)")
         parsed = Scope.from_json(scope)
         run_overrides(self.cfg, options)  # validate now, so the caller hears about bad options
         parsed_edits = Edits.from_json(edits)
@@ -100,7 +104,7 @@ class Service:
             rid, origin, parsed.to_json(), options, dry_run, source_run, force=force, edits=parsed_edits.to_json()
         )
         self._jobs.put(
-            _Job("run", rid, parsed, dry_run, options, force, release, parsed_edits, before=before, after=after)
+            _Job("run", rid, parsed, dry_run, options, force, release, forget, parsed_edits, before=before, after=after)
         )
         return rid
 
@@ -187,6 +191,9 @@ class Service:
                     )
                     if job.after:
                         job.after()
+                    if job.forget:
+                        ids = self.runner.collect(job.scope, self.cfg)
+                        report["forgotten"] = self.store.forget_measurements(ids)
                 else:
                     report = self.runner.undo(job.undo_of)
                 self.store.update_run(

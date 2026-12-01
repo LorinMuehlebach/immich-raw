@@ -265,3 +265,25 @@ def test_a_run_lists_the_photos_measured_so_far(client):
     client.service._partials[rid] = [{"frameId": "a"}, {"frameId": "b"}, {"frameId": "c"}]
     r = client.get(f"{BASE}/runs/{rid}?since=1", cookies=OWNER).json()["partial"]
     assert r == {"items": [{"frameId": "b"}, {"frameId": "c"}], "next": 3}
+
+
+def test_removing_the_auto_cull_data_also_forgets_the_measurements(client):
+    day = {"kind": "day", "date": "2024-05-01"}
+
+    def post(body: dict):
+        return client.post(f"{BASE}/runs", json=body, cookies=OWNER, headers=WRITE)
+
+    wait(client, post({"scope": day, "dryRun": False}).json()["runId"])
+    store = client.service.store
+    assert store._q("SELECT COUNT(*) AS n FROM features")[0]["n"] == len(SPECS)
+    assets = {"kind": "assets", "ids": list(SPECS)}
+    assert post({"scope": assets, "dryRun": True, "forget": True}).status_code == 400  # only with release
+    assert post({"scope": assets, "dryRun": False, "forget": True}).status_code == 400
+
+    done = wait(client, post({"scope": assets, "dryRun": False, "release": True, "forget": True}).json()["runId"])
+    assert done["status"] == "done" and done["report"]["forgotten"] == len(SPECS)
+    assert not client.immich.stacks
+    assert store._q("SELECT COUNT(*) AS n FROM features")[0]["n"] == 0
+    # The next run measures them from scratch and stacks them as before.
+    again = wait(client, post({"scope": day, "dryRun": True}).json()["runId"])
+    assert again["summary"]["groups"] == 2

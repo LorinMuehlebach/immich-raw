@@ -74,6 +74,10 @@ are; P or U takes a verdict back, for good.
   its verdicts (best, runner-up, set aside); marks for deletion and your own stars, picks and rejects
   stay. It asks first. Unlike Unstack, it is not for good: a later Auto cull may stack the photos
   again.
+- **Remove Auto cull data** does the same and also forgets what the culler measured of these photos
+  (exposure, sharpness, faces, eyes, aesthetic scores), so the next Auto cull measures every photo
+  again from scratch: to try new settings or a new version on the same photos, or to time it. It
+  asks first. Undo brings the stacks back, not the measurements.
 - **Undo** takes back the last saved Auto cull or change of the stacks, then the one before it.
 
 Then, on every photo:

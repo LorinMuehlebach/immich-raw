@@ -206,6 +206,16 @@ export async function removeAutoStacks(ids: string[], onProgress?: (r: CullRun) 
   return finish(await startRun({ kind: 'assets', ids }, false, { release: true }), onProgress);
 }
 
+/**
+ * Everything Auto cull knows of these photos goes: its stacks and verdicts (as removeAutoStacks),
+ * and what it measured of them and their aesthetic scores, so the next Auto cull measures them from
+ * scratch. Marks for deletion and your own stars, picks and rejects stay. Undo brings the stacks
+ * back, not the measurements (they are measured again when needed).
+ */
+export async function removeAutoCullData(ids: string[], onProgress?: (r: CullRun) => void): Promise<CullRun> {
+  return finish(await startRun({ kind: 'assets', ids }, false, { release: true, forget: true }), onProgress);
+}
+
 /** Saves an Auto cull preview to Immich: the culler runs it again with the same photos, choices and edits. */
 export async function saveCull(previewId: string, onProgress?: (r: CullRun) => void): Promise<CullRun> {
   return finish(await applyRun(previewId), onProgress);

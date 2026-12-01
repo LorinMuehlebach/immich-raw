@@ -183,6 +183,16 @@ describe('culler client', () => {
     expect(seen).toEqual(['queued', 'running', 'done']);
   });
 
+  it('asks to forget the measurements only together with taking the stacks apart', async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r6' }));
+    setCullerFetch(f);
+    await startRun({ kind: 'assets', ids: ['a'] }, false, { release: true, forget: true });
+    await startRun({ kind: 'assets', ids: ['a'] }, false, { release: true });
+    const bodies = f.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)));
+    expect(bodies[0]).toMatchObject({ release: true, forget: true, dryRun: false });
+    expect(bodies[1].forget).toBeUndefined();
+  });
+
   it('asks only for the photos measured since the last poll', async () => {
     const replies = [
       { id: 'r1', status: 'running', partial: { items: [{ frameId: 'a', assetIds: ['a'], metrics: {} }], next: 1 } },

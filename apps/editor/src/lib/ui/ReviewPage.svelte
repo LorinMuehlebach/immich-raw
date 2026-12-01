@@ -15,7 +15,7 @@
   import type { FlagAction } from '../immich/shot-flags.ts';
   import { badgeFor, describeMetrics, describeRun, metricRows, runPhase, shortWhy } from '../immich/cull-view.ts';
   import { loadCullOptions, saveCullOptions, type CullerStatus, type CullOptions, type CullRun, type RunEdits } from '../immich/culler.ts';
-  import { loadReview, makeBestOf, previewCull, removeAutoStacks, ReviewActions, saveCull, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
+  import { loadReview, makeBestOf, previewCull, removeAutoCullData, removeAutoStacks, ReviewActions, saveCull, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
   import {
     buildEntries,
     counts,
@@ -352,6 +352,29 @@
           remember(run);
           await refresh();
           done = `Removed ${what}. Undo takes it back.`;
+        });
+        if (done) notice = done;
+      },
+    };
+  }
+
+  /** Removes everything Auto cull knows of these photos (stacks, verdicts, measurements), after
+   * asking: to try Auto cull again from scratch. */
+  function askRemoveAutoCullData() {
+    if (!culler || busy || preview) return;
+    const n = items.length;
+    confirmAsk = {
+      text: `Remove the Auto cull data of these ${n} ${n === 1 ? 'photo' : 'photos'}? Its stacks and verdicts in Immich are taken apart, and what it measured (exposure, sharpness, faces, eyes, aesthetic scores) is forgotten, so the next Auto cull measures every photo again (slow for RAW files). Marks for deletion and your own stars, picks and rejects stay. Undo brings the stacks back, not the measurements.`,
+      button: 'Remove Auto cull data',
+      run: async () => {
+        running = 'Removing the Auto cull data…';
+        let done = '';
+        await act('Removed the Auto cull data', async () => {
+          const run = await removeAutoCullData(fileIds(), (r) => (running = `Removing the Auto cull data: ${runPhase(r)}`));
+          remember(run);
+          await refresh();
+          const forgotten = run.report?.forgotten ?? 0;
+          done = `Removed the Auto cull data: ${forgotten} ${forgotten === 1 ? 'photo' : 'photos'} will be measured again by the next Auto cull.`;
         });
         if (done) notice = done;
       },
@@ -767,6 +790,11 @@
         {#if autoVerdicts}
           <button onclick={askRemoveAutoStacks} disabled={busy} title="Take every stack the AI made on these photos apart in Immich, with its verdicts (marks for deletion stay; Undo takes it back)"
             >Remove AI stacks{autoStacks ? ` (${autoStacks})` : ''}</button
+          >
+        {/if}
+        {#if !preview}
+          <button onclick={askRemoveAutoCullData} disabled={busy} title="Forget everything Auto cull knows of these photos: its stacks and verdicts, and what it measured, so the next Auto cull measures them from scratch (marks for deletion stay)"
+            >Remove Auto cull data</button
           >
         {/if}
         {#if undoable.length && !preview}<button onclick={undo} disabled={busy} title="Take back the last Auto cull or change of the stacks">Undo</button>{/if}
