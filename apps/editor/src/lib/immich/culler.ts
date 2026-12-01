@@ -38,6 +38,10 @@ export interface CullMetrics {
   subjectLabel?: string;
   /** An exposure bracket: the camera settings' step from the shot in front, in stops. */
   bracketEv?: number;
+  /** TOPIQ's aesthetic score (1-10, the AVA rating it expects), only for shots that passed every
+   * check, and how far it is from the best shot's. */
+  aesthetic?: number;
+  aestheticVsBest?: number;
 }
 
 /** What the service last decided for one photo. */

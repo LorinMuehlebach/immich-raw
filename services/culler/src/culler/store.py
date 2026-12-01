@@ -54,6 +54,11 @@ MIGRATIONS = [
     CREATE TABLE picks (
         group_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, at TEXT NOT NULL, json TEXT NOT NULL)
     """,
+    # Aesthetic scores (features/aesthetic.py) of the photos they were asked about.
+    """
+    CREATE TABLE aesthetic (
+        asset_id TEXT PRIMARY KEY, model TEXT NOT NULL, thumbhash TEXT, score REAL NOT NULL)
+    """,
 ]
 
 GROUP_COLUMNS = ("frame_ids", "best_frame", "primary_id", "stacked", "state", "run_id")
@@ -138,6 +143,18 @@ class Store:
         self._x(
             "INSERT OR REPLACE INTO features(asset_id, cache_key, thumbhash, json, embedding) VALUES(?, ?, ?, ?, ?)",
             (f.asset_id, cache_key, thumbhash, json.dumps(f.to_json()), blob),
+        )
+
+    def aesthetic(self, asset_id: str, model: str, thumbhash: str | None) -> float | None:
+        rows = self._q("SELECT * FROM aesthetic WHERE asset_id = ?", (asset_id,))
+        if not rows or rows[0]["model"] != model or rows[0]["thumbhash"] != thumbhash:
+            return None
+        return float(rows[0]["score"])
+
+    def put_aesthetic(self, asset_id: str, model: str, thumbhash: str | None, score: float) -> None:
+        self._x(
+            "INSERT OR REPLACE INTO aesthetic(asset_id, model, thumbhash, score) VALUES(?, ?, ?, ?)",
+            (asset_id, model, thumbhash, score),
         )
 
     # --- runs -------------------------------------------------------------------------------------------

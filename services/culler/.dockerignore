@@ -6,3 +6,4 @@ models
 tests
 scripts
 *.sqlite*
+!scripts/export_topiq.py

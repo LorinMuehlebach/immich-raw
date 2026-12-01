@@ -1,8 +1,10 @@
 """Picks the best frame of a group by sequential elimination, then a tie-break.
 
 Among the frames that pass every check, the one with the most smiling faces is the best (when
-smiles count), then the best mix of sharpness, exposure and open eyes. When the best and the next
-shot have as many smiles and their mix is less than `close_margin` apart, the group is a close call.
+smiles count), then the best mix of sharpness, exposure and open eyes, with TOPIQ's aesthetic score
+(features/aesthetic.py) taking `aesthetic.weight` of that mix when the survivors were scored. When
+the best and the next shot have as many smiles and their mix is less than `close_margin` apart, the
+group is a close call.
 
 Order of the result: best, runner-ups (passed every check) in that order, then rejected frames,
 those that survived longer first.
@@ -14,7 +16,7 @@ from dataclasses import replace
 
 from culler.brackets import middle
 from culler.checks import CHECKS, Basis, Candidate, least_open
-from culler.config import Config, RankingConfig
+from culler.config import AestheticConfig, Config, RankingConfig
 from culler.features.exposure import subject_exposure, subject_target
 from culler.models import Features, Frame, FrameResult, GroupResult, PickInfo, Reason
 
@@ -38,12 +40,22 @@ def tie_break_score(c: Candidate, top_sharpness: float, cfg: RankingConfig | Non
     return r.sharpness_weight * sharp + r.exposure_weight * light + r.eyes_weight * eyes
 
 
-def rank_group(
-    frames: list[Frame], features: dict[str, Features], cfg: Config, pinned: str | None = None
-) -> GroupResult:
+def aesthetic_parts(scores: dict[str, float], ids: list[str], cfg: AestheticConfig) -> dict[str, float] | None:
+    """Each shot's aesthetic part (0-1): 1 for the stack's top score, 0 at `span` below it or for a
+    shot not scored. None when fewer than two of `ids` (the survivors) were scored: nothing to pick."""
+    known = [scores[i] for i in ids if i in scores]
+    if not cfg.enabled or cfg.weight <= 0 or len(known) < 2:
+        return None
+    top = max(known)
+    return {i: 1.0 - min(1.0, (top - a) / cfg.span) if cfg.span > 0 else float(a >= top) for i, a in scores.items()}
+
+
+def eliminate(
+    frames: list[Frame], features: dict[str, Features], cfg: Config
+) -> tuple[list[Candidate], list[Candidate], dict[str, tuple[int, Reason]]]:
+    """(every candidate, the survivors of the checks, the rejected: frame id -> (stage, reason))."""
     basis = Basis.of([features[f.id] for f in frames], cfg)
     cands = [Candidate.of(f, features[f.id], cfg, basis) for f in frames]
-    by_id = {c.frame_id: c for c in cands}
     survivors = list(cands)
     rejected: dict[str, tuple[int, Reason]] = {}
     for stage, name in enumerate(cfg.ranking.order):
@@ -56,9 +68,32 @@ def rank_group(
         for fid in out:
             rejected[fid] = (stage, check.name)
         survivors = [c for c in survivors if c.frame_id not in out]
+    return cands, survivors, rejected
+
+
+def survivors(frames: list[Frame], features: dict[str, Features], cfg: Config) -> list[str]:
+    """The frames that pass every check: the ones the aesthetic score is asked about."""
+    return [c.frame_id for c in eliminate(frames, features, cfg)[1]]
+
+
+def rank_group(
+    frames: list[Frame],
+    features: dict[str, Features],
+    cfg: Config,
+    pinned: str | None = None,
+    aesthetic: dict[str, float] | None = None,
+) -> GroupResult:
+    """`aesthetic`: TOPIQ's scores by frame id (the survivors'; see survivors())."""
+    cands, survivors, rejected = eliminate(frames, features, cfg)
+    by_id = {c.frame_id: c for c in cands}
 
     top_sharp = max(c.sharpness for c in cands)
     score = {c.frame_id: tie_break_score(c, top_sharp, cfg.ranking) for c in cands}
+    aes = aesthetic or {}
+    parts = aesthetic_parts(aes, [c.frame_id for c in survivors], cfg.aesthetic)
+    if parts is not None:
+        w = cfg.aesthetic.weight
+        score = {fid: (1 - w) * s + w * parts.get(fid, 0.0) for fid, s in score.items()}
 
     def smiles(c: Candidate) -> int:
         return c.features.faces_smiling(cfg.smiles.min_score) if cfg.smiles.enabled else 0
@@ -108,12 +143,12 @@ def rank_group(
             rank=rank,
             score=round(score[fid], 4),
             pinned=is_pinned and fid == best_id,
-            metrics=_metrics(c, best, cfg),
+            metrics=_metrics(c, best, cfg, aes.get(fid), aes.get(best_id)),
         )
     pick = None
     if is_pinned:
         no_picks = replace(cfg, ranking=replace(cfg.ranking, respect_favorites=False))
-        auto = rank_group(frames, features, no_picks)
+        auto = rank_group(frames, features, no_picks, aesthetic=aesthetic)
         if auto.best != best_id:
             mine = auto.results[best_id]
             pick = PickInfo(
@@ -153,9 +188,9 @@ def _pick_deltas(mine: Candidate, auto: Candidate, cands: list[Candidate], top_s
     return out
 
 
-def _metrics(c: Candidate, best: Candidate, cfg: Config) -> dict:
+def _metrics(c: Candidate, best: Candidate, cfg: Config, aesthetic: float | None, best_aesthetic: float | None) -> dict:
     f = c.features
-    out = {
+    out: dict = {
         "evVsBest": round(c.exposure.key - best.exposure.key, 2),
         "clipHiPct": round(100 * f.exposure.clip_hi, 1),
         "clipLoPct": round(100 * f.exposure.clip_lo, 1),
@@ -182,6 +217,10 @@ def _metrics(c: Candidate, best: Candidate, cfg: Config) -> dict:
     if any(face.smile is not None for face in f.faces):
         out["smiling"] = f.faces_smiling(cfg.smiles.min_score)
         out["smileFaces"] = sum(1 for face in f.faces if face.smile is not None)
+    if aesthetic is not None:
+        out["aesthetic"] = round(aesthetic, 2)
+        if best_aesthetic is not None:
+            out["aestheticVsBest"] = round(aesthetic - best_aesthetic, 2)
     return out
 
 

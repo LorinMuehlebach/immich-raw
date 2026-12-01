@@ -115,6 +115,16 @@ Code: [services/culler/](../services/culler/).
    - **Best:** the survivor with the most smiles, then the best mix of sharpness (45 %), exposure
      (35 %) and how open the eyes are (20 %, the faces' average); if that is a tie, the earliest
      shot.
+   - **Aesthetics:** the survivors, and only they, are also scored by TOPIQ's aesthetic model
+     (`topiq_iaa_res50` from [pyiqa](https://github.com/chaofengc/IQA-PyTorch), trained on the AVA
+     photo ratings). It gives the rating from 1 to 10 it expects people to give the photo. That
+     score decides 30 % of the mix above: a shot gets the full 30 % at the stack's top score and
+     none at 0.5 below it. It never rejects a shot and never brings back one rejected for lighting,
+     blur or eyes. A clearly sharper shot still wins over a slightly nicer one.
+     - It runs on the same Immich preview as the other measurements, at 384 px on the short side,
+       about 0.5 s a shot on two CPU threads. Scores are cached, so a re-run only scores new shots.
+     - The model rates photos as AVA's raters did, not as you do: use it to break ties, not as
+       your taste. The stack window shows each survivor's score.
    - **Close call:** when the best and the next shot have as many smiles and their mix is less than
      0.03 apart (on a 0–1 scale), the best also gets `Culling/Close call`. These are the stacks
      worth a look.
@@ -309,6 +319,11 @@ exposure_weight = 0.35
 eyes_weight = 0.2
 close_margin = 0.03      # nearer than this is a close call
 
+[aesthetic]
+enabled = true           # TOPIQ's aesthetic score among the shots that pass every check
+weight = 0.3             # its share of the mix above
+span = 0.5               # this many points (of 10) below the stack's top score gets none of it
+
 [eyes]
 enabled = true
 max_open_gap = 0.3       # reject eyes this much less open than in the best shot (0.3 = 30 points)
@@ -340,14 +355,19 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
 - **Speed:** about 0.3 s per photo on a desktop CPU (CLIP about 70 ms, the people and animal detector
   about 30 ms). With the marks for deletion every photo is measured, otherwise only photos that
   have a neighbour within 90 s.
-- **Models:** CLIP, YuNet (faces), MediaPipe's face landmarker (eyes, smiles) and its object
-  detector EfficientDet-Lite0 (people and animals, 7 MB). After updating to this version, a photo
+- **Models:** CLIP, YuNet (faces), MediaPipe's face landmarker (eyes, smiles), its object
+  detector EfficientDet-Lite0 (people and animals, 7 MB) and TOPIQ's aesthetic model (280 MB). TOPIQ
+  is not downloaded at runtime: the Docker build fetches pyiqa's weights (checked against their
+  hash) and exports them to ONNX with PyTorch in a build stage
+  ([export_topiq.py](../services/culler/scripts/export_topiq.py)); the image only carries the
+  `.onnx`. Without `topiq_iaa.onnx` in the models folder (for example `culler fetch-models` outside
+  Docker), the best shot is picked without it. After updating to this version, a photo
   already measured from its preview is brought up to date from the preview again (about 0.1 s). One
   whose exposure was measured on its RAW file is measured again, RAW included (about 1.5 s), once:
   the marks need the RAW's brightest part.
 - **Downloads:** for RAW files the original is downloaded as well.
 - **Cache:** measurements are cached in `/data`, so re-runs are quick.
-- **Memory and size:** about 1 GB of RAM while working; the image is about 1.8 GB including the
+- **Memory and size:** about 1.3 GB of RAM while working; the image is about 2.1 GB including the
   models.
 
 ## Known limits

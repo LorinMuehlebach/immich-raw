@@ -20,6 +20,7 @@ from culler.brackets import find_brackets
 from culler.config import Config, run_overrides
 from culler.executor import TAG_CHECKS, ExecResult, describe, execute, settle_tags, tag_assets_of
 from culler.features import Analyzer
+from culler.features.aesthetic import MODEL_ID as AESTHETIC_MODEL
 from culler.frames import build_frames
 from culler.grouping import apply_joins, group_frames, split_chains
 from culler.immich import ImmichClient, ImmichError
@@ -43,7 +44,7 @@ from culler.planner import (
     plan_undo,
     snapshot_before,
 )
-from culler.ranking import rank_brackets, rank_group
+from culler.ranking import rank_brackets, rank_group, survivors
 from culler.store import FrameFlags, Store, utcnow
 
 log = logging.getLogger(__name__)
@@ -387,6 +388,50 @@ class Runner:
                     progress("measuring", done, total)
         return out, pending
 
+    def score_aesthetic(
+        self, frame_ids: list[str], features: dict[str, Features], live: Live, cfg: Config, progress: Progress | None
+    ) -> dict[str, float]:
+        """TOPIQ's aesthetic scores (frame id -> 1-10) of these frames, measured on the same preview as
+        their other features; cached per photo. Empty without the model."""
+        analyzer = self.analyzer(cfg)
+        if analyzer.aesthetic is None:
+            return {}
+        out: dict[str, float] = {}
+        todo: list[tuple[str, Asset]] = []
+        for fid in frame_ids:
+            a = live.assets.get(features[fid].asset_id)
+            if a is None:
+                continue
+            cached = self.store.aesthetic(a.id, AESTHETIC_MODEL, a.thumbhash)
+            if cached is not None:
+                out[fid] = cached
+            else:
+                todo.append((fid, a))
+
+        def fetch(a: Asset) -> bytes | None:
+            try:
+                return self.client.thumbnail(a.id, "preview")
+            except ImmichError as e:
+                log.warning("preview of %s: %s", a.name, e)
+                return None
+
+        if progress:
+            progress("scoring", 0, len(todo))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            previews = pool.map(fetch, [a for _, a in todo])
+            for done, ((fid, a), data) in enumerate(zip(todo, previews, strict=True), start=1):
+                try:
+                    score = analyzer.score_aesthetic(data) if data is not None else None
+                except Exception:
+                    log.exception("could not score %s", a.name)
+                    score = None
+                if score is not None:
+                    self.store.put_aesthetic(a.id, AESTHETIC_MODEL, a.thumbhash, score)
+                    out[fid] = score
+                if progress:
+                    progress("scoring", done, len(todo))
+        return out
+
     # --- a run --------------------------------------------------------------------------------------------
     def run(
         self,
@@ -490,6 +535,20 @@ class Runner:
                 if fid in edits.join
             ]
 
+        def is_bracket(g: list[str]) -> bool:
+            return any(s <= set(g) for s in brackets)
+
+        # The aesthetic score is only asked about the shots that pass lighting, blur and eyes.
+        aesthetic: dict[str, float] = {}
+        if cfg.aesthetic.enabled and not release:
+            wanted = [
+                fid
+                for g in groups
+                if len(g) > 1 and not is_bracket(g)
+                for fid in survivors([frames_by_id[f] for f in g], features, cfg)
+            ]
+            aesthetic = self.score_aesthetic(wanted, features, live, cfg, progress)
+
         if progress:
             progress("ranking", 0, 0)
         desired: list[DesiredGroup] = []
@@ -518,10 +577,10 @@ class Runner:
             )
             group_frames_ = [frames_by_id[f] for f in g]
             # A group holding a bracket set stays a bracket, also with shots the user added to it.
-            if any(s <= set(g) for s in brackets):
+            if is_bracket(g):
                 result = rank_brackets(group_frames_, features, cfg, pinned=pinned)
             else:
-                result = rank_group(group_frames_, features, cfg, pinned=pinned)
+                result = rank_group(group_frames_, features, cfg, pinned=pinned, aesthetic=aesthetic)
             desired.append(DesiredGroup(gid, [frames_by_id[f] for f in result.frame_ids], result))
 
         grouped = {f.id for g in desired for f in g.frames}

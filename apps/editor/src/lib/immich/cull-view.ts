@@ -120,6 +120,7 @@ export function describeMetrics(info: CullInfo): string[] {
   }
   if (m.faces) lines.push(eyesText(m));
   if (m.smileFaces) lines.push(smilesText(m.smiling ?? 0, m.smileFaces));
+  if (m.aestheticVsBest != null && m.aestheticVsBest <= -0.1) lines.push(`aesthetic ${signed(m.aestheticVsBest, 1)} vs best`);
   return lines;
 }
 
@@ -215,6 +216,10 @@ export function metricRows(info: CullInfo): MetricRow[] {
   if (m.faces != null) rows.push({ label: 'Eyes', value: m.faces ? eyesText(m) : 'no faces found', bad: info.reason === 'eyes' });
   if (m.smileFaces) rows.push({ label: 'Smiles', value: smilesText(m.smiling ?? 0, m.smileFaces) });
   if (m.people) rows.push({ label: 'People', value: `${m.people} found` });
+  if (m.aesthetic != null) {
+    const vs = !best && m.aestheticVsBest != null ? ` · ${signed(m.aestheticVsBest, 1)} vs best` : '';
+    rows.push({ label: 'Aesthetic', value: `${m.aesthetic.toFixed(1)} of 10${vs}` });
+  }
   return rows;
 }
 
@@ -228,7 +233,8 @@ export function shortWhy(info: CullInfo | null): string {
   const ev = m.evVsBest != null && Math.abs(m.evVsBest) >= 0.3 ? `${signed(m.evVsBest, 1)} EV` : '';
   const sharp = m.sharpPct != null && m.sharpPct < 90 ? `sharp ${m.sharpPct} %` : '';
   if (info.role === 'bracket') return m.bracketEv ? `bracket ${signed(m.bracketEv, 1)} EV` : 'bracket';
-  if (info.role === 'runner-up') return ['runner-up', sharp || ev].filter(Boolean).join(' · ');
+  const nicer = m.aestheticVsBest != null && m.aestheticVsBest <= -0.1 ? `aesthetic ${signed(m.aestheticVsBest, 1)}` : '';
+  if (info.role === 'runner-up') return ['runner-up', sharp || ev || nicer].filter(Boolean).join(' · ');
   switch (info.reason) {
     case 'lighting': {
       const subject = m.subjectEv != null && (m.judgedOn === 'faces' || m.judgedOn === 'people') ? `${m.judgedOn} ${signed(m.subjectEv, 1)} EV` : '';

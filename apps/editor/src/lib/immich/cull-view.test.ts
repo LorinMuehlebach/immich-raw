@@ -122,6 +122,15 @@ describe('metricRows', () => {
     expect(metricRows(info('A', 3, 'rejected', 'eyes', { faces: 3, closed: 1 })).at(-1)?.value).toBe('1 of 3 faces with eyes closed');
     expect(metricRows(info('A', 3, 'rejected', 'lighting', { evVsBest: -1.5 }))[1]?.value).toBe('−1.5 EV vs best');
   });
+
+  it("shows the aesthetic score, and a runner-up's gap to the best", () => {
+    expect(row(metricRows(info('A', 1, 'best', null, { aesthetic: 5.43, aestheticVsBest: 0 })), 'Aesthetic')?.value).toBe('5.4 of 10');
+    const runnerUp = info('A', 2, 'runner-up', null, { sharpPct: 98, evVsBest: 0, aesthetic: 5.1, aestheticVsBest: -0.33 });
+    expect(row(metricRows(runnerUp), 'Aesthetic')?.value).toBe('5.1 of 10 · −0.3 vs best');
+    expect(shortWhy(runnerUp)).toBe('runner-up · aesthetic −0.3');
+    expect(describeMetrics(runnerUp)).toContain('aesthetic −0.3 vs best');
+    expect(row(metricRows(info('A', 3, 'rejected', 'blur', { sharpPct: 50 })), 'Aesthetic')).toBeUndefined();
+  });
 });
 
 describe('people and smiles', () => {

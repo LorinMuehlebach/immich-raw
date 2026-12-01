@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from culler.config import Config
+from culler.features.aesthetic import MODEL_FILE as AESTHETIC_FILE
+from culler.features.aesthetic import AestheticScorer, TopiqScorer
 from culler.features.embedding import ClipEmbedder, Embedder
 from culler.features.exposure import measure_exposure
 from culler.features.eyes import EyeStateDetector, MediaPipeEyes, classify_eyes
@@ -42,6 +44,7 @@ class Analyzer:
         faces: FaceDetector | None = None,
         eyes: EyeStateDetector | None = None,
         people: PeopleDetector | None = None,
+        aesthetic: AestheticScorer | None = None,
         load_models: bool = True,
     ):
         self.cfg = cfg
@@ -50,8 +53,19 @@ class Analyzer:
         self.faces = faces
         self.eyes = eyes
         self.people = people
+        self.aesthetic = aesthetic
         if not load_models:
             return
+        if self.aesthetic is None and cfg.aesthetic.enabled:
+            # Built into the Docker image from pyiqa's weights (scripts/export_topiq.py), not downloaded.
+            path = md / AESTHETIC_FILE
+            if not path.is_file():
+                log.warning("aesthetic model missing in %s: the best shot is picked without it", md)
+            else:
+                try:
+                    self.aesthetic = TopiqScorer(path, cfg.threads)
+                except Exception:
+                    log.exception("could not load the aesthetic model: the best shot is picked without it")
         if self.embedder is None:
             if missing(md, EMBEDDING_FILES):
                 raise RuntimeError(f"CLIP model missing in {md}: run `culler fetch-models`")
@@ -91,6 +105,10 @@ class Analyzer:
     @property
     def people_available(self) -> bool:
         return self.people is not None
+
+    def score_aesthetic(self, data: bytes) -> float | None:
+        """TOPIQ's aesthetic score of Immich's preview (`data`), or None without the model."""
+        return self.aesthetic.score(decode_jpeg(data)) if self.aesthetic else None
 
     def _key(self, version: int, analysis: dict[str, Any]) -> str:
         payload = {"v": version, "eyes": self.eyes_available, "people": self.people_available, **analysis}

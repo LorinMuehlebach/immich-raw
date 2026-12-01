@@ -154,6 +154,18 @@ class RankingConfig:
 
 
 @dataclass(frozen=True)
+class AestheticConfig:
+    """TOPIQ's aesthetic score (features/aesthetic.py), asked only about the shots that passed every
+    check: it helps pick the best among them and never rejects a shot."""
+
+    enabled: bool = True
+    # Share of the tie-break it decides; the sharpness/exposure/eyes mix keeps the rest.
+    weight: float = 0.3
+    # AVA points below the stack's top score at which a shot gets nothing of that share.
+    span: float = 0.5
+
+
+@dataclass(frozen=True)
 class MarksConfig:
     """Marks for deletion (marks.py): photos that are no good on their own, singles too. Only a
     tag: nothing is trashed until the user confirms. Values from scripts/calibrate_marks.py on the
@@ -215,6 +227,7 @@ class Config:
     subjects: SubjectsConfig = field(default_factory=SubjectsConfig)
     smiles: SmilesConfig = field(default_factory=SmilesConfig)
     ranking: RankingConfig = field(default_factory=RankingConfig)
+    aesthetic: AestheticConfig = field(default_factory=AestheticConfig)
     marks: MarksConfig = field(default_factory=MarksConfig)
     tags: TagConfig = field(default_factory=TagConfig)
     watcher: WatcherConfig = field(default_factory=WatcherConfig)
@@ -235,7 +248,10 @@ class Config:
 
 
 # Section names a run's `options` may change. Connection settings and the tag root are not.
-OVERRIDABLE = {"grouping", "brackets", "lighting", "blur", "eyes", "people", "subjects", "smiles", "ranking", "marks"}
+OVERRIDABLE = {
+    *("grouping", "brackets", "lighting", "blur", "eyes", "people", "subjects", "smiles", "ranking"),
+    *("aesthetic", "marks"),
+}
 
 
 def _coerce(name: str, current: Any, value: Any) -> Any:
