@@ -43,8 +43,9 @@ from culler.planner import (
     plan_changes,
     plan_undo,
     snapshot_before,
+    tag_value,
 )
-from culler.ranking import rank_brackets, rank_group, survivors
+from culler.ranking import dismiss_uninteresting, rank_brackets, rank_group, survivors
 from culler.store import FrameFlags, Store, utcnow
 
 log = logging.getLogger(__name__)
@@ -191,6 +192,11 @@ class Runner:
         """None until the first run has loaded the models."""
         a = self._analyzers.get(repr(self.cfg.analysis_dict()))
         return a.eyes_available if a else None
+
+    def aesthetic_available(self) -> bool | None:
+        """The aesthetic model is loaded (None until the first run made an analyzer)."""
+        a = self._analyzers.get(repr(self.cfg.analysis_dict()))
+        return None if a is None else a.aesthetic is not None
 
     def people_available(self) -> bool | None:
         """None until the first run has loaded the models."""
@@ -538,8 +544,13 @@ class Runner:
         def is_bracket(g: list[str]) -> bool:
             return any(s <= set(g) for s in brackets)
 
-        # The aesthetic score is only asked about the shots that pass lighting, blur and eyes.
+        # The aesthetic score is only asked about the shots that pass lighting, blur and eyes; with
+        # auto select also about the single photos (not those marked for deletion).
         aesthetic: dict[str, float] = {}
+        auto_select = cfg.aesthetic.enabled and cfg.aesthetic.select and not release
+        singles = (
+            [g[0] for g in groups if len(g) == 1 and g[0] in features and g[0] not in marks] if auto_select else []
+        )
         if cfg.aesthetic.enabled and not release:
             wanted = [
                 fid
@@ -547,7 +558,14 @@ class Runner:
                 if len(g) > 1 and not is_bracket(g)
                 for fid in survivors([frames_by_id[f] for f in g], features, cfg)
             ]
-            aesthetic = self.score_aesthetic(wanted, features, live, cfg, progress)
+            aesthetic = self.score_aesthetic([*wanted, *singles], features, live, cfg, progress)
+        # Auto select: the single photos scoring below min_score (the planner leaves out favourites,
+        # photos with stars or kept, and those whose reject the user took off).
+        dismissed = {
+            fid: {"aesthetic": round(aesthetic[fid], 2)}
+            for fid in singles
+            if fid in aesthetic and aesthetic[fid] < cfg.aesthetic.min_score
+        }
 
         if progress:
             progress("ranking", 0, 0)
@@ -581,6 +599,8 @@ class Runner:
                 result = rank_brackets(group_frames_, features, cfg, pinned=pinned)
             else:
                 result = rank_group(group_frames_, features, cfg, pinned=pinned, aesthetic=aesthetic)
+                if auto_select:
+                    result = dismiss_uninteresting(result, group_frames_, aesthetic, cfg)
             desired.append(DesiredGroup(gid, [frames_by_id[f] for f in result.frame_ids], result))
 
         grouped = {f.id for g in desired for f in g.frames}
@@ -589,9 +609,13 @@ class Runner:
             f
             for f in [*active, *(frames_by_id[fid] for fid in sorted(removed))]
             if f.id not in grouped
-            and (f.id in marks or any(a in prev or culler_tags(live.assets[a], root) for a in f.asset_ids))
+            and (
+                f.id in marks
+                or f.id in dismissed
+                or any(a in prev or culler_tags(live.assets[a], root) for a in f.asset_ids)
+            )
         ]
-        plan = plan_changes(desired, released, live, prev, culler_stacks, root, run_id, utcnow(), marks)
+        plan = plan_changes(desired, released, live, prev, culler_stacks, root, run_id, utcnow(), marks, dismissed)
 
         report = self._report(scope, dry_run, desired, released, fs, excluded, pending, features, plan, frames_by_id)
         report["counts"]["takenApart"] = len(taken_apart)
@@ -601,12 +625,26 @@ class Runner:
             st = next((s for a in f.asset_ids if (s := plan.states.get(a)) and s.meta and s.meta.get("mark")), None)
             if st:
                 marked[f.id] = {"reason": st.meta["mark"], "metrics": st.meta.get("markMetrics") or {}}
+        # The single photos set aside by auto select, as planned.
+        set_aside: dict[str, dict[str, Any]] = {}
+        for f in fs.frames:
+            st = next(
+                (
+                    s
+                    for a in f.asset_ids
+                    if (s := plan.states.get(a)) and s.group_id.startswith(SINGLE_PREFIX) and (s.meta or {}).get("role")
+                ),
+                None,
+            )
+            if st:
+                set_aside[f.id] = st.meta.get("metrics") or {}
+        uninteresting = tag_value(root, "rejected", "uninteresting")
 
         # Released: shots that were in a stack; not the singles here only for their mark.
         def was_stacked(f: Frame) -> bool:
             return any(
                 (a in prev and not prev[a].group_id.startswith(SINGLE_PREFIX))
-                or any(not is_mark_tag(root, t) for t in culler_tags(live.assets[a], root))
+                or any(not is_mark_tag(root, t) and t != uninteresting for t in culler_tags(live.assets[a], root))
                 for a in f.asset_ids
             )
 
@@ -614,6 +652,7 @@ class Runner:
         report["counts"]["marked"] = {
             r: sum(1 for m in marked.values() if m["reason"] == r) for r in ("dark", "bright", "unsharp")
         }
+        report["counts"]["rejected"]["uninteresting"] += len(set_aside)
         for g in report["groups"]:
             for fr in g["frames"]:
                 fr["joined"] = fr["frameId"] in placed
@@ -631,6 +670,11 @@ class Runner:
                 else (rows[f.id]["excluded"] if f.id in taken_apart else None),
                 "pending": f.id in pending_ids,
                 "mark": marked.get(f.id),
+                **(
+                    {"role": "rejected", "reason": "uninteresting", "metrics": set_aside[f.id]}
+                    if f.id in set_aside
+                    else {}
+                ),
             }
             for f in sorted(fs.frames, key=lambda f: (f.taken, f.name))
             if f.id not in grouped
@@ -782,7 +826,7 @@ class Runner:
                 "brackets": sum(1 for g in desired if g.result.kind == "bracket"),
                 "closeCalls": sum(1 for g in desired if g.result.close_call),
                 "runnerUps": runner_ups,
-                "rejected": {k: rejected.get(k, 0) for k in ("lighting", "blur", "eyes")},
+                "rejected": {k: rejected.get(k, 0) for k in ("lighting", "blur", "eyes", "uninteresting")},
                 "released": len(released),
                 "pending": len(pending),
                 "excluded": len(excluded) + len({fs.frame_of.get(a, a) for a in fs.excluded}),

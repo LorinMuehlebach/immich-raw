@@ -126,6 +126,14 @@ Code: [services/culler/](../services/culler/).
        cached, so a re-run only scores new shots.
      - The model rates photos as AVA's raters did, not as you do: use it to break ties, not as
        your taste. The stack window shows each survivor's score.
+   - **Auto select** (off by default; **Auto select** in Auto cull's options, or `select` under
+     `[aesthetic]`): sets aside what is most likely not worth a look. A stack whose best shot scores
+     below the bar (`min_score`, 4.5 of 10 by default) is set aside whole: its best and runner-ups
+     get `Culling/Rejected/Uninteresting` (shots rejected by a check keep their own reason), the best
+     stays in front. A single photo below the bar gets the same tag; single photos are only scored
+     for this, and not when marked for deletion. Like the other rejects it also sets Immich's reject
+     flag. Never set aside: a favourite, a photo with stars or one you keep, a stack whose best you
+     chose, a bracket, or a photo whose reject you took off (it stays off on later runs).
    - **Close call:** when the best and the next shot have as many smiles and their mix is less than
      0.03 apart (on a 0–1 scale), the best also gets `Culling/Close call`. These are the stacks
      worth a look.
@@ -324,6 +332,8 @@ close_margin = 0.03      # nearer than this is a close call
 enabled = true           # TOPIQ's aesthetic score among the shots that pass every check
 weight = 0.3             # its share of the mix above
 span = 0.5               # this many points (of 10) below the stack's top score gets none of it
+select = false           # auto select: set aside stacks (by their best) and single photos scoring below
+min_score = 4.5          # ... this
 
 [eyes]
 enabled = true

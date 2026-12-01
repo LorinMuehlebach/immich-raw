@@ -163,6 +163,12 @@ class AestheticConfig:
     weight: float = 0.3
     # AVA points below the stack's top score at which a shot gets nothing of that share.
     span: float = 0.5
+    # Auto select: set aside what most likely isn't worth a look. A stack whose best shot scores
+    # below min_score is set aside whole, and so is a single photo (without a mark for deletion).
+    # Never a favourite, a photo with stars or one you keep, a stack whose best you chose, or a
+    # photo whose reject you took off.
+    select: bool = False
+    min_score: float = 4.5
 
 
 @dataclass(frozen=True)

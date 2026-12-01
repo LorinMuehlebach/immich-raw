@@ -131,6 +131,15 @@ describe('metricRows', () => {
     expect(describeMetrics(runnerUp)).toContain('aesthetic −0.3 vs best');
     expect(row(metricRows(info('A', 3, 'rejected', 'blur', { sharpPct: 50 })), 'Aesthetic')).toBeUndefined();
   });
+
+  it('explains a photo auto select set aside', () => {
+    const dull = info('A', 1, 'rejected', 'uninteresting', { aesthetic: 4.12 });
+    expect(badgeFor(dull)?.label).toBe('Set aside: uninteresting');
+    expect(shortWhy(dull)).toBe('uninteresting · 4.1');
+    expect(describeMetrics(dull)).toEqual(['aesthetic 4.1 of 10: likely uninteresting']);
+    expect(row(metricRows(dull), 'Aesthetic')).toMatchObject({ value: '4.1 of 10', bad: true });
+    expect(describeRun({ groups: 1, photos: 5, rejected: { lighting: 1, uninteresting: 3 } })).toBe('1 stack from 5 photos · 4 set aside (1 lighting, 3 uninteresting)');
+  });
 });
 
 describe('people and smiles', () => {

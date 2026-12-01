@@ -98,7 +98,7 @@ def test_dry_run_groups_ranks_and_changes_nothing(env):
     assert r["b1"] == ("rejected", "blur")
     assert {r["a0"][0], r["a3"][0]} == {"best", "runner-up"}
     assert "c0" not in r
-    assert report["counts"]["rejected"] == {"lighting": 2, "blur": 2, "eyes": 0}
+    assert report["counts"]["rejected"] == {"lighting": 2, "blur": 2, "eyes": 0, "uninteresting": 0}
     assert not immich.stacks and not immich.calls
 
 

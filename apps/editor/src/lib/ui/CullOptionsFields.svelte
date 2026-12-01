@@ -2,7 +2,7 @@
   // What a culler run takes into account: the checkboxes of the Auto-stack panel and page, and how
   // alike shots must look to stack. A choice whose model the service doesn't have is shown off and
   // greyed out.
-  import { DEFAULT_CULL_OPTIONS, SIMILARITY_RANGE, type CullerStatus, type CullOptions } from '../immich/culler.ts';
+  import { AESTHETIC_RANGE, DEFAULT_CULL_OPTIONS, SIMILARITY_RANGE, type CullerStatus, type CullFlag, type CullOptions } from '../immich/culler.ts';
 
   interface Props {
     options: CullOptions;
@@ -12,10 +12,13 @@
   }
 
   let { options, status, disabled = false, onChange }: Props = $props();
-  /** The slider's value while it is dragged: only letting go changes the options (and drops a preview). */
+  /** A slider's value while it is dragged: only letting go changes the options (and drops a preview). */
   let dragging = $state<number | null>(null);
+  let draggingBar = $state<number | null>(null);
+  /** The service has no aesthetic model (a culler without it says nothing: then it's offered). */
+  const noAesthetic = $derived(status?.aesthetic === false);
 
-  type Flag = Exclude<keyof CullOptions, 'similarity'>;
+  type Flag = Exclude<CullFlag, 'autoSelect'>;
   const CHOICES: { key: Flag; label: string; title: string }[] = [
     { key: 'peopleFirst', label: "People's exposure counts most", title: 'Judge the exposure on the faces, or else on the people, before the rest of the photo' },
     { key: 'people', label: 'Find people without a visible face', title: 'Also people seen from the side, from behind or far away' },
@@ -60,6 +63,36 @@
       {c.label}
     </label>
   {/each}
+  <label
+    class:off={noAesthetic}
+    title="Auto select: the aesthetic model (TOPIQ) scores each stack's best shot and every single photo. Below the score set here, a stack is set aside whole and a photo on its own too, as likely uninteresting. Never a favourite, a photo with stars or one you keep. Pick (P) or U takes it back."
+  >
+    <input
+      type="checkbox"
+      checked={options.autoSelect && !noAesthetic}
+      disabled={noAesthetic}
+      onchange={(e) => onChange({ ...options, autoSelect: e.currentTarget.checked })}
+    />
+    Auto select: set aside uninteresting photos
+  </label>
+  <label class="similarity indent" class:off={!options.autoSelect || noAesthetic} title="Below this aesthetic score (of 10) a photo is set aside. Most photos score between 4 and 6; raise it to set aside more.">
+    <span>Below score</span>
+    <input
+      type="range"
+      min={AESTHETIC_RANGE.min}
+      max={AESTHETIC_RANGE.max}
+      step={AESTHETIC_RANGE.step}
+      value={options.minAesthetic}
+      disabled={!options.autoSelect || noAesthetic}
+      aria-label="Auto select: below this aesthetic score"
+      oninput={(e) => (draggingBar = Number(e.currentTarget.value))}
+      onchange={(e) => {
+        draggingBar = null;
+        onChange({ ...options, minAesthetic: Number(e.currentTarget.value) });
+      }}
+    />
+    <output>{(draggingBar ?? options.minAesthetic).toFixed(1)}</output>
+  </label>
 </fieldset>
 
 <style>
@@ -87,6 +120,9 @@
   .choices .similarity input {
     flex: 1;
     min-width: 80px;
+  }
+  .choices .indent {
+    padding-left: 20px;
   }
   .choices .similarity output {
     font-variant-numeric: tabular-nums;

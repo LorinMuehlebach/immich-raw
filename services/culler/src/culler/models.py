@@ -24,7 +24,8 @@ CULL_KEY = "raw-editor.cull"
 APP_ID = "immich-raw-culler@0.1.0"
 
 Role = Literal["best", "runner-up", "rejected", "bracket"]
-Reason = Literal["lighting", "blur", "eyes"]
+# "uninteresting": set aside by auto select (aesthetic.select), not by a check.
+Reason = Literal["lighting", "blur", "eyes", "uninteresting"]
 
 
 def parse_time(value: str | None) -> datetime | None:

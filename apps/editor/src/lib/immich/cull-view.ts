@@ -92,6 +92,8 @@ export function badgeFor(info: CullInfo | null): Badge | null {
       return { icon: '≋', label: 'Rejected: not sharp', tone: 'rejected' };
     case 'eyes':
       return { icon: '◉', label: 'Rejected: eyes (half) closed', tone: 'rejected' };
+    case 'uninteresting':
+      return { icon: '∅', label: 'Set aside: uninteresting', tone: 'rejected' };
     default:
       return { icon: '✕', label: 'Rejected', tone: 'rejected' };
   }
@@ -108,6 +110,7 @@ export function describeMetrics(info: CullInfo): string[] {
     return lines;
   }
   if (info.role === 'best') return info.closeCall ? ['close call: the next shot is nearly as good'] : lines;
+  if (info.reason === 'uninteresting') return m.aesthetic != null ? [`aesthetic ${m.aesthetic.toFixed(1)} of 10: likely uninteresting`] : ['likely uninteresting'];
   const ev = m.evVsBest ?? 0;
   if (info.reason === 'lighting' || Math.abs(ev) >= 0.3) lines.push(`${ev > 0 ? '+' : ev < 0 ? '−' : '±'}${Math.abs(ev).toFixed(1)} EV vs best`);
   if ((m.clipHiPct ?? 0) >= 1) lines.push(`${Math.round(m.clipHiPct!)} % blown highlights`);
@@ -218,7 +221,7 @@ export function metricRows(info: CullInfo): MetricRow[] {
   if (m.people) rows.push({ label: 'People', value: `${m.people} found` });
   if (m.aesthetic != null) {
     const vs = !best && m.aestheticVsBest != null ? ` · ${signed(m.aestheticVsBest, 1)} vs best` : '';
-    rows.push({ label: 'Aesthetic', value: `${m.aesthetic.toFixed(1)} of 10${vs}` });
+    rows.push({ label: 'Aesthetic', value: `${m.aesthetic.toFixed(1)} of 10${vs}`, bad: info.reason === 'uninteresting' });
   }
   return rows;
 }
@@ -244,6 +247,8 @@ export function shortWhy(info: CullInfo | null): string {
       return ['not sharp', m.sharpPct != null ? `${m.sharpPct} %` : ''].filter(Boolean).join(' · ');
     case 'eyes':
       return m.closed ? `eyes closed (${m.closed} of ${m.faces ?? m.closed})` : m.eyesOpen != null ? `eyes ${m.eyesOpen} % open` : 'eyes closed';
+    case 'uninteresting':
+      return ['uninteresting', m.aesthetic != null ? m.aesthetic.toFixed(1) : ''].filter(Boolean).join(' · ');
     default:
       return 'set aside';
   }
@@ -259,12 +264,13 @@ export function tooltipFor(title: string, info: CullInfo | null): string {
 /** What a run found or did, in one line: "3 stacks from 37 photos · 4 runner-ups · …". */
 export function describeRun(c: Partial<RunCounts> | null | undefined): string {
   if (!c) return 'nothing to do';
-  const r = c.rejected ?? { lighting: 0, blur: 0, eyes: 0 };
-  const rejected = r.lighting + r.blur + r.eyes;
+  const r = c.rejected ?? {};
+  const [lighting, blur, eyes, dull] = [r.lighting ?? 0, r.blur ?? 0, r.eyes ?? 0, r.uninteresting ?? 0];
+  const rejected = lighting + blur + eyes + dull;
   const parts = [`${c.groups ?? 0} ${c.groups === 1 ? 'stack' : 'stacks'} from ${c.photos ?? 0} photos`];
   if (c.runnerUps) parts.push(`${c.runnerUps} ${c.runnerUps === 1 ? 'runner-up' : 'runner-ups'}`);
   if (rejected) {
-    const why = [r.lighting && `${r.lighting} lighting`, r.blur && `${r.blur} not sharp`, r.eyes && `${r.eyes} eyes closed`].filter(Boolean);
+    const why = [lighting && `${lighting} lighting`, blur && `${blur} not sharp`, eyes && `${eyes} eyes closed`, dull && `${dull} uninteresting`].filter(Boolean);
     parts.push(`${rejected} set aside (${why.join(', ')})`);
   }
   if (c.closeCalls) parts.push(`${c.closeCalls} ${c.closeCalls === 1 ? 'close call' : 'close calls'}`);

@@ -144,7 +144,7 @@ describe('an Auto cull preview', () => {
     groups: [{ id: 'g1', primaryId: 'b', closeCall: true, margin: 0.01, frames: [frame('b', 'best', 1), frame('a', 'runner-up', 2), frame('c', 'rejected', 3)] }],
     singles: [
       { frameId: 'd', name: 'D.ARW', assetIds: ['d'], faceId: 'd', taken: null, leftAlone: null, pending: false, mark: { reason: 'unsharp' as const, metrics: { fine: 0.001 } } },
-      { frameId: 'e', name: 'E.ARW', assetIds: ['e'], faceId: 'e', taken: null, leftAlone: null, pending: false },
+      { frameId: 'e', name: 'E.ARW', assetIds: ['e'], faceId: 'e', taken: null, leftAlone: null, pending: false, role: 'rejected' as const, reason: 'uninteresting' as const, metrics: { aesthetic: 4.1 } },
     ],
   };
   const shown = previewItems(before, report, new Set(['d', 'e']));
@@ -154,14 +154,20 @@ describe('an Auto cull preview', () => {
     expect(buildEntries(shown).map((e) => e.shots.map((i) => i.capture.id))).toEqual([['b', 'a', 'c'], ['d'], ['e']]);
     expect(byId.b!.ai).toMatchObject({ groupId: 'g1', role: 'best', rank: 1, groupSize: 3, closeCall: true, margin: 0.01 });
     expect(byId.c!.tags.rejected).toBe(true);
-    expect(counts(shown)).toMatchObject({ closeCalls: 3, setAside: 1, marked: 1 });
+    expect(counts(shown)).toMatchObject({ closeCalls: 3, setAside: 2, marked: 1 });
   });
 
-  it("takes apart the culler's stack it leaves out, with the culler's old reject, and shows its marks", () => {
+  it("takes apart the culler's stack it leaves out, and shows its marks", () => {
     expect(byId.d!.capture.stackId).toBeNull();
-    expect(byId.e!.tags.rejected).toBe(false);
+    expect(byId.d!.tags.rejected).toBe(false);
     expect(markOf(byId.d!)).toBe('unsharp');
     expect(byId.d!.cullMark).toEqual({ metrics: { fine: 0.001 }, frameId: 'd' });
+  });
+
+  it('shows a single photo auto select set aside, in no stack', () => {
+    expect(byId.e!.ai).toMatchObject({ groupId: null, role: 'rejected', reason: 'uninteresting', metrics: { aesthetic: 4.1 } });
+    expect(byId.e!.tags.rejected).toBe(true);
+    expect(byId.e!.capture.stackId).toBeNull();
   });
 
   it("keeps an Immich stack the culler didn't make, and your own reject", () => {

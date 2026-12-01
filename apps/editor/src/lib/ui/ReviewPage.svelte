@@ -250,7 +250,7 @@
     });
   }
 
-  const stackedByCuller = (list: readonly ReviewItem[]) => new Set(list.filter((i) => i.ai).map((i) => i.capture.id));
+  const stackedByCuller = (list: readonly ReviewItem[]) => new Set(list.filter((i) => i.ai?.groupId).map((i) => i.capture.id));
 
   /** Reads the photos again (after the culler changed stacks, tags or marks), keeping the place. A
    * preview not saved yet is shown on top again. */
@@ -389,13 +389,13 @@
   /** B: this shot goes in front of its stack. */
   function makeBest(i: ReviewItem | null) {
     const ai = i?.ai;
-    if (!i || !ai || ai.role === 'best' || busy) return;
+    if (!i || !ai?.groupId || ai.role === 'best' || busy) return;
     if (preview) {
       notice = 'Save the preview to Immich first, then choose the best of a stack.';
       return;
     }
     void act('Made the best of its stack', async () => {
-      await makeBestOf(ai.groupId, i.capture);
+      await makeBestOf(ai.groupId!, i.capture);
       await refresh();
     });
   }

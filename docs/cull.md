@@ -58,7 +58,11 @@ selected photos (with the rest of their stacks): it stacks bursts and re-takes, 
 each stack, sets the weak shots aside and marks the photos too dark, too bright or unsharp. **⚙**
 next to it sets what counts (the same choices as **Auto-stack…** in the editor), among them **Stack
 shots alike from**: how alike two shots must look to go in one stack (0.92 by default; higher stacks
-only near-identical shots, lower also the same scene from another angle).
+only near-identical shots, lower also the same scene from another angle), and **Auto select: set
+aside uninteresting photos**: the aesthetic model scores each stack's best shot and every single
+photo, and below **Below score** (4.5 of 10 by default) sets the stack, or the photo, aside as
+"∅ uninteresting" ([how](culler.md#how-it-decides)). Favourites, photos with stars and kept photos never
+are; P or U takes a verdict back, for good.
 
 - **A preview first:** Auto cull shows its stacks, verdicts and marks without changing anything in
   Immich. The bar above the photos asks **Save these stacks to Immich?**: **Save to Immich** stacks,

@@ -168,11 +168,18 @@ export function previewItems(items: readonly ReviewItem[], report: RunReport, cu
       if (f.mark) for (const id of f.assetIds) marks[id] = { ...f.mark, frameId: f.frameId };
     }
   }
-  for (const s of report.singles ?? []) if (s.mark) for (const id of s.assetIds) marks[id] = { ...s.mark, frameId: s.frameId };
+  for (const s of report.singles ?? []) {
+    if (s.mark) for (const id of s.assetIds) marks[id] = { ...s.mark, frameId: s.frameId };
+    // Set aside by auto select: a verdict, in no stack.
+    if (s.role) {
+      const ci: CullInfo = { groupId: null, frameId: s.frameId, role: s.role, reason: s.reason ?? null, rank: null, groupSize: null, pinned: false, metrics: s.metrics ?? {} };
+      for (const id of s.assetIds) info[id] = ci;
+    }
+  }
   return items.map((i) => {
     const ai = aiFromLookup(i.capture, info);
     const m = i.capture.fileIds.map((id) => marks[id]).find(Boolean) ?? null;
-    const capture = !ai && cullerStacked.has(i.capture.id) ? { ...i.capture, stackId: null } : i.capture;
+    const capture = !ai?.groupId && cullerStacked.has(i.capture.id) ? { ...i.capture, stackId: null } : i.capture;
     const tags = { ...i.tags, rejected: !!i.tags.ownReject || ai?.role === 'rejected', mark: m?.reason ?? null };
     return { ...i, capture, tags, ai, cullMark: m ? { metrics: m.metrics, frameId: m.frameId } : null };
   });
@@ -254,12 +261,12 @@ export interface Entry {
 }
 
 const keyOf = (i: ReviewItem, immichStacks: ReadonlySet<string>) =>
-  i.ai ? `g:${i.ai.groupId}` : i.capture.stackId && immichStacks.has(i.capture.stackId) ? `s:${i.capture.stackId}` : i.capture.id;
+  i.ai?.groupId ? `g:${i.ai.groupId}` : i.capture.stackId && immichStacks.has(i.capture.stackId) ? `s:${i.capture.stackId}` : i.capture.id;
 
 /** The items as entries, each where its first shot is in `items`. */
 export function buildEntries(items: readonly ReviewItem[]): Entry[] {
   const perStack = new Map<string, number>();
-  for (const i of items) if (!i.ai && i.capture.stackId) perStack.set(i.capture.stackId, (perStack.get(i.capture.stackId) ?? 0) + 1);
+  for (const i of items) if (!i.ai?.groupId && i.capture.stackId) perStack.set(i.capture.stackId, (perStack.get(i.capture.stackId) ?? 0) + 1);
   const immichStacks = new Set([...perStack].filter(([, n]) => n > 1).map(([id]) => id));
   const byKey = new Map<string, Entry>();
   const out: Entry[] = [];

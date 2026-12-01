@@ -224,6 +224,27 @@ def _metrics(c: Candidate, best: Candidate, cfg: Config, aesthetic: float | None
     return out
 
 
+def dismiss_uninteresting(
+    result: GroupResult, frames: list[Frame], aesthetic: dict[str, float], cfg: Config
+) -> GroupResult:
+    """Auto select (aesthetic.select): a stack whose best shot scores below `min_score` is set aside
+    whole: its best and runner-ups become rejected as uninteresting (the shots rejected by a check
+    keep their reason). Not a bracket, not a stack whose best the user chose, nor one with a
+    favourite or a shot with stars."""
+    a = cfg.aesthetic
+    best = result.frame_ids[0]
+    score = aesthetic.get(best)
+    if not (a.enabled and a.select) or result.kind == "bracket" or score is None or score >= a.min_score:
+        return result
+    if result.results[best].pinned or any(f.favorite or f.starred for f in frames):
+        return result
+    results = {
+        fid: replace(r, role="rejected", reason="uninteresting") if r.role in ("best", "runner-up") else r
+        for fid, r in result.results.items()
+    }
+    return replace(result, results=results, close_call=False)
+
+
 def rank_brackets(
     frames: list[Frame], features: dict[str, Features], cfg: Config, pinned: str | None = None
 ) -> GroupResult:

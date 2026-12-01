@@ -153,6 +153,19 @@ describe('culler client', () => {
     expect(parseCullOptions({ similarity: '0.9' }).similarity).toBe(0.92);
   });
 
+  it('sends auto select only when it is on (older cullers refuse the section), its bar within range', async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r5' }));
+    setCullerFetch(f);
+    const scope = { kind: 'day' as const, date: '2024-05-01' };
+    await startRun(scope, true, { options: DEFAULT_CULL_OPTIONS });
+    await startRun(scope, true, { options: { ...DEFAULT_CULL_OPTIONS, autoSelect: true, minAesthetic: 4.8 } });
+    const options = f.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).options);
+    expect(options[0].aesthetic).toBeUndefined();
+    expect(options[1].aesthetic).toEqual({ select: true, min_score: 4.8 });
+    expect(parseCullOptions({ autoSelect: true, minAesthetic: 9 })).toMatchObject({ autoSelect: true, minAesthetic: 6.5 });
+    expect(parseCullOptions({ minAesthetic: 4.66 }).minAesthetic).toBe(4.7);
+  });
+
   it('waits for a run to finish', async () => {
     const states = ['queued', 'running', 'done'];
     setCullerFetch(async () => json(200, { id: 'r1', status: states.shift() }));

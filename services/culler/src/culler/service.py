@@ -198,10 +198,12 @@ class Service:
             m = s.meta or {}
             if m.get("mark"):
                 marks[aid] = {"reason": m["mark"], "metrics": m.get("markMetrics") or {}, "frameId": s.frame_id}
-            if s.group_id.startswith(SINGLE_PREFIX):
+            single = s.group_id.startswith(SINGLE_PREFIX)
+            # A photo in no stack is only here when auto select set it aside (it has a role then).
+            if single and not m.get("role"):
                 continue
             out[aid] = {
-                "groupId": s.group_id,
+                "groupId": None if single else s.group_id,
                 "frameId": s.frame_id,
                 "role": m.get("role"),
                 "reason": m.get("reason"),
@@ -225,6 +227,7 @@ class Service:
             "version": "0.1.0",
             "eyes": self.runner.eyes_available(),
             "people": self.runner.people_available(),
+            "aesthetic": self.runner.aesthetic_available(),
             "tagRoot": self.cfg.tags.root,
         }
 

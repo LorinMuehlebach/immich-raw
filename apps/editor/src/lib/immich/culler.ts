@@ -8,7 +8,8 @@ const ABSENT = new Set([404, 502, 503, 504]);
 
 /** 'bracket': a shot of an exposure bracket, kept whole (none of it rejected). */
 export type CullRole = 'best' | 'runner-up' | 'rejected' | 'bracket';
-export type CullReason = 'lighting' | 'blur' | 'eyes';
+/** 'uninteresting': set aside by auto select (the aesthetic score), not by a check. */
+export type CullReason = 'lighting' | 'blur' | 'eyes' | 'uninteresting';
 
 export interface CullMetrics {
   evVsBest?: number;
@@ -46,7 +47,8 @@ export interface CullMetrics {
 
 /** What the service last decided for one photo. */
 export interface CullInfo {
-  groupId: string;
+  /** The culler's stack; null for a photo in no stack that auto select set aside. */
+  groupId: string | null;
   frameId: string;
   role: CullRole | null;
   reason: CullReason | null;
@@ -68,7 +70,8 @@ export interface RunCounts {
   frames: number;
   groups: number;
   runnerUps: number;
-  rejected: Record<CullReason, number>;
+  /** By reason; older culler versions leave out 'uninteresting'. */
+  rejected: Partial<Record<CullReason, number>>;
   released: number;
   pending: number;
   excluded: number;
@@ -121,6 +124,10 @@ export interface ReportSingle {
   /** Immich hasn't made its preview yet. */
   pending: boolean;
   mark?: ReportMark | null;
+  /** Set aside by auto select ('rejected', 'uninteresting'), with its aesthetic score. */
+  role?: 'rejected';
+  reason?: 'uninteresting';
+  metrics?: CullMetrics;
 }
 
 /** The user's own changes to the stacks: shots taken out of their stack, shots added to one (by the
@@ -181,6 +188,8 @@ export interface CullerStatus {
   eyes: boolean | null;
   /** The people model is there (null until the service's first run). */
   people?: boolean | null;
+  /** The aesthetic model is there (null until the first run; left out by culler versions without it). */
+  aesthetic?: boolean | null;
   owner?: string | null;
   watcher?: { enabled: boolean; autoApply: boolean };
 }
@@ -285,6 +294,10 @@ export interface CullOptions {
   brackets: boolean;
   /** One stack per moment (a new pose after a pause), instead of one per scene. */
   moments: boolean;
+  /** Auto select: set aside the stacks (judged by their best) and single photos the aesthetic model scores low. */
+  autoSelect: boolean;
+  /** Auto select's bar: below this aesthetic score (1-10) a photo is set aside. */
+  minAesthetic: number;
   /** How alike two shots must look (CLIP, 0-1) to go in one stack: the service's link_similarity. */
   similarity: number;
 }
@@ -292,13 +305,33 @@ export interface CullOptions {
 /** The similarity slider's range: below 0.80 different scenes start to stack, above 0.98 hardly anything does. */
 export const SIMILARITY_RANGE = { min: 0.8, max: 0.98, step: 0.01 } as const;
 
-export const DEFAULT_CULL_OPTIONS: CullOptions = { peopleFirst: true, people: true, smiles: true, eyes: true, brackets: true, moments: true, similarity: 0.92 };
+/** Auto select's bar: AVA scores of real photos mostly lie between 4 and 6. */
+export const AESTHETIC_RANGE = { min: 3, max: 6.5, step: 0.1 } as const;
+
+export const DEFAULT_CULL_OPTIONS: CullOptions = {
+  peopleFirst: true,
+  people: true,
+  smiles: true,
+  eyes: true,
+  brackets: true,
+  moments: true,
+  similarity: 0.92,
+  autoSelect: false,
+  minAesthetic: 4.5,
+};
+
+/** The options that are on/off choices. */
+export type CullFlag = { [K in keyof CullOptions]: CullOptions[K] extends boolean ? K : never }[keyof CullOptions];
 
 /** Stored or partial options, with the defaults for anything missing or of the wrong type. */
 export function parseCullOptions(value: unknown): CullOptions {
   const o = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-  const flag = (k: Exclude<keyof CullOptions, 'similarity'>) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_CULL_OPTIONS[k]);
-  const sim = typeof o.similarity === 'number' && Number.isFinite(o.similarity) ? o.similarity : DEFAULT_CULL_OPTIONS.similarity;
+  const flag = (k: CullFlag) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_CULL_OPTIONS[k]);
+  const num = (k: 'similarity' | 'minAesthetic', range: { min: number; max: number }, digits: number) => {
+    const v = typeof o[k] === 'number' && Number.isFinite(o[k]) ? (o[k] as number) : DEFAULT_CULL_OPTIONS[k];
+    const f = 10 ** digits;
+    return Math.round(Math.min(range.max, Math.max(range.min, v)) * f) / f;
+  };
   return {
     peopleFirst: flag('peopleFirst'),
     people: flag('people'),
@@ -306,7 +339,9 @@ export function parseCullOptions(value: unknown): CullOptions {
     eyes: flag('eyes'),
     brackets: flag('brackets'),
     moments: flag('moments'),
-    similarity: Math.round(Math.min(SIMILARITY_RANGE.max, Math.max(SIMILARITY_RANGE.min, sim)) * 100) / 100,
+    similarity: num('similarity', SIMILARITY_RANGE, 2),
+    autoSelect: flag('autoSelect'),
+    minAesthetic: num('minAesthetic', AESTHETIC_RANGE, 1),
   };
 }
 
@@ -343,6 +378,8 @@ export function runOptions(o: CullOptions): RunSettings {
   };
   out.grouping = { link_similarity: o.similarity };
   if (!o.moments) out.grouping.moment_similarity = 0; // on: the service's own threshold
+  // Only when on: a culler without the aesthetic section (older than auto select) refuses it.
+  if (o.autoSelect) out.aesthetic = { select: true, min_score: o.minAesthetic };
   return out;
 }
 
