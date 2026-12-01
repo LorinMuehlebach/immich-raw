@@ -153,6 +153,14 @@ describe('culler client', () => {
     expect(parseCullOptions({ similarity: '0.9' }).similarity).toBe(0.92);
   });
 
+  it('asks for a release run (every stack of the culler on these photos taken apart)', async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r6' }));
+    setCullerFetch(f);
+    expect(await startRun({ kind: 'assets', ids: ['a', 'b'] }, false, { release: true })).toBe('r6');
+    const [, init] = f.mock.calls[0]! as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ scope: { kind: 'assets', ids: ['a', 'b'] }, dryRun: false, release: true });
+  });
+
   it('sends auto select only when it is on (older cullers refuse the section), its bar within range', async () => {
     const f = vi.fn(async () => json(202, { runId: 'r5' }));
     setCullerFetch(f);

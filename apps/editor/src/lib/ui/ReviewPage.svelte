@@ -15,7 +15,7 @@
   import type { FlagAction } from '../immich/shot-flags.ts';
   import { badgeFor, describeMetrics, describeRun, metricRows, runPhase, shortWhy } from '../immich/cull-view.ts';
   import { loadCullOptions, saveCullOptions, type CullerStatus, type CullOptions, type CullRun, type RunEdits } from '../immich/culler.ts';
-  import { loadReview, makeBestOf, previewCull, ReviewActions, saveCull, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
+  import { loadReview, makeBestOf, previewCull, removeAutoStacks, ReviewActions, saveCull, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
   import {
     buildEntries,
     counts,
@@ -325,6 +325,31 @@
     }).then(() => {
       if (done) notice = `Saved to Immich: ${done}. Undo takes it back.`;
     });
+  }
+
+  /** The culler's stacks and verdicts in Immich on these photos (not a preview's). */
+  const autoStacks = $derived(preview ? 0 : new Set(items.flatMap((i) => (i.ai?.groupId ? [i.ai.groupId] : []))).size);
+  const autoVerdicts = $derived(preview ? 0 : items.filter((i) => i.ai).length);
+
+  /** Takes every stack (and verdict) of the culler on these photos apart, after asking. */
+  function askRemoveAutoStacks() {
+    if (!culler || busy || preview || !autoVerdicts) return;
+    const what = autoStacks ? `all ${autoStacks} AI ${autoStacks === 1 ? 'stack' : 'stacks'}` : 'the AI verdicts';
+    confirmAsk = {
+      text: `Take ${what} on these photos apart in Immich? Their verdicts (best, runner-up, set aside) go too; marks for deletion and your own stars, picks and rejects stay. Undo takes it back, and a later Auto cull may stack them again.`,
+      button: 'Remove AI stacks',
+      run: async () => {
+        running = 'Removing the AI stacks…';
+        let done = '';
+        await act('Removed the AI stacks', async () => {
+          const run = await removeAutoStacks(fileIds(), (r) => (running = `Removing the AI stacks: ${runPhase(r)}`));
+          remember(run);
+          await refresh();
+          done = `Removed ${what}. Undo takes it back.`;
+        });
+        if (done) notice = done;
+      },
+    };
   }
 
   /** Drops the preview: the photos as they are in Immich again. */
@@ -722,6 +747,11 @@
             </div>
           {/if}
         </div>
+        {#if autoVerdicts}
+          <button onclick={askRemoveAutoStacks} disabled={busy} title="Take every stack the AI made on these photos apart in Immich, with its verdicts (marks for deletion stay; Undo takes it back)"
+            >Remove AI stacks{autoStacks ? ` (${autoStacks})` : ''}</button
+          >
+        {/if}
         {#if undoable.length && !preview}<button onclick={undo} disabled={busy} title="Take back the last Auto cull or change of the stacks">Undo</button>{/if}
       {/if}
       <button class="collapse" class:active={expanded} onclick={() => ((expanded = !expanded), reveal())} title="Show every shot of every stack (S)">Open stacks</button>

@@ -197,6 +197,15 @@ export async function previewCull(ids: string[], options: CullOptions, force: bo
   return finish(await startRun({ kind: 'assets', ids }, true, { options, force, edits }), onProgress);
 }
 
+/**
+ * Takes every stack the culler made among these photos apart, with its verdicts (best, runner-up,
+ * set aside); marks for deletion and your own stars, picks and rejects stay. Not for good: a later
+ * Auto cull may stack them again. The run can be undone.
+ */
+export async function removeAutoStacks(ids: string[], onProgress?: (r: CullRun) => void): Promise<CullRun> {
+  return finish(await startRun({ kind: 'assets', ids }, false, { release: true }), onProgress);
+}
+
 /** Saves an Auto cull preview to Immich: the culler runs it again with the same photos, choices and edits. */
 export async function saveCull(previewId: string, onProgress?: (r: CullRun) => void): Promise<CullRun> {
   return finish(await applyRun(previewId), onProgress);

@@ -70,6 +70,10 @@ are; P or U takes a verdict back, for good.
   Immich. Going back to Immich with a preview not saved asks first.
 - **Changing the preview:** Ctrl+G, Ctrl+Shift+G and O change the preview's stacks (the culler runs
   it again with your changes) and are saved with it. ★ Make best works once the preview is saved.
+- **Remove AI stacks** takes every stack the culler made on these photos apart in Immich, with
+  its verdicts (best, runner-up, set aside); marks for deletion and your own stars, picks and rejects
+  stay. It asks first. Unlike Unstack, it is not for good: a later Auto cull may stack the photos
+  again.
 - **Undo** takes back the last saved Auto cull or change of the stacks, then the one before it.
 
 Then, on every photo:

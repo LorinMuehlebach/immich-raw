@@ -57,10 +57,16 @@ def create_app(service: Service, auth: Authenticator | None = None) -> FastAPI:
     @api.post("/runs", status_code=202, dependencies=[Depends(writer)])
     def start_run(payload: Any = Body(...)) -> dict:
         p = body_dict(payload)
-        dry_run, force = p.get("dryRun", True), p.get("force", False)
-        if not isinstance(dry_run, bool) or not isinstance(force, bool):
-            raise ValueError("dryRun, force: expected true/false")
-        rid = service.submit_run(p.get("scope"), dry_run, p.get("options"), "ui", force=force, edits=p.get("edits"))
+        dry_run, force, release = p.get("dryRun", True), p.get("force", False), p.get("release", False)
+        if not all(isinstance(x, bool) for x in (dry_run, force, release)):
+            raise ValueError("dryRun, force, release: expected true/false")
+        if release and (p.get("edits") or force):
+            raise ValueError("release: takes the culler's stacks apart; no edits or force with it")
+        # release: every stack and verdict of the culler on these photos goes (marks for deletion
+        # stay); a later run may stack them again. Undo takes it back.
+        rid = service.submit_run(
+            p.get("scope"), dry_run, p.get("options"), "ui", force=force, release=release, edits=p.get("edits")
+        )
         return {"runId": rid}
 
     @api.get("/runs", dependencies=[Depends(reader)])

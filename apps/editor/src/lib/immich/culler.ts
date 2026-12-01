@@ -397,10 +397,13 @@ export interface RunExtras {
   /** Also stack the shots whose stack the user took apart (a preview forgets nothing). */
   force?: boolean;
   edits?: RunEdits;
+  /** Take every stack and verdict of the culler on these photos apart (marks for deletion stay). */
+  release?: boolean;
 }
 
-export async function startRun(scope: RunScope, dryRun: boolean, { options, settings, force, edits }: RunExtras = {}): Promise<string> {
+export async function startRun(scope: RunScope, dryRun: boolean, { options, settings, force, edits, release }: RunExtras = {}): Promise<string> {
   const body: Record<string, unknown> = { scope, dryRun };
+  if (release) body.release = true;
   if (options || settings) body.options = mergeSettings(options ? runOptions(options) : {}, settings);
   if (force) body.force = true;
   if (edits && (edits.remove.length || Object.keys(edits.join).length)) body.edits = edits;
