@@ -21,7 +21,7 @@ class GroupingConfig:
     max_gap_s: float = 90.0  # a longer pause between two shots starts a new scene
     max_span_s: float = 600.0  # one stack never covers more than this
     max_size: int = 60
-    link_similarity: float = 0.88  # cosine to one of the group's last few frames
+    link_similarity: float = 0.92  # cosine to one of the group's last few frames
     medoid_similarity: float = 0.82  # cosine to the group's most typical frame (stops drift in a pan)
     recent_frames: int = 3
     split_by_camera: bool = True

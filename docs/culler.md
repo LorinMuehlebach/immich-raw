@@ -40,7 +40,7 @@ Code: [services/culler/](../services/culler/).
    them is rejected or flagged.
 4. **Groups.** Captures go in the same group when all of these hold:
    - they were taken close together: at most 90 s between neighbours, by the same camera;
-   - they look alike: CLIP image similarity of at least 0.88 to one of the group's last three
+   - they look alike: CLIP image similarity of at least 0.92 to one of the group's last three
      shots, and at least 0.82 to its most typical shot (this keeps a slow pan from chaining into one
      endless group);
    - the group is no longer than 10 minutes and has no more than 60 shots.
@@ -289,7 +289,7 @@ Thresholds go in `/data/culler.toml`. The sections and every default are in
 ```toml
 [grouping]
 max_gap_s = 120          # longer bursts with pauses
-link_similarity = 0.85   # group a little more loosely
+link_similarity = 0.88   # group a little more loosely
 moment_gap_s = 1.5       # a pause longer than this starts a new burst
 moment_similarity = 0.94 # a burst less alike than this to every earlier moment gets its own stack; 0 = off
 
