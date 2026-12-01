@@ -121,8 +121,9 @@ Code: [services/culler/](../services/culler/).
      score decides 30 % of the mix above: a shot gets the full 30 % at the stack's top score and
      none at 0.5 below it. It never rejects a shot and never brings back one rejected for lighting,
      blur or eyes. A clearly sharper shot still wins over a slightly nicer one.
-     - It runs on the same Immich preview as the other measurements, at 384 px on the short side,
-       about 0.5 s a shot on two CPU threads. Scores are cached, so a re-run only scores new shots.
+     - It runs on the same Immich preview as the other measurements, at 384 px on the short side:
+       about 0.5 s a shot on a desktop CPU, 1.7 s on a small server's two threads. Scores are
+       cached, so a re-run only scores new shots.
      - The model rates photos as AVA's raters did, not as you do: use it to break ties, not as
        your taste. The stack window shows each survivor's score.
    - **Close call:** when the best and the next shot have as many smiles and their mix is less than
@@ -367,8 +368,8 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
   the marks need the RAW's brightest part.
 - **Downloads:** for RAW files the original is downloaded as well.
 - **Cache:** measurements are cached in `/data`, so re-runs are quick.
-- **Memory and size:** about 1.3 GB of RAM while working; the image is about 2.1 GB including the
-  models.
+- **Memory and size:** about 1.1 GB of RAM while working; TOPIQ adds about 0.4 GB to the image
+  (1.5 GB in all, including the models).
 
 ## Known limits
 
