@@ -187,14 +187,25 @@ export interface CullRun {
 }
 
 /** One photo's own results, as soon as the run has them: once measured (its metrics, and its mark
- * for deletion or null), and again once TOPIQ scored it (`metrics.aesthetic` only, no `mark`).
- * Only a glimpse: the run's report decides stacks, verdicts and marks. */
-export interface PartialItem {
+ * for deletion or null), and again once TOPIQ scored it (`metrics.aesthetic` only, no `mark`). */
+export interface PartialPhoto {
   frameId: string;
   assetIds: string[];
   metrics: CullMetrics;
   mark?: { reason: 'dark' | 'bright' | 'unsharp'; metrics: Record<string, unknown> } | null;
 }
+
+/** A chain of shots (no stack reaches past it) once all of it is measured and scored: its stacks,
+ * ranked, as the report will have them (`groups`, with provisional ids), and every shot of it
+ * (`chain`; the ones in no group are in no stack). */
+export interface PartialChain {
+  chain: { frameId: string; assetIds: string[] }[];
+  groups: ReportGroup[];
+}
+
+/** What a run hands out while it runs; only a glimpse: the report has the final word. */
+export type PartialItem = PartialPhoto | PartialChain;
+export const isPartialChain = (p: PartialItem): p is PartialChain => 'chain' in p;
 
 export interface CullerStatus {
   ok: boolean;

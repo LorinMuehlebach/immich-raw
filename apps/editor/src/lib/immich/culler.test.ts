@@ -205,7 +205,7 @@ describe('culler client', () => {
       return json(200, replies.shift());
     });
     const got: string[] = [];
-    await waitForRun('r1', (r) => got.push(...(r.partial?.items ?? []).map((i) => i.frameId)), undefined, 1);
+    await waitForRun('r1', (r) => got.push(...(r.partial?.items ?? []).map((i) => ('frameId' in i ? i.frameId : ''))), undefined, 1);
     expect(urls.map((u) => u.slice(u.indexOf('?')))).toEqual(['?since=0', '?since=1', '?since=2']);
     expect(got).toEqual(['a', 'b']);
   });

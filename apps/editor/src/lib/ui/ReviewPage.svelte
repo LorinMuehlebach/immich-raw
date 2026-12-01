@@ -30,6 +30,7 @@
     previewItems,
     stackEdits,
     visible,
+    withLiveStacks,
     withMeasured,
     type Capture,
     type Entry,
@@ -286,7 +287,7 @@
     const run = await previewCull(ids, options, force, edits, (r) => {
       running = `Auto cull: ${runPhase(r)}`;
       // Each shot's own measurements as soon as the culler has them; the report replaces them.
-      if (r.partial?.items.length) items = withMeasured(items, r.partial.items);
+      if (r.partial?.items.length) items = withLiveStacks(withMeasured(items, r.partial.items), r.partial.items, cullerStacked);
     });
     const ignored = run.report?.edits?.ignored ?? [];
     if (ignored.length) throw new Error(`The culler couldn't: ${[...new Set(ignored.map((x) => x.why))].join('; ')}`);
@@ -741,12 +742,14 @@
 {#snippet analysis(i: ReviewItem)}
   {@const m = markOf(i)}
   <dl class="analysis" aria-label={`Auto cull analysis of ${i.capture.name}`}>
-    {#if i.measured}
-      <dt>Verdict</dt><dd class="dim">measured, not compared with the other shots yet</dd>
+    {#if i.measured && !i.ai}
+      <dt>Verdict</dt><dd class="dim">measured; in no stack (so far: stacks come as each burst is done)</dd>
       {#each metricRows(measuredInfo(i.measured)) as r (r.label)}<dt>{r.label}</dt><dd>{r.value}</dd>{/each}
       {#if i.measured.mark}<dt>Delete?</dt><dd class="bad">likely {MARK_LABEL[i.measured.mark.reason]}: {markDetail(i.measured.mark.reason, i.measured.mark.metrics)}</dd>{/if}
     {:else if i.ai}
       {#each metricRows(i.ai) as r (r.label)}<dt>{r.label}</dt><dd class:bad={r.bad}>{r.value}</dd>{/each}
+      {#if i.measured && i.measured.metrics.aesthetic != null && i.ai.metrics.aesthetic == null}<dt>Aesthetic</dt><dd>{i.measured.metrics.aesthetic.toFixed(1)} of 10</dd>{/if}
+      {#if i.measured?.mark && !m}<dt>Delete?</dt><dd class="bad">likely {MARK_LABEL[i.measured.mark.reason]}: {markDetail(i.measured.mark.reason, i.measured.mark.metrics)}</dd>{/if}
     {:else}
       <dt>Verdict</dt><dd class="dim">in no stack of Auto cull</dd>
     {/if}
@@ -943,9 +946,9 @@
                     {#each histogram as v, k (k)}<span style:height={`${Math.max(1, v * 100)}%`} class:edge={k === 0 || k === 63}></span>{/each}
                   </div>
                 {/if}
-                {#if current.measured}
+                {#if current.measured && !current.ai}
                   <div class="ai-info">
-                    <p class="ai-head">✓ Measured, not compared yet{current.measured.mark ? ` · likely 🗑 ${MARK_LABEL[current.measured.mark.reason]}` : ''}</p>
+                    <p class="ai-head">✓ Measured, in no stack so far{current.measured.mark ? ` · likely 🗑 ${MARK_LABEL[current.measured.mark.reason]}` : ''}</p>
                     {#each describeMetrics(measuredInfo(current.measured)) as line (line)}<p class="dim small">{line}</p>{/each}
                     {#if current.measured.metrics.aesthetic != null}<p class="dim small">aesthetic {current.measured.metrics.aesthetic.toFixed(1)} of 10</p>{/if}
                   </div>

@@ -3,7 +3,9 @@
 A run's steps are timed one after another ("find photos", "measure", "aesthetic", ...). Inside
 measuring and scoring, each part of a photo's work is timed too ("measure/CLIP", ...): their totals
 add up across photos, and downloads run on other threads, so these parts can add up to more than
-the step's own wall time. "wait for downloads" is how long the work stood still for one.
+the step's own wall time. "wait for downloads" is how long the work stood still for one. TOPIQ
+scores each chain of shots as soon as it is measured, so most of "aesthetic/..." happens inside
+"measure"; the "aesthetic" step itself only scores what is left (shots a user's edit moved).
 """
 
 from __future__ import annotations
@@ -97,5 +99,12 @@ def format_timing(timing: dict[str, Any]) -> str:
     measure = next((s for s in steps if s["name"] == "measure"), None)
     measured = counts.get("measured", 0) + counts.get("upgraded", 0)
     if measure and measured:
-        lines.append(f"measuring: {measure['totalS'] / measured * 1000:.0f} ms a photo (wall time)")
+        # TOPIQ scores each chain as soon as it is measured: its time is inside "measure".
+        scoring = sum(
+            s["totalS"]
+            for s in steps
+            if s["name"] in ("aesthetic/decode preview", "aesthetic/TOPIQ", "aesthetic/wait for downloads")
+        )
+        per_photo = (measure["totalS"] - scoring) / measured * 1000
+        lines.append(f"measuring: {per_photo:.0f} ms a photo (wall time, without TOPIQ)")
     return "\n".join(lines)

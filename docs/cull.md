@@ -68,6 +68,10 @@ are; P or U takes a verdict back, for good.
   Immich. The bar above the photos asks **Save these stacks to Immich?**: **Save to Immich** stacks,
   tags and marks the photos exactly as shown; **Discard** goes back to the photos as they are in
   Immich. Going back to Immich with a preview not saved asks first.
+- **While it runs:** each photo gets ✓ (and its aesthetic score) as soon as it is measured, with
+  🗑? if it will likely be marked for deletion. Once every shot of a burst is measured and scored,
+  its shots move together into their stack with their verdicts (best, runner-up, rejected and why),
+  so the grid fills in burst by burst. The finished preview replaces it all.
 - **Changing the preview:** Ctrl+G, Ctrl+Shift+G and O change the preview's stacks (the culler runs
   it again with your changes) and are saved with it. ★ Make best works once the preview is saved.
 - **Remove AI stacks** takes every stack the culler made on these photos apart in Immich, with

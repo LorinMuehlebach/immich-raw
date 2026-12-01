@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CullInfo } from '../immich/culler.ts';
-import { NO_TAGS, aiFromLookup, buildCaptures, buildEntries, captureTags, counts, markDetail, markOf, mergeEdits, nextUnreviewed, previewItems, reviewTags, stackEdits, visible, withMeasured, type ReviewFile, type ReviewItem } from './review.ts';
+import { NO_TAGS, aiFromLookup, buildCaptures, buildEntries, captureTags, counts, markDetail, markOf, mergeEdits, nextUnreviewed, previewItems, reviewTags, stackEdits, visible, withLiveStacks, withMeasured, type ReviewFile, type ReviewItem } from './review.ts';
 
 const T = Date.parse('2024-05-01T10:00:00Z');
 const file = (id: string, name: string, sec: number, extra: Partial<ReviewFile> = {}): ReviewFile => ({ id, name, taken: T + sec * 1000, stackId: null, rating: null, favorite: false, camera: 'Sony A7', ...extra });
@@ -191,6 +191,25 @@ describe('an Auto cull preview', () => {
     expect(markOf(by.d!)).toBeNull();
     expect(by.d!.ai).toBeNull();
     expect(previewItems(live, report, new Set()).every((i) => !i.measured)).toBe(true);
+  });
+
+  it('moves the shots of each finished chain into their stacks while Auto cull still runs', () => {
+    // Chain a-b-c is done: b best, a runner-up, c rejected. d is done too, in no stack (it leaves
+    // the culler's old stack with e). e's chain isn't done yet: it stays as it was.
+    const g = { id: 'live:b', primaryId: null, closeCall: false, margin: 0.2, frames: [frame('b', 'best', 1), frame('a', 'runner-up', 2), frame('c', 'rejected', 3)] };
+    const partial = [
+      { chain: ['a', 'b', 'c'].map((id) => ({ frameId: id, assetIds: [id] })), groups: [g] },
+      { chain: [{ frameId: 'd', assetIds: ['d'] }], groups: [] },
+    ];
+    const live = withLiveStacks(before, partial, new Set(['d', 'e']));
+    const by = Object.fromEntries(live.map((i) => [i.capture.id, i]));
+    expect(by.b!.ai).toMatchObject({ groupId: 'live:b', role: 'best', rank: 1, groupSize: 3 });
+    expect(by.c!.ai?.role).toBe('rejected');
+    expect(by.c!.tags.rejected).toBe(true);
+    expect(by.d!.ai).toBeNull();
+    expect(by.d!.capture.stackId).toBeNull();
+    expect(by.e).toBe(before.find((i) => i.capture.id === 'e'));
+    expect(buildEntries(live).map((e) => e.shots.map((i) => i.capture.id))).toEqual([['b', 'a', 'c'], ['d'], ['e']]);
   });
 });
 

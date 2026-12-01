@@ -3,7 +3,7 @@
 // keep, and marks for deletion (the culler's `<root>/Delete?/…` tags, or the user's own
 // `<root>/Delete?`). Pure, so it can be tested; reading and writing Immich is in immich.ts.
 import { isRawFilename } from '@immich-raw/inject/raw';
-import type { CullInfo, CullMetrics, PartialItem, RunEdits, RunReport } from '../immich/culler.ts';
+import { isPartialChain, type CullInfo, type CullMetrics, type PartialItem, type PartialPhoto, type ReportGroup, type RunEdits, type RunReport } from '../immich/culler.ts';
 
 export type MarkReason = 'dark' | 'bright' | 'unsharp';
 export const MARK_REASONS: readonly MarkReason[] = ['dark', 'bright', 'unsharp'];
@@ -150,10 +150,10 @@ export function aiFromLookup(c: Capture, info: Record<string, CullInfo>): CullIn
  * preview leaves out of every stack loses that stack (saving takes it apart). Immich stacks the
  * culler didn't make stay as they are.
  */
-export function previewItems(items: readonly ReviewItem[], report: RunReport, cullerStacked: ReadonlySet<string>): ReviewItem[] {
+/** The culler's info of every file of these stacks (a report's or a run's live ones). */
+function groupInfo(groups: readonly ReportGroup[]): Record<string, CullInfo> {
   const info: Record<string, CullInfo> = {};
-  const marks: Record<string, { reason: MarkReason; metrics: Record<string, unknown>; frameId: string }> = {};
-  for (const g of report.groups ?? []) {
+  for (const g of groups) {
     for (const f of g.frames) {
       const ci: CullInfo = {
         groupId: g.id,
@@ -168,8 +168,16 @@ export function previewItems(items: readonly ReviewItem[], report: RunReport, cu
         metrics: f.metrics,
       };
       for (const id of f.assetIds) info[id] = ci;
-      if (f.mark) for (const id of f.assetIds) marks[id] = { ...f.mark, frameId: f.frameId };
     }
+  }
+  return info;
+}
+
+export function previewItems(items: readonly ReviewItem[], report: RunReport, cullerStacked: ReadonlySet<string>): ReviewItem[] {
+  const info = groupInfo(report.groups ?? []);
+  const marks: Record<string, { reason: MarkReason; metrics: Record<string, unknown>; frameId: string }> = {};
+  for (const g of report.groups ?? []) {
+    for (const f of g.frames) if (f.mark) for (const id of f.assetIds) marks[id] = { ...f.mark, frameId: f.frameId };
   }
   for (const s of report.singles ?? []) {
     if (s.mark) for (const id of s.assetIds) marks[id] = { ...s.mark, frameId: s.frameId };
@@ -188,6 +196,25 @@ export function previewItems(items: readonly ReviewItem[], report: RunReport, cu
   });
 }
 
+/**
+ * The items with the stacks a running Auto cull has made so far (its `partial` chains): the shots
+ * of each finished chain move into their stacks with their verdicts, as a preview shows them; its
+ * shots in no stack leave the culler's earlier stacks. Shots of chains not done yet stay as they
+ * are. The run's report replaces it all (previewItems).
+ */
+export function withLiveStacks(items: readonly ReviewItem[], partial: readonly PartialItem[], cullerStacked: ReadonlySet<string>): ReviewItem[] {
+  const chains = partial.filter(isPartialChain);
+  if (!chains.length) return [...items];
+  const judged = new Set(chains.flatMap((c) => c.chain.flatMap((f) => f.assetIds)));
+  const info = groupInfo(chains.flatMap((c) => c.groups));
+  return items.map((i) => {
+    if (!i.capture.fileIds.some((id) => judged.has(id))) return i;
+    const ai = aiFromLookup(i.capture, info);
+    const capture = !ai?.groupId && cullerStacked.has(i.capture.id) ? { ...i.capture, stackId: null } : i.capture;
+    return { ...i, capture, ai, tags: { ...i.tags, rejected: !!i.tags.ownReject || ai?.role === 'rejected' } };
+  });
+}
+
 /** What was measured of a shot so far, shaped as the culler's info (no verdict yet), to show with
  * the same rows as a verdict's metrics. */
 export function measuredInfo(m: NonNullable<ReviewItem['measured']>): CullInfo {
@@ -197,9 +224,10 @@ export function measuredInfo(m: NonNullable<ReviewItem['measured']>): CullInfo {
 /** The items with what a running Auto cull has measured so far (its `partial` items, in order):
  * each shot gets its own metrics and the mark it would get, a TOPIQ score is added to them. */
 export function withMeasured(items: readonly ReviewItem[], partial: readonly PartialItem[]): ReviewItem[] {
-  if (!partial.length) return [...items];
-  const byFile = new Map<string, PartialItem[]>();
-  for (const p of partial) for (const id of p.assetIds) byFile.set(id, [...(byFile.get(id) ?? []), p]);
+  const photos = partial.filter((p): p is PartialPhoto => !isPartialChain(p));
+  if (!photos.length) return [...items];
+  const byFile = new Map<string, typeof photos>();
+  for (const p of photos) for (const id of p.assetIds) byFile.set(id, [...(byFile.get(id) ?? []), p]);
   return items.map((i) => {
     const mine = [...new Set(i.capture.fileIds.flatMap((id) => byFile.get(id) ?? []))];
     if (!mine.length) return i;
