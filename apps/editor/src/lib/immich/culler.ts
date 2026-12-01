@@ -138,6 +138,8 @@ export interface ReportGroup {
   kind?: 'burst' | 'bracket';
   /** The best and the next shot nearly tied. */
   closeCall?: boolean;
+  /** The best's lead over the next shot (0-1 mix); left out by older culler versions. */
+  margin?: number | null;
   frames: ReportFrame[];
 }
 
@@ -283,14 +285,20 @@ export interface CullOptions {
   brackets: boolean;
   /** One stack per moment (a new pose after a pause), instead of one per scene. */
   moments: boolean;
+  /** How alike two shots must look (CLIP, 0-1) to go in one stack: the service's link_similarity. */
+  similarity: number;
 }
 
-export const DEFAULT_CULL_OPTIONS: CullOptions = { peopleFirst: true, people: true, smiles: true, eyes: true, brackets: true, moments: true };
+/** The similarity slider's range: below 0.80 different scenes start to stack, above 0.98 hardly anything does. */
+export const SIMILARITY_RANGE = { min: 0.8, max: 0.98, step: 0.01 } as const;
+
+export const DEFAULT_CULL_OPTIONS: CullOptions = { peopleFirst: true, people: true, smiles: true, eyes: true, brackets: true, moments: true, similarity: 0.92 };
 
 /** Stored or partial options, with the defaults for anything missing or of the wrong type. */
 export function parseCullOptions(value: unknown): CullOptions {
   const o = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-  const flag = (k: keyof CullOptions) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_CULL_OPTIONS[k]);
+  const flag = (k: Exclude<keyof CullOptions, 'similarity'>) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_CULL_OPTIONS[k]);
+  const sim = typeof o.similarity === 'number' && Number.isFinite(o.similarity) ? o.similarity : DEFAULT_CULL_OPTIONS.similarity;
   return {
     peopleFirst: flag('peopleFirst'),
     people: flag('people'),
@@ -298,6 +306,7 @@ export function parseCullOptions(value: unknown): CullOptions {
     eyes: flag('eyes'),
     brackets: flag('brackets'),
     moments: flag('moments'),
+    similarity: Math.round(Math.min(SIMILARITY_RANGE.max, Math.max(SIMILARITY_RANGE.min, sim)) * 100) / 100,
   };
 }
 
@@ -332,7 +341,8 @@ export function runOptions(o: CullOptions): RunSettings {
     eyes: { enabled: o.eyes },
     brackets: { enabled: o.brackets },
   };
-  if (!o.moments) out.grouping = { moment_similarity: 0 }; // on: the service's own threshold
+  out.grouping = { link_similarity: o.similarity };
+  if (!o.moments) out.grouping.moment_similarity = 0; // on: the service's own threshold
   return out;
 }
 

@@ -3,7 +3,7 @@
 // keep, and marks for deletion (the culler's `<root>/Delete?/…` tags, or the user's own
 // `<root>/Delete?`). Pure, so it can be tested; reading and writing Immich is in immich.ts.
 import { isRawFilename } from '@immich-raw/inject/raw';
-import type { CullInfo, RunEdits } from '../immich/culler.ts';
+import type { CullInfo, RunEdits, RunReport } from '../immich/culler.ts';
 
 export type MarkReason = 'dark' | 'bright' | 'unsharp';
 export const MARK_REASONS: readonly MarkReason[] = ['dark', 'bright', 'unsharp'];
@@ -138,6 +138,54 @@ export interface ReviewItem {
 /** The culler's verdicts (its lookup, by file id), per capture. */
 export function aiFromLookup(c: Capture, info: Record<string, CullInfo>): CullInfo | null {
   return c.fileIds.map((id) => info[id]).find((i) => i?.role) ?? null;
+}
+
+/**
+ * The items as an Auto cull preview (a dry run's report) would leave them, before anything is saved
+ * to Immich: its stacks and verdicts, the shots it sets aside counted as rejected, its marks for
+ * deletion. `cullerStacked`: the captures in one of the culler's stacks in Immich now; one the
+ * preview leaves out of every stack loses that stack (saving takes it apart). Immich stacks the
+ * culler didn't make stay as they are.
+ */
+export function previewItems(items: readonly ReviewItem[], report: RunReport, cullerStacked: ReadonlySet<string>): ReviewItem[] {
+  const info: Record<string, CullInfo> = {};
+  const marks: Record<string, { reason: MarkReason; metrics: Record<string, unknown>; frameId: string }> = {};
+  for (const g of report.groups ?? []) {
+    for (const f of g.frames) {
+      const ci: CullInfo = {
+        groupId: g.id,
+        frameId: f.frameId,
+        role: f.role,
+        reason: f.reason,
+        rank: f.rank,
+        groupSize: g.frames.length,
+        pinned: f.pinned,
+        closeCall: !!g.closeCall,
+        margin: g.margin ?? null,
+        metrics: f.metrics,
+      };
+      for (const id of f.assetIds) info[id] = ci;
+      if (f.mark) for (const id of f.assetIds) marks[id] = { ...f.mark, frameId: f.frameId };
+    }
+  }
+  for (const s of report.singles ?? []) if (s.mark) for (const id of s.assetIds) marks[id] = { ...s.mark, frameId: s.frameId };
+  return items.map((i) => {
+    const ai = aiFromLookup(i.capture, info);
+    const m = i.capture.fileIds.map((id) => marks[id]).find(Boolean) ?? null;
+    const capture = !ai && cullerStacked.has(i.capture.id) ? { ...i.capture, stackId: null } : i.capture;
+    const tags = { ...i.tags, rejected: !!i.tags.ownReject || ai?.role === 'rejected', mark: m?.reason ?? null };
+    return { ...i, capture, tags, ai, cullMark: m ? { metrics: m.metrics, frameId: m.frameId } : null };
+  });
+}
+
+/** Two sets of stack edits as one, the later (`b`) winning: a shot it takes out leaves the stack it
+ * joined before, and one it adds to a stack is no longer taken out. */
+export function mergeEdits(a: RunEdits, b: RunEdits): RunEdits {
+  const join: Record<string, string[]> = {};
+  for (const [f, into] of Object.entries(a.join)) if (!b.remove.includes(f)) join[f] = into;
+  Object.assign(join, b.join);
+  const remove = [...new Set([...a.remove, ...b.remove])].filter((f) => !(f in b.join));
+  return { remove, join };
 }
 
 /** The shot's id for the culler (its frame id): the RAW's, else the camera JPEG's, as the capture's. */

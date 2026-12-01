@@ -5,6 +5,10 @@ immich-raw** (an image with a check mark) in the selection bar. The page shows t
 decide on, photo by photo, and to clear out what isn't worth keeping. It works without the
 [culler](culler.md); with it, **✦ Auto cull** stacks the bursts, picks the best of each, sets the
 weak shots aside and marks photos to delete, in one step, and its verdicts show on every photo.
+Auto cull is a preview: nothing goes to Immich until you save it.
+
+A stack selected in Immich comes whole: Immich's timeline shows a stack as its front photo, and the
+cull view loads its other shots too.
 
 - **One item per shot:** a RAW, its camera JPEG and the editor's JPEGs of it are one item (the
   same name, the same camera, at most 2 s apart, or in one Immich stack). Everything you do goes on
@@ -50,10 +54,21 @@ weak shots aside and marks photos to delete, in one step, and its verdicts show 
 ## AI: Auto cull
 
 With the [culler](culler.md) set up for you, **✦ Auto cull** does it all in one step on the
-selected photos: it stacks bursts and re-takes, picks the best of each stack, sets the weak shots
-aside and marks the photos too dark, too bright or unsharp. **⚙** next to it sets what counts (the
-same choices as **Auto-stack…** in the editor). **Undo** takes back the last Auto cull or change
-of the stacks, then the one before it. Then, on every photo:
+selected photos (with the rest of their stacks): it stacks bursts and re-takes, picks the best of
+each stack, sets the weak shots aside and marks the photos too dark, too bright or unsharp. **⚙**
+next to it sets what counts (the same choices as **Auto-stack…** in the editor), among them **Stack
+shots alike from**: how alike two shots must look to go in one stack (0.92 by default; higher stacks
+only near-identical shots, lower also the same scene from another angle).
+
+- **A preview first:** Auto cull shows its stacks, verdicts and marks without changing anything in
+  Immich. The bar above the photos asks **Save these stacks to Immich?**: **Save to Immich** stacks,
+  tags and marks the photos exactly as shown; **Discard** goes back to the photos as they are in
+  Immich. Going back to Immich with a preview not saved asks first.
+- **Changing the preview:** Ctrl+G, Ctrl+Shift+G and O change the preview's stacks (the culler runs
+  it again with your changes) and are saved with it. ★ Make best works once the preview is saved.
+- **Undo** takes back the last saved Auto cull or change of the stacks, then the one before it.
+
+Then, on every photo:
 
 - **Verdicts:** ★ best, ◐ runner-up, ± exposure bracket, and a red label on a shot set aside
   with why, on the photo in the grid too: "≋ not sharp · 39 %", "☀ lighting · +1.7 EV", "eyes

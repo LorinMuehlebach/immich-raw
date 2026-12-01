@@ -30,8 +30,11 @@ The filmstrip groups each stack's RAWs, best first, with a coloured line under t
 
 **Auto-stack…** in the filmstrip runs the culler on the album the editor was opened from, or else
 on the day of the photo. **Preview** shows what it would do (a dry run), **Apply** does it, **Undo
-last run** takes it back. Its checkboxes choose what the run takes into account; the browser
+last run** takes it back. Its choices set what the run takes into account; the browser
 remembers them.
+- **Stack shots alike from** (a slider, 0.80–0.98, default 0.92): how alike two shots must look to
+  go in one stack. Higher stacks only near-identical shots; lower also the same scene from another
+  angle.
 - **People's exposure counts most:** the faces, or else the people, before the rest of the photo.
 - **Find people without a visible face.**
 - **Prefer the most smiles.**

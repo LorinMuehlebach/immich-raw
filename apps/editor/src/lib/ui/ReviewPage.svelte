@@ -5,17 +5,35 @@
   // ← → go from photo to photo, ↑ ↓ through the stack's shots (best first), shown in the stack
   // column. Keys as in the editor's filmstrip (P pick, X reject, U neither, 0-5 stars) plus K keep,
   // D mark for deletion, Delete to trash. "Auto cull" (the culler, AI) stacks the bursts, picks the
-  // best of each, sets weak shots aside and marks the photos to delete, in one step; its stacks can
-  // be taken apart (Ctrl+Shift+G), a shot taken out (O), and photos stacked by hand (Ctrl+G).
+  // best of each, sets weak shots aside and marks the photos to delete, as a preview: nothing goes to
+  // Immich until "Save to Immich". Its stacks can be taken apart (Ctrl+Shift+G), a shot taken out
+  // (O), and photos stacked by hand (Ctrl+G), in the preview or, saved, in Immich.
   import type { SelectionHandoff } from '@immich-raw/inject/handoff';
   import { onMount, tick } from 'svelte';
   import { readHandoff } from '../handoff.ts';
   import { apiUrl, getSession, initApi } from '../immich/api.ts';
   import type { FlagAction } from '../immich/shot-flags.ts';
   import { badgeFor, describeMetrics, describeRun, metricRows, runPhase, shortWhy } from '../immich/cull-view.ts';
-  import { loadCullOptions, saveCullOptions, type CullerStatus, type CullOptions, type CullRun } from '../immich/culler.ts';
-  import { autoCull, loadReview, makeBestOf, ReviewActions, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
-  import { buildEntries, counts, FILTERS, MARK_LABEL, markDetail, markOf, nextUnreviewed, visible, type Capture, type Entry, type ReviewFilter, type ReviewItem } from '../review/review.ts';
+  import { loadCullOptions, saveCullOptions, type CullerStatus, type CullOptions, type CullRun, type RunEdits } from '../immich/culler.ts';
+  import { loadReview, makeBestOf, previewCull, ReviewActions, saveCull, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
+  import {
+    buildEntries,
+    counts,
+    FILTERS,
+    frameIdOf,
+    MARK_LABEL,
+    markDetail,
+    markOf,
+    mergeEdits,
+    nextUnreviewed,
+    previewItems,
+    stackEdits,
+    visible,
+    type Capture,
+    type Entry,
+    type ReviewFilter,
+    type ReviewItem,
+  } from '../review/review.ts';
   import CullOptionsFields from './CullOptionsFields.svelte';
   import { previewUrl, thumbUrl } from './images.ts';
 
@@ -55,7 +73,15 @@
   let showOptions = $state(false);
   /** The culler runs of this page that can be undone, newest last. */
   let undoable = $state.raw<string[]>([]);
-  let confirmAsk = $state<{ text: string; button: string; run: () => Promise<void> } | null>(null);
+  /** A question with its button (and maybe a second choice besides Cancel). */
+  let confirmAsk = $state<{ text: string; button: string; run: () => Promise<void>; danger?: boolean; alt?: { button: string; run: () => Promise<void> } } | null>(null);
+  /**
+   * An Auto cull not saved to Immich yet: its run (saving applies exactly it), the photos it ran
+   * on, and the stacks changed by hand on top of it. While it is on, the stacks shown are its.
+   */
+  let preview = $state.raw<{ run: CullRun; ids: string[]; force: boolean; edits: RunEdits } | null>(null);
+  /** The captures in one of the culler's stacks in Immich, as last read (for the preview). */
+  let cullerStacked = $state.raw<ReadonlySet<string>>(new Set());
   let lastTrash = $state.raw<{ ids: string[]; items: ReviewItem[] } | null>(null);
   let grid = $state<HTMLElement>();
   let actions: ReviewActions | null = null;
@@ -90,6 +116,11 @@
   const chosenEntries = $derived(entries.filter((e) => e.shots.some((i) => selected.has(i.capture.id))));
   const markedShown = $derived(filter === 'marked' ? seq : []);
 
+  /** Closing or reloading the page with a preview not saved: the browser asks. */
+  function onBeforeUnload(e: BeforeUnloadEvent) {
+    if (preview) e.preventDefault();
+  }
+
   onMount(async () => {
     document.title = 'Cull · immich-raw';
     initApi();
@@ -109,6 +140,7 @@
       if (!loaded.items.length) throw new Error('The selected photos could not be read from Immich.');
       root = loaded.root;
       items = loaded.items;
+      cullerStacked = stackedByCuller(items);
       culler = loaded.culler;
       found = loaded.found;
       actions = new ReviewActions(root, (id) => items.find((i) => i.capture.id === id)?.capture);
@@ -218,12 +250,16 @@
     });
   }
 
-  /** Reads the photos again (after the culler changed stacks, tags or marks), keeping the place. */
+  const stackedByCuller = (list: readonly ReviewItem[]) => new Set(list.filter((i) => i.ai).map((i) => i.capture.id));
+
+  /** Reads the photos again (after the culler changed stacks, tags or marks), keeping the place. A
+   * preview not saved yet is shown on top again. */
   async function refresh() {
     if (!handoff) return;
     const loaded = await loadReview(handoff.ids).catch(() => null);
     if (!loaded) return;
-    items = loaded.items;
+    cullerStacked = stackedByCuller(loaded.items);
+    items = preview?.run.report ? previewItems(loaded.items, preview.run.report, cullerStacked) : loaded.items;
     culler = loaded.culler;
     if (!items.some((i) => i.capture.id === currentId)) currentId = items[0]?.capture.id ?? null;
   }
@@ -240,21 +276,73 @@
     }
   }
 
-  /** Auto cull: stack, pick the best, set aside and mark for deletion, in one step. */
+  /** Every file on the page: the selected photos with the rest of their stacks. */
+  const fileIds = () => [...new Set(items.flatMap((i) => i.capture.fileIds))];
+
+  /** Runs the preview (again) and shows its stacks; nothing changes in Immich. */
+  async function runPreview(ids: string[], force: boolean, edits: RunEdits): Promise<CullRun> {
+    const run = await previewCull(ids, options, force, edits, (r) => (running = `Auto cull: ${runPhase(r)}`));
+    const ignored = run.report?.edits?.ignored ?? [];
+    if (ignored.length) throw new Error(`The culler couldn't: ${[...new Set(ignored.map((x) => x.why))].join('; ')}`);
+    preview = { run, ids, force, edits };
+    if (run.report) items = previewItems(items, run.report, cullerStacked);
+    return run;
+  }
+
+  /** Auto cull: stack, pick the best, set aside and mark for deletion, as a preview to save or discard. */
   function runAuto() {
     if (!culler || !handoff || busy) return;
     showOptions = false;
     running = 'Auto cull: starting…';
     let done = '';
     void act('Auto cull', async () => {
-      const run = await autoCull(handoff!.ids, options, force, (r) => (running = `Auto cull: ${runPhase(r)}`));
-      remember(run);
+      // A new Auto cull starts over: the photos as they are in Immich, without an earlier preview.
+      if (preview) {
+        preview = null;
+        await refresh();
+      }
+      const run = await runPreview(fileIds(), force, { remove: [], join: {} });
       force = false;
-      await refresh();
-      done = describeRun(run.summary);
+      done = describeRun(run.summary ?? run.report?.counts);
       expanded = false;
     }).then(() => {
-      if (done) notice = `Auto cull: ${done}. ↑ ↓ go through a stack; Ctrl+Shift+G takes one apart.`;
+      if (done) notice = `Auto cull preview: ${done}. Nothing is in Immich yet: Save to Immich keeps these stacks.`;
+    });
+  }
+
+  /** Saves the preview to Immich: the culler applies exactly the run shown. */
+  function savePreview(): Promise<void> {
+    const p = preview;
+    if (!p || busy) return Promise.resolve();
+    running = 'Saving to Immich…';
+    let done = '';
+    return act('Saved to Immich', async () => {
+      const run = await saveCull(p.run.id, (r) => (running = `Saving to Immich: ${runPhase(r)}`));
+      remember(run);
+      preview = null;
+      await refresh();
+      done = describeRun(run.summary);
+    }).then(() => {
+      if (done) notice = `Saved to Immich: ${done}. Undo takes it back.`;
+    });
+  }
+
+  /** Drops the preview: the photos as they are in Immich again. */
+  function discardPreview() {
+    if (!preview || busy) return;
+    preview = null;
+    void act('Preview discarded: nothing was saved to Immich', refresh);
+  }
+
+  /** A change of the culler's stacks while a preview is on: it goes into the preview (run again). */
+  function editPreview(label: string, edits: RunEdits, focus: string | null) {
+    const p = preview;
+    if (!p || busy) return;
+    running = `${label}…`;
+    void act(`${label} (in the preview)`, async () => {
+      await runPreview(p.ids, p.force, mergeEdits(p.edits, edits));
+      selected = new Set();
+      if (focus && items.some((i) => i.capture.id === focus)) currentId = focus;
     });
   }
 
@@ -278,13 +366,15 @@
       return;
     }
     const n = chosen.reduce((k, e) => k + e.shots.length, 0);
-    changeStacks(`Stacked ${n} photos`, () => stackEntries(chosen, !!culler, options), current?.capture.id ?? null);
+    if (preview) editPreview(`Stacked ${n} photos`, stackEdits(chosen), current?.capture.id ?? null);
+    else changeStacks(`Stacked ${n} photos`, () => stackEntries(chosen, !!culler, options), current?.capture.id ?? null);
   }
 
   /** Ctrl+Shift+G: the stack on show is taken apart. */
   function unstack(e: Entry | null) {
     if (!e || e.shots.length < 2) return;
-    changeStacks(`Took the stack of ${e.shots.length} apart${e.groupId ? ' (Auto cull leaves these photos alone now)' : ''}`, () => unstackEntry(e, options), current?.capture.id ?? null);
+    if (preview && e.groupId) editPreview(`Took the stack of ${e.shots.length} apart`, { remove: e.shots.map(frameIdOf), join: {} }, current?.capture.id ?? null);
+    else changeStacks(`Took the stack of ${e.shots.length} apart${e.groupId ? ' (Auto cull leaves these photos alone now)' : ''}`, () => unstackEntry(e, options), current?.capture.id ?? null);
   }
 
   /** O: the shot on show leaves its stack. */
@@ -292,13 +382,18 @@
     const e = currentEntry;
     const shot = current;
     if (!e || !shot || e.shots.length < 2) return;
-    changeStacks(`Took ${shot.capture.name} out of its stack`, () => takeOut(e, shot, options), shot.capture.id);
+    if (preview && e.groupId) editPreview(`Took ${shot.capture.name} out of its stack`, { remove: [frameIdOf(shot)], join: {} }, shot.capture.id);
+    else changeStacks(`Took ${shot.capture.name} out of its stack`, () => takeOut(e, shot, options), shot.capture.id);
   }
 
   /** B: this shot goes in front of its stack. */
   function makeBest(i: ReviewItem | null) {
     const ai = i?.ai;
     if (!i || !ai || ai.role === 'best' || busy) return;
+    if (preview) {
+      notice = 'Save the preview to Immich first, then choose the best of a stack.';
+      return;
+    }
     void act('Made the best of its stack', async () => {
       await makeBestOf(ai.groupId, i.capture);
       await refresh();
@@ -307,7 +402,7 @@
 
   async function undo() {
     const top = undoable.at(-1);
-    if (!top || busy) return;
+    if (!top || busy || preview) return;
     running = 'Undoing…';
     let notes: string[] = [];
     await act('Undone', async () => {
@@ -321,6 +416,26 @@
       await refresh();
     });
     if (notes.length) notice = `Undone. ${notes.join(' ')}`;
+  }
+
+  /** Back to Immich: with a preview not saved, asks whether to save it first. */
+  function leave(e: MouseEvent) {
+    if (!preview) return;
+    e.preventDefault();
+    const go = async () => {
+      preview = null;
+      location.href = backUrl;
+    };
+    confirmAsk = {
+      text: 'The Auto cull preview is not saved. Save its stacks to Immich before going back?',
+      button: 'Save and go back',
+      danger: false,
+      run: async () => {
+        await savePreview();
+        if (!preview) location.href = backUrl;
+      },
+      alt: { button: 'Go back without saving', run: go },
+    };
   }
 
   function setOptions(o: CullOptions) {
@@ -519,7 +634,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onbeforeunload={onBeforeUnload} />
 
 {#snippet badges(i: ReviewItem, pile = false)}
   {@const m = markOf(i)}
@@ -576,7 +691,7 @@
 
 <div class="page">
   <header>
-    <a class="back" href={backUrl} title="Back to Immich">
+    <a class="back" href={backUrl} title="Back to Immich" onclick={leave}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z" /></svg>
     </a>
     <span class="name">immich-raw</span>
@@ -594,7 +709,7 @@
             class="primary"
             onclick={runAuto}
             disabled={busy}
-            title="AI: stack the bursts and re-takes, pick the best of each, set the weak shots aside and mark the photos to delete (too dark, too bright, unsharp). Undo takes it back."
+            title="AI: stack the bursts and re-takes, pick the best of each, set the weak shots aside and mark the photos to delete (too dark, too bright, unsharp). A preview: nothing goes to Immich until you save it."
             >✦ Auto cull</button
           >
           <button class="gear" class:active={showOptions} onclick={() => (showOptions = !showOptions)} title="What Auto cull takes into account" aria-label="Auto cull options">⚙</button>
@@ -607,7 +722,7 @@
             </div>
           {/if}
         </div>
-        {#if undoable.length}<button onclick={undo} disabled={busy} title="Take back the last Auto cull or change of the stacks">Undo</button>{/if}
+        {#if undoable.length && !preview}<button onclick={undo} disabled={busy} title="Take back the last Auto cull or change of the stacks">Undo</button>{/if}
       {/if}
       <button class="collapse" class:active={expanded} onclick={() => ((expanded = !expanded), reveal())} title="Show every shot of every stack (S)">Open stacks</button>
       <div class="views" role="group" aria-label="View">
@@ -636,6 +751,14 @@
       </div>
     </main>
   {:else}
+    {#if preview}
+      <div class="bar preview" role="region" aria-label="Auto cull preview">
+        <span><strong>Preview</strong> · {describeRun(preview.run.summary ?? preview.run.report?.counts)}. Save these stacks to Immich?</span>
+        <span class="spacer"></span>
+        <button onclick={discardPreview} disabled={busy} title="Drop the preview: the photos as they are in Immich">Discard</button>
+        <button class="primary" onclick={() => void savePreview()} disabled={busy} title="Stack the photos in Immich as shown, with the verdicts and marks (Undo takes it back)">Save to Immich</button>
+      </div>
+    {/if}
     <div class="bar">
       <span class="dim">{seq.length ? `${index + 1} of ${seq.length}` : 'Nothing here'} · {tally.all - tally.unreviewed} of {tally.all} decided</span>
       {#if handoff && handoff.expected > found}<span class="dim">· {handoff.expected - found} selected photos could not be read</span>{/if}
@@ -776,8 +899,18 @@
         <p id="confirm-text">{confirmAsk.text}</p>
         <div class="row">
           <button onclick={() => (confirmAsk = null)}>Cancel</button>
+          {#if confirmAsk.alt}
+            <button
+              onclick={() => {
+                const a = confirmAsk!.alt!;
+                confirmAsk = null;
+                void a.run();
+              }}>{confirmAsk.alt.button}</button
+            >
+          {/if}
           <button
-            class="danger"
+            class:danger={confirmAsk.danger !== false}
+            class:primary={confirmAsk.danger === false}
             onclick={() => {
               const a = confirmAsk!;
               confirmAsk = null;
@@ -856,6 +989,10 @@
     border-bottom: 1px solid var(--line);
     flex-wrap: wrap;
     min-height: 34px;
+  }
+  .bar.preview {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--text-bright);
   }
   .notice {
     color: var(--text-bright);

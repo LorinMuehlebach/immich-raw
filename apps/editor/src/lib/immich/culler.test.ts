@@ -115,6 +115,7 @@ describe('culler client', () => {
       smiles: { enabled: false },
       eyes: { enabled: true },
       brackets: { enabled: true },
+      grouping: { link_similarity: 0.92 },
     });
   });
 
@@ -126,9 +127,9 @@ describe('culler client', () => {
     await startRun(scope, true, { options: DEFAULT_CULL_OPTIONS, settings: { blur: { min_ratio: 0.6 }, eyes: { max_open_gap: 0.4 } } });
     await startRun(scope, true, { settings: { ranking: { eyes_weight: 0.3 } } });
     const options = f.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).options);
-    expect(options[0].grouping).toEqual({ moment_similarity: 0 });
+    expect(options[0].grouping).toEqual({ link_similarity: 0.92, moment_similarity: 0 });
     expect(options[0].brackets).toEqual({ enabled: false });
-    expect(options[1].grouping).toBeUndefined();
+    expect(options[1].grouping).toEqual({ link_similarity: 0.92 });
     expect(options[1].blur).toEqual({ min_ratio: 0.6 });
     expect(options[1].eyes).toEqual({ enabled: true, max_open_gap: 0.4 });
     expect(options[2]).toEqual({ ranking: { eyes_weight: 0.3 } });
@@ -145,6 +146,11 @@ describe('culler client', () => {
   it('reads stored options, with defaults for anything missing', () => {
     expect(parseCullOptions(null)).toEqual(DEFAULT_CULL_OPTIONS);
     expect(parseCullOptions({ smiles: false, eyes: 'no' })).toEqual({ ...DEFAULT_CULL_OPTIONS, smiles: false });
+    // The similarity: within the slider's range, to two decimals; anything else gives the default.
+    expect(parseCullOptions({ similarity: 0.874 }).similarity).toBe(0.87);
+    expect(parseCullOptions({ similarity: 0.5 }).similarity).toBe(0.8);
+    expect(parseCullOptions({ similarity: 1 }).similarity).toBe(0.98);
+    expect(parseCullOptions({ similarity: '0.9' }).similarity).toBe(0.92);
   });
 
   it('waits for a run to finish', async () => {

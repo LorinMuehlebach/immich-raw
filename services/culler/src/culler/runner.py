@@ -766,6 +766,7 @@ class Runner:
                     "primaryId": plan.group_primary.get(g.id),
                     "kind": g.result.kind,
                     "closeCall": g.result.close_call,
+                    "margin": g.result.margin,
                     "frames": frames,
                 }
             )
