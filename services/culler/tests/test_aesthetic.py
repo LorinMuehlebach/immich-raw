@@ -129,6 +129,25 @@ def test_disabled_asks_nothing(scored):
     assert all("aesthetic" not in f["metrics"] for g in report["groups"] for f in g["frames"])
 
 
+def test_a_run_without_it_leaves_the_model_for_later_runs(scored, tmp_path):
+    """The analyzer is shared by runs with the same measuring settings: one made by a run with the
+    aesthetic score off still loads TOPIQ (the service's own setting decides)."""
+    runner, scorer, _ = scored
+    made: list[bool] = []
+
+    def factory(c):
+        made.append(c.aesthetic.enabled)
+        return Analyzer(
+            c, embedder=TinyEmbedder(), aesthetic=scorer if c.aesthetic.enabled else None, load_models=False
+        )
+
+    runner._analyzer_factory = factory
+    run(runner, dry_run=True, scope=DAY, options={"aesthetic": {"enabled": False}})
+    assert made == [True] and scorer.asked == []
+    run(runner, dry_run=True, scope=DAY)
+    assert scorer.asked  # scored now, with the same analyzer
+
+
 # --- auto select -------------------------------------------------------------------------------------------------
 
 SELECT = Config().with_overrides({"aesthetic": {"select": True, "min_score": 5.0}})

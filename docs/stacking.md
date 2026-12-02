@@ -45,6 +45,8 @@ remembers them.
 - **Keep exposure brackets together:** a stack of their own, none of them set aside.
 - **One stack per moment:** a new pose after a pause gets a stack of its own; a re-take of the same
   pose stays.
+- **Aesthetic score (TOPIQ) helps pick the best:** off is faster on a small server (about 1.7 s a
+  photo the first time); the best is then picked on exposure, sharpness, eyes and smiles alone.
 
 **Your picks** at the bottom of the panel shows up once you chose another best than the culler (★ on
 another photo, or a shot put in front in Immich). It says how often, and suggests settings that would

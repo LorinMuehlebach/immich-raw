@@ -344,6 +344,8 @@ export interface CullOptions {
   brackets: boolean;
   /** One stack per moment (a new pose after a pause), instead of one per scene. */
   moments: boolean;
+  /** TOPIQ's aesthetic score helps pick the best among the good shots (slow on a small server). */
+  aesthetic: boolean;
   /** Auto select: set aside the stacks (judged by their best) and single photos the aesthetic model scores low. */
   autoSelect: boolean;
   /** Auto select's bar: below this aesthetic score (1-10) a photo is set aside. */
@@ -367,6 +369,7 @@ export const DEFAULT_CULL_OPTIONS: CullOptions = {
   brackets: true,
   moments: true,
   similarity: 0.92,
+  aesthetic: true,
   autoSelect: false,
   minAesthetic: 4.5,
 };
@@ -392,6 +395,7 @@ export function parseCullOptions(value: unknown): CullOptions {
     brackets: flag('brackets'),
     moments: flag('moments'),
     similarity: num('similarity', SIMILARITY_RANGE, 2),
+    aesthetic: flag('aesthetic'),
     autoSelect: flag('autoSelect'),
     minAesthetic: num('minAesthetic', AESTHETIC_RANGE, 1),
   };
@@ -430,8 +434,10 @@ export function runOptions(o: CullOptions): RunSettings {
   };
   out.grouping = { link_similarity: o.similarity };
   if (!o.moments) out.grouping.moment_similarity = 0; // on: the service's own threshold
-  // Only when on: a culler without the aesthetic section (older than auto select) refuses it.
-  if (o.autoSelect) out.aesthetic = { select: true, min_score: o.minAesthetic };
+  // Only when it differs from the service's default: a culler without the aesthetic section (older
+  // than auto select) refuses it. Auto select needs the score.
+  if (!o.aesthetic) out.aesthetic = { enabled: false };
+  else if (o.autoSelect) out.aesthetic = { select: true, min_score: o.minAesthetic };
   return out;
 }
 

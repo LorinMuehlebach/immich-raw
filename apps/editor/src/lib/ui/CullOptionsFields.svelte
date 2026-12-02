@@ -17,8 +17,10 @@
   let draggingBar = $state<number | null>(null);
   /** The service has no aesthetic model (a culler without it says nothing: then it's offered). */
   const noAesthetic = $derived(status?.aesthetic === false);
+  /** Auto select needs the aesthetic score. */
+  const noSelect = $derived(noAesthetic || !options.aesthetic);
 
-  type Flag = Exclude<CullFlag, 'autoSelect'>;
+  type Flag = Exclude<CullFlag, 'autoSelect' | 'aesthetic'>;
   const CHOICES: { key: Flag; label: string; title: string }[] = [
     { key: 'peopleFirst', label: "People's exposure counts most", title: 'Judge the exposure on the faces, or else on the people, before the rest of the photo' },
     {
@@ -71,17 +73,29 @@
   {/each}
   <label
     class:off={noAesthetic}
+    title="The aesthetic model (TOPIQ) scores the good shots of each stack and helps pick the best among them; it never sets a shot aside. The slowest step on a small server (about 1.7 s a photo, once: scores are kept). Off: the best is picked on exposure, sharpness, eyes and smiles alone, and Auto select is off."
+  >
+    <input
+      type="checkbox"
+      checked={options.aesthetic && !noAesthetic}
+      disabled={noAesthetic}
+      onchange={(e) => onChange({ ...options, aesthetic: e.currentTarget.checked })}
+    />
+    Aesthetic score (TOPIQ) helps pick the best
+  </label>
+  <label
+    class:off={noSelect}
     title="Auto select: the aesthetic model (TOPIQ) scores each stack's best shot and every single photo. Below the score set here, a stack is set aside whole and a photo on its own too, as likely uninteresting. Never a favourite, a photo with stars or one you keep. Pick (P) or U takes it back."
   >
     <input
       type="checkbox"
-      checked={options.autoSelect && !noAesthetic}
-      disabled={noAesthetic}
+      checked={options.autoSelect && !noSelect}
+      disabled={noSelect}
       onchange={(e) => onChange({ ...options, autoSelect: e.currentTarget.checked })}
     />
     Auto select: set aside uninteresting photos
   </label>
-  <label class="similarity indent" class:off={!options.autoSelect || noAesthetic} title="Below this aesthetic score (of 10) a photo is set aside. Most photos score between 4 and 6; raise it to set aside more.">
+  <label class="similarity indent" class:off={!options.autoSelect || noSelect} title="Below this aesthetic score (of 10) a photo is set aside. Most photos score between 4 and 6; raise it to set aside more.">
     <span>Below score</span>
     <input
       type="range"
@@ -89,7 +103,7 @@
       max={AESTHETIC_RANGE.max}
       step={AESTHETIC_RANGE.step}
       value={options.minAesthetic}
-      disabled={!options.autoSelect || noAesthetic}
+      disabled={!options.autoSelect || noSelect}
       aria-label="Auto select: below this aesthetic score"
       oninput={(e) => (draggingBar = Number(e.currentTarget.value))}
       onchange={(e) => {

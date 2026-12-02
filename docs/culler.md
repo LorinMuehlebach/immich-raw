@@ -141,6 +141,10 @@ Code: [services/culler/](../services/culler/).
        cached, so a re-run only scores new shots.
      - The model rates photos as AVA's raters did, not as you do: use it to break ties, not as
        your taste. The stack window shows each survivor's score.
+     - **Off** (`enabled = false` under `[aesthetic]`, or **Aesthetic score (TOPIQ) helps pick the
+       best** in Auto cull's ⚙): faster, and the best is picked on the mix above without it. Auto
+       select needs it. With `enabled = false` in `culler.toml` the model isn't even loaded; the
+       checkbox only skips the scoring for that run.
    - **Auto select** (off by default; **Auto select** in Auto cull's options, or `select` under
      `[aesthetic]`): sets aside what is most likely not worth a look. A stack whose best shot scores
      below the bar (`min_score`, 4.5 of 10 by default) is set aside whole: its best and runner-ups

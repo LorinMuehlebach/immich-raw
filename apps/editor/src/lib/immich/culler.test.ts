@@ -190,6 +190,16 @@ describe('culler client', () => {
     expect(parseCullOptions({ minAesthetic: 4.66 }).minAesthetic).toBe(4.7);
   });
 
+  it('turns the aesthetic score off only when asked, and auto select with it', async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r8' }));
+    setCullerFetch(f);
+    const scope = { kind: 'day' as const, date: '2024-05-01' };
+    await startRun(scope, true, { options: { ...DEFAULT_CULL_OPTIONS, aesthetic: false, autoSelect: true } });
+    const options = JSON.parse(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body)).options;
+    expect(options.aesthetic).toEqual({ enabled: false });
+    expect(parseCullOptions({}).aesthetic).toBe(true);
+  });
+
   it('waits for a run to finish', async () => {
     const states = ['queued', 'running', 'done'];
     setCullerFetch(async () => json(200, { id: 'r1', status: states.shift() }));

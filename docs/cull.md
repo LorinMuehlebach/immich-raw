@@ -82,8 +82,10 @@ RAW exposure from Immich's preview**: the RAW files aren't downloaded (about 1.5
 but a darker or brighter shot in a burst can look normal, RAW brackets aren't found and a RAW is
 hardly ever marked too dark ([what changes](culler.md#faster-without-the-raw-files)), unless you
 ask for **☀ Exact exposure** (below); **Stack shots alike from**: how alike two shots must look to go in one stack (0.92 by default; higher stacks
-only near-identical shots, lower also the same scene from another angle), and **Auto select: set
-aside uninteresting photos**: the aesthetic model scores each stack's best shot and every single
+only near-identical shots, lower also the same scene from another angle); **Aesthetic score
+(TOPIQ) helps pick the best**: on by default, off is faster on a small server (about 1.7 s a photo
+the first time) and picks the best on exposure, sharpness, eyes and smiles alone; and **Auto select: set
+aside uninteresting photos** (needs the aesthetic score): the aesthetic model scores each stack's best shot and every single
 photo, and below **Below score** (4.5 of 10 by default) sets the stack, or the photo, aside as
 "∅ uninteresting" ([how](culler.md#how-it-decides)). Favourites, photos with stars and kept photos never
 are; P or U takes a verdict back, for good.

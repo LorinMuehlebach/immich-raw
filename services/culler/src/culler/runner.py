@@ -216,7 +216,9 @@ class Runner:
     def analyzer(self, cfg: Config) -> Analyzer:
         key = repr(cfg.analysis_dict())
         if key not in self._analyzers:
-            self._analyzers[key] = self._analyzer_factory(cfg)
+            # Whether TOPIQ is loaded is the service's own setting: a run that turns the aesthetic
+            # score off must not leave the shared analyzer without it for later runs.
+            self._analyzers[key] = self._analyzer_factory(replace(cfg, aesthetic=self.cfg.aesthetic))
         analyzer = self._analyzers[key]
         analyzer.timings = self.timings
         return analyzer
