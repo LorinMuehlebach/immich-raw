@@ -33,6 +33,13 @@ export interface CullMetrics {
   /** Smiling faces, of the faces whose smile could be read. */
   smiling?: number;
   smileFaces?: number;
+  /** Faces with their eyes closed while laughing: they don't reject the shot (not counted in
+   * `closed`, nor in `eyesLeast`). */
+  laughing?: number;
+  /** The faces the culler looked at, left to right, for the close-ups. */
+  faceList?: CullFace[];
+  /** The photo `faceList` was measured on (Immich's preview of this asset). */
+  facesOn?: string;
   /** What sharpness was measured on: the eyes, the largest animal, or the sharpest areas. */
   sharpOn?: 'faces' | 'subject' | 'photo';
   /** The animal sharpness was measured on, as the detector names it ("bird", "dog"). */
@@ -43,6 +50,22 @@ export interface CullMetrics {
    * check, and how far it is from the best shot's. */
   aesthetic?: number;
   aestheticVsBest?: number;
+}
+
+/** One face the culler looked at. Positions are shares (0-1) of the photo it was measured on. */
+export interface CullFace {
+  /** x, y, width, height. */
+  box: [number, number, number, number];
+  /** Between the eyes. */
+  eyes?: [number, number];
+  /** 'unknown': turned away too far to judge the eyes. */
+  state: 'open' | 'closed' | 'unknown';
+  /** How open the eyes are, in %. */
+  open?: number;
+  /** The smile, in % (a face counts as smiling from 40). */
+  smile?: number;
+  /** Eyes closed while laughing: not a blink. */
+  laughing?: boolean;
 }
 
 /** What the service last decided for one photo. */
@@ -315,6 +338,8 @@ export interface CullOptions {
   smiles: boolean;
   /** Set aside shots with closed eyes. */
   eyes: boolean;
+  /** Measure the exposure of RAW files on Immich's preview: no RAW download, but less exact. */
+  previewExposure: boolean;
   /** Keep exposure brackets together in a stack of their own. */
   brackets: boolean;
   /** One stack per moment (a new pose after a pause), instead of one per scene. */
@@ -335,6 +360,7 @@ export const AESTHETIC_RANGE = { min: 3, max: 6.5, step: 0.1 } as const;
 
 export const DEFAULT_CULL_OPTIONS: CullOptions = {
   peopleFirst: true,
+  previewExposure: false,
   people: true,
   smiles: true,
   eyes: true,
@@ -359,6 +385,7 @@ export function parseCullOptions(value: unknown): CullOptions {
   };
   return {
     peopleFirst: flag('peopleFirst'),
+    previewExposure: flag('previewExposure'),
     people: flag('people'),
     smiles: flag('smiles'),
     eyes: flag('eyes'),
@@ -390,12 +417,12 @@ export function saveCullOptions(o: CullOptions): void {
 }
 
 /** The service's settings sections, as a run's `options` and a suggestion's carry them. */
-export type RunSettings = Record<string, Record<string, boolean | number>>;
+export type RunSettings = Record<string, Record<string, boolean | number | string | string[]>>;
 
 /** The service's `options` (its settings sections) for these choices. */
 export function runOptions(o: CullOptions): RunSettings {
   const out: RunSettings = {
-    lighting: { people_first: o.peopleFirst },
+    lighting: { people_first: o.peopleFirst, raw_source: o.previewExposure ? 'preview' : 'file' },
     people: { enabled: o.people },
     smiles: { enabled: o.smiles },
     eyes: { enabled: o.eyes },

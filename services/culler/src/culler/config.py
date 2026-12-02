@@ -46,6 +46,9 @@ class BracketsConfig:
     min_follow: float = 0.5  # the measured brightness moves by at least this share of each step
 
 
+RAW_SOURCES = ("file", "preview")
+
+
 @dataclass(frozen=True)
 class LightingConfig:
     enabled: bool = True
@@ -71,8 +74,17 @@ class LightingConfig:
     face_dead_band_ev: float = 1.0
     # RAW frames: measure from the RAW file ("file") or from Immich's preview ("preview"). Immich
     # renders RAW previews with automatic brightness, which hides a darker or brighter frame.
+    # "preview" is faster (no RAW download) but misses darker frames, RAW brackets and too-dark RAWs.
     raw_source: str = "file"
     raw_headroom_ev: float = 1.0  # a well exposed RAW sits this far below what its JPEG shows
+    # A run's own (the cull view's "Exact exposure"): with raw_source = "preview", the chains (shots
+    # linked in time) holding one of these assets are measured from the RAW files all the same, as
+    # are chains with a shot measured that way before. Not part of the cache key.
+    raw_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.raw_source not in RAW_SOURCES:
+            raise ValueError(f"lighting.raw_source: expected one of {', '.join(map(repr, RAW_SOURCES))}")
 
 
 @dataclass(frozen=True)
@@ -103,6 +115,15 @@ class EyesConfig:
     # Also rejected: shots whose least open eyes are this much less open than in the best shot
     # (half-blinks). A squinting smile stays within it.
     max_open_gap: float = 0.30
+    # Laughing, not blinking: a face with closed eyes that smiles at least laugh_smile, while no
+    # other shot of the moment has a face with open eyes smiling within laugh_margin of it. Its
+    # eyes then don't reject the shot (they still count in the tie-break). A blink in the middle of
+    # a smile is still caught: another shot has the same smile with open eyes. Measured on 44
+    # photos (Wikimedia Commons): faces laughing with eyes shut smiled 0.52-0.97, while their blink
+    # scores (0.29-0.81) overlapped real blinks, so the moment is what tells them apart.
+    laughs: bool = True
+    laugh_smile: float = 0.5
+    laugh_margin: float = 0.15
 
 
 @dataclass(frozen=True)

@@ -138,6 +138,11 @@ class Store:
         emb = np.frombuffer(blob, dtype=np.float32).copy() if blob else None
         return Features.from_json(json.loads(rows[0]["json"]), emb)
 
+    def feature_key(self, asset_id: str) -> tuple[str, str | None] | None:
+        """The cache key and thumbhash the asset's features were stored with, if any."""
+        rows = self._q("SELECT cache_key, thumbhash FROM features WHERE asset_id = ?", (asset_id,))
+        return (rows[0]["cache_key"], rows[0]["thumbhash"]) if rows else None
+
     def put_features(self, f: Features, cache_key: str, thumbhash: str | None) -> None:
         blob = f.embedding.astype(np.float32).tobytes() if f.embedding is not None else None
         self._x(

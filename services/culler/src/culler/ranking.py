@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from culler.brackets import middle
-from culler.checks import CHECKS, Basis, Candidate, least_open
+from culler.checks import CHECKS, Basis, Candidate, least_open, mark_laughs
 from culler.config import AestheticConfig, Config, RankingConfig
 from culler.features.exposure import subject_exposure, subject_target
 from culler.models import Features, Frame, FrameResult, GroupResult, PickInfo, Reason
@@ -56,6 +56,7 @@ def eliminate(
     """(every candidate, the survivors of the checks, the rejected: frame id -> (stage, reason))."""
     basis = Basis.of([features[f.id] for f in frames], cfg)
     cands = [Candidate.of(f, features[f.id], cfg, basis) for f in frames]
+    mark_laughs(cands, cfg)
     survivors = list(cands)
     rejected: dict[str, tuple[int, Reason]] = {}
     for stage, name in enumerate(cfg.ranking.order):
@@ -203,10 +204,7 @@ def _metrics(c: Candidate, best: Candidate, cfg: Config, aesthetic: float | None
     }
     if c.basis.sharpness == "subject" and f.animals:
         out["subjectLabel"] = f.animals[0].label
-    openness = f.eyes_openness()
-    if openness:
-        out["eyesOpen"] = round(100 * sum(openness) / len(openness))
-        out["eyesLeast"] = round(100 * min(openness))
+    out.update(_eyes_metrics(f))
     if cfg.people.enabled:
         out["people"] = len(f.bodies)
     subject = subject_exposure(f, c.judged_on)
@@ -233,15 +231,57 @@ def measured_metrics(f: Features, cfg: Config) -> dict:
         "faces": f.faces_known,
         "closed": f.faces_closed,
     }
-    openness = f.eyes_openness()
-    if openness:
-        out["eyesOpen"] = round(100 * sum(openness) / len(openness))
-        out["eyesLeast"] = round(100 * min(openness))
+    out.update(_eyes_metrics(f))
     if cfg.people.enabled:
         out["people"] = len(f.bodies)
     if any(face.smile is not None for face in f.faces):
         out["smiling"] = f.faces_smiling(cfg.smiles.min_score)
         out["smileFaces"] = sum(1 for face in f.faces if face.smile is not None)
+    return out
+
+
+def _eyes_metrics(f: Features) -> dict:
+    """How open the eyes are (the faces' average; the least open face of those not laughing, as
+    the eyes check sees it), the faces laughing with closed eyes, and every face for the cull
+    view's close-ups (face_list)."""
+    out: dict = {}
+    openness = f.eyes_openness()
+    if openness:
+        out["eyesOpen"] = round(100 * sum(openness) / len(openness))
+    if judged := f.eyes_openness(laughing=False):
+        out["eyesLeast"] = round(100 * min(judged))
+    if f.faces_laughing:
+        out["laughing"] = f.faces_laughing
+    if faces := face_list(f):
+        out["faceList"] = faces
+        out["facesOn"] = f.asset_id
+    return out
+
+
+def face_list(f: Features) -> list[dict]:
+    """The faces the culler looked at, left to right, for the cull view's close-ups: the box and
+    the point between the eyes as shares (0-1) of the photo the measurements were taken on
+    (Immich's preview of `f.asset_id`), the eyes' state and how open they are (%), the smile (%)
+    and whether the eyes are closed while laughing."""
+    if f.width <= 0 or f.height <= 0:
+        return []
+    out = []
+    for face in sorted(f.faces, key=lambda g: g.box[0]):
+        x, y, w, h = face.box
+        d: dict = {
+            "box": [round(x / f.width, 4), round(y / f.height, 4), round(w / f.width, 4), round(h / f.height, 4)],
+            "state": face.state,
+        }
+        if len(face.landmarks) >= 2:
+            (rx, ry), (lx, ly) = face.landmarks[:2]
+            d["eyes"] = [round((rx + lx) / 2 / f.width, 4), round((ry + ly) / 2 / f.height, 4)]
+        if face.state != "unknown" and face.openness is not None:
+            d["open"] = round(100 * face.openness)
+        if face.smile is not None:
+            d["smile"] = round(100 * face.smile)
+        if face.laughing:
+            d["laughing"] = True
+        out.append(d)
     return out
 
 

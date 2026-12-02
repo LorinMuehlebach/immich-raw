@@ -134,6 +134,13 @@ class Analyzer:
         return self._key(FEATURE_VERSION, self.cfg.analysis_dict())
 
     @property
+    def raw_file_key(self) -> str:
+        """The cache key of features whose RAW exposure was measured on the RAW file, whatever this
+        analyzer's `raw_source` (a chain measured exactly while the rest comes from previews)."""
+        cfg = replace(self.cfg, lighting=replace(self.cfg.lighting, raw_source="file"))
+        return self._key(FEATURE_VERSION, cfg.analysis_dict())
+
+    @property
     def upgradable_keys(self) -> list[str]:
         """The keys UPGRADABLE_VERSIONS gave the same settings (3 didn't look for animals)."""
         keys = []

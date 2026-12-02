@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { AssetResponseDto } from '@immich/sdk';
+  import { MANUAL_URL } from './lib/manual.ts';
   import { DEFAULT_GROUPS, type GroupId, type Recipe } from '@immich-raw/recipe';
   import { onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -651,7 +652,7 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18.4 10.6A10.46 10.46 0 0 0 11.5 8 10.5 10.5 0 0 0 1.15 15.22l2.37.78A8 8 0 0 1 16.62 12.38L13 16h9V7z" /></svg>
     </button>
     {#if compact}
-      <!-- Crop and Masks are tabs of the panel; zoom, DNG and the licences go in the menu. -->
+      <!-- Crop and Masks are tabs of the panel; zoom, DNG, the manual and the licences go in the menu. -->
       <button class="icon" class:active={editor.before} onclick={() => editor.toggleBefore()} disabled={editor.status !== 'ready'} title="Before / after" aria-label="Before / after" aria-pressed={editor.before}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /><path d="M4 5h8v14H4z" fill="currentColor" stroke="none" /></svg>
       </button>
@@ -670,6 +671,7 @@
               <button role="menuitem" onclick={() => fromMenu(() => editor.openHdrDialog())} disabled={editor.status !== 'ready' || !!editor.saving}>Merge to HDR…</button>
               <button role="menuitem" onclick={() => fromMenu(() => editor.openDngDialog())} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving}>Convert to DNG…</button>
             {/if}
+            <a role="menuitem" href={MANUAL_URL} target="_blank" rel="noopener" onclick={() => (menuOpen = false)}>Manual</a>
             <a role="menuitem" href={LICENSES_URL} target="_blank" rel="noopener" onclick={() => (menuOpen = false)}>Licences and source code</a>
           </div>
         {/if}
@@ -686,6 +688,9 @@
       <button class="primary" onclick={() => editor.save()} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving || (!editor.dirty && !!editor.recipe.render)} title="Save to Immich (Ctrl+S)">
         {editor.recipe.render ? 'Save' : 'Save to Immich'}
       </button>
+      <a class="about" href={MANUAL_URL} target="_blank" rel="noopener" title="Manual: a guide for every feature, on GitHub" aria-label="Manual">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5" /></svg>
+      </a>
       <a class="about" href={LICENSES_URL} target="_blank" rel="noopener" title="immich-raw: licences and source code" aria-label="Licences and source code">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></svg>
       </a>

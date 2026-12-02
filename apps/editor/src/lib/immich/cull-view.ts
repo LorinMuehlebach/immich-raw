@@ -127,13 +127,22 @@ export function describeMetrics(info: CullInfo): string[] {
   return lines;
 }
 
-/** "2 of 3 faces with eyes closed", or with the openness: "eyes 92 % open", "3 faces, eyes 85 % open (least 40 %)". */
-function eyesText(m: CullMetrics): string {
+/**
+ * "2 of 3 faces with eyes closed", or with the openness: "eyes 92 % open", "3 faces, eyes 85 % open
+ * (least 40 %)"; eyes shut while laughing are said apart: "eyes 8 % open, laughing (not a blink)".
+ */
+export function eyesText(m: CullMetrics): string {
   const faces = m.faces ?? 0;
+  const laughing = m.laughing ? (faces === 1 ? 'laughing (not a blink)' : `${m.laughing} laughing (not a blink)`) : '';
   const closed = m.closed ? `${m.closed} of ${faces} faces with eyes closed` : '';
-  if (m.eyesOpen == null) return closed || `${faces} ${faces === 1 ? 'face' : 'faces'}, eyes open`;
-  const open = faces === 1 ? `eyes ${m.eyesOpen} % open` : `${faces} faces, eyes ${m.eyesOpen} % open (least ${m.eyesLeast ?? m.eyesOpen} %)`;
-  return closed ? `${open}, ${m.closed} closed` : open;
+  let text: string;
+  if (m.eyesOpen == null) text = closed || (laughing ? `${faces} ${faces === 1 ? 'face' : 'faces'}` : `${faces} ${faces === 1 ? 'face' : 'faces'}, eyes open`);
+  else {
+    const least = m.eyesLeast != null && faces > 1 ? ` (least ${m.eyesLeast} %)` : '';
+    const open = faces === 1 ? `eyes ${m.eyesOpen} % open` : `${faces} faces, eyes ${m.eyesOpen} % open${least}`;
+    text = closed ? `${open}, ${m.closed} closed` : open;
+  }
+  return laughing ? `${text}, ${laughing}` : text;
 }
 
 function smilesText(smiling: number, faces: number): string {

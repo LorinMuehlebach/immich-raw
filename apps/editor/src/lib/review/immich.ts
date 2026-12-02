@@ -4,7 +4,7 @@
 import { createStack, deleteAssets, deleteStack, getAllTags, removeAssetFromStack, restoreAssets, searchAssets, searchStacks, tagAssets, untagAssets, upsertTags, type AssetResponseDto, type StackResponseDto } from '@immich/sdk';
 import { mapLimit } from '../export/album-plan.ts';
 import { assetsById } from '../export/album.ts';
-import { applyRun, cullerStatus, lookupCullAll, makeBest, startRun, undoRun, waitForRun, type CullerStatus, type CullOptions, type CullRun, type RunEdits } from '../immich/culler.ts';
+import { applyRun, cullerStatus, lookupCullAll, makeBest, startRun, undoRun, waitForRun, type CullerStatus, type CullOptions, type CullRun, type RunEdits, type RunSettings } from '../immich/culler.ts';
 import { applyFlag, immichFlags, type FlagAction } from '../immich/shot-flags.ts';
 import { aiFromLookup, buildCaptures, captureTags, frameIdOf, reviewTags, stackEdits, type Capture, type Entry, type ReviewFile, type ReviewItem } from './review.ts';
 
@@ -193,8 +193,8 @@ async function finish(runId: string, onProgress?: (r: CullRun) => void): Promise
  * (too dark, too bright, unsharp). `force`: also the shots taken out of a stack before; `edits`: the
  * stacks changed by hand on top of it. saveCull() applies exactly this run.
  */
-export async function previewCull(ids: string[], options: CullOptions, force: boolean, edits: RunEdits, onProgress?: (r: CullRun) => void): Promise<CullRun> {
-  return finish(await startRun({ kind: 'assets', ids }, true, { options, force, edits }), onProgress);
+export async function previewCull(ids: string[], options: CullOptions, force: boolean, edits: RunEdits, onProgress?: (r: CullRun) => void, settings?: RunSettings): Promise<CullRun> {
+  return finish(await startRun({ kind: 'assets', ids }, true, { options, settings, force, edits }), onProgress);
 }
 
 /**

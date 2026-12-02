@@ -1,11 +1,12 @@
 // Takes the screenshots of the guides in docs/ (docs/images/<section>/<name>.jpg) on a test Immich
 // with the five seeded sample RAWs: the try-it demo (deploy/demo) or the e2e test Immich.
 // Usage: node e2e/screenshots.mjs [section ...]      (default: all sections)
-//   sections: getting-started editing upright masks polygon workflow scopes copies export upscale dng stacking mobile
-//   IMMICH_URL (default http://127.0.0.1:8088); HEADED=1 shows the browser.
+//   sections: getting-started editing upright masks polygon workflow scopes copies export upscale dng stacking cull mobile
+//   IMMICH_URL (default http://127.0.0.1:8088); HEADED=1 shows the browser; BROWSER_CHANNEL=chromium
+//   on Linux (Edge by default).
 // - Needs internet once, for the AI mask and upscale models and the Fujifilm looks. They stay in
 //   the browser profile in e2e/out/screenshots-profile.
-// - stacking needs the culler and the demo's bursts (deploy/demo with --profile culler).
+// - stacking and cull need the culler and the demo's bursts (deploy/demo with --profile culler).
 // - It changes the instance: it resets fuji-xt5 (e2e/reset.mjs) and saves an edit of it, makes the
 //   albums "immich-raw samples" and "immich-raw bursts" if missing, and stacks the bursts and takes
 //   the stacks apart again.
@@ -21,6 +22,7 @@ const LOGIN = { email: 'admin@example.com', password: 'raw-editor-e2e' };
 // --lang: Immich takes its date format from the browser's language, not from the locale setting.
 const ARGS = ['--enable-gpu', '--use-angle=d3d11', '--enable-unsafe-webgpu', '--lang=en-US'];
 const HEADLESS = !process.env.HEADED;
+const CHANNEL = process.env.BROWSER_CHANNEL ?? 'msedge';
 const SECTIONS = {
   'getting-started': gettingStarted,
   editing,
@@ -34,6 +36,7 @@ const SECTIONS = {
   upscale,
   dng,
   stacking,
+  cull,
   mobile,
 };
 const chosen = process.argv.slice(2);
@@ -55,7 +58,7 @@ async function launch() {
   if (ctx) await ctx.close();
   page = undefined;
   ctx = await chromium.launchPersistentContext('e2e/out/screenshots-profile', {
-    channel: 'msedge',
+    channel: CHANNEL,
     headless: HEADLESS,
     args: ARGS,
     viewport: { width: 1600, height: 1000 },
@@ -481,36 +484,6 @@ async function stacking() {
   const albumId = await albumOf('immich-raw bursts', bursts.map((a) => a.id));
   const first = bursts.find((a) => a.originalFileName === 'burst_a0.dng');
   await undoCullerRuns(); // in case an earlier run stopped half-way
-
-  // Immich: every burst selected, then the cull view with Auto cull.
-  await newPage();
-  await page.goto(`${BASE}/albums/${albumId}`);
-  const thumbs = page.locator('[data-thumbnail-focus-container]');
-  await thumbs.nth(3).waitFor({ timeout: 60000 });
-  await thumbs.first().hover();
-  await thumbs.first().locator('[role="checkbox"]').click();
-  await page.keyboard.press('Control+a');
-  const cull = page.locator('[data-immich-plugin="immich-raw:review"]');
-  await cull.waitFor({ timeout: 15000 });
-  await page.waitForTimeout(1000);
-  const [cullPage] = await Promise.all([ctx.waitForEvent('page'), cull.click({ modifiers: ['Shift'] })]);
-  // The cull view: Auto cull, then a stack open in its column (the second shot, ↓).
-  const autoCull = cullPage.getByRole('button', { name: '✦ Auto cull' });
-  await autoCull.click({ timeout: 60000 });
-  await cullPage.waitForFunction(() => /Auto cull:/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 300000 });
-  await cullPage.locator('.cell.pile').first().click();
-  await cullPage.keyboard.press('ArrowDown');
-  await cullPage.waitForTimeout(2000);
-  await cullPage.screenshot({ path: imagePath('stacking', 'cull-view'), type: 'jpeg', quality: 85 });
-  console.log(`wrote ${imagePath('stacking', 'cull-view')}`);
-  // Back as it was, for the editor's Auto-stack… below.
-  const undo = cullPage.getByRole('button', { name: 'Undo', exact: true });
-  if (await undo.count()) {
-    await undo.click();
-    await cullPage.waitForFunction(() => /Undone/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 120000 });
-  }
-  await cullPage.close();
-
   // The editor: Auto-stack… on the album, then the stacks in the filmstrip.
   await openEditor(first, { context: `album:${albumId}`, reset: false });
   await page.getByRole('button', { name: 'Auto-stack…' }).click();
@@ -547,6 +520,153 @@ async function stacking() {
   await undoCullerRuns();
 }
 
+async function cull() {
+  const health = await ctx.request.get(`${BASE}/immich-raw/culler/api/v1/health`).catch(() => null);
+  const bursts = ((await api('POST', '/search/metadata', { originalFileName: 'burst_', size: 50 }))?.assets?.items ?? []).filter((a) => !a.isTrashed);
+  if (!health?.ok() || bursts.length < 12) {
+    console.log('skipped: needs the culler and the demo bursts (deploy/demo with --profile culler)');
+    return;
+  }
+  // The bursts and the five samples: stacks and single photos.
+  const samples = [];
+  for (const part of ['canon-r5', 'fuji-xt5', 'leica-q2', 'nikon-z7', 'sony-a7rv']) samples.push(await find(part));
+  const albumId = await albumOf('immich-raw cull', [...bursts, ...samples].map((a) => a.id));
+  await undoCullerRuns(); // the photos as uploaded
+
+  // Immich: the album's photos selected, the cull button outlined.
+  await newPage();
+  await page.goto(`${BASE}/albums/${albumId}`);
+  const thumbs = page.locator('[data-thumbnail-focus-container]');
+  await thumbs.nth(3).waitFor({ timeout: 60000 });
+  await thumbs.first().hover();
+  await thumbs.first().locator('[role="checkbox"]').click();
+  await page.keyboard.press('Control+a');
+  const button = '[data-immich-plugin="immich-raw:review"]';
+  await page.locator(button).waitFor({ timeout: 15000 });
+  // Down to the bursts' day, a row of photos under the selection bar.
+  await page.mouse.move(800, 500);
+  for (let k = 0; k < 12; k++) {
+    await page.mouse.wheel(0, 4000);
+    await page.waitForTimeout(400);
+  }
+  await page.waitForTimeout(2500);
+  await page.addStyleTag({ content: `${button}{outline:4px solid #ff3b30 !important;outline-offset:2px;border-radius:9999px}` });
+  await shot('cull', 'immich-select', undefined, { clip: { x: 0, y: 0, width: 1600, height: 700 } });
+  const immich = page;
+  const [cullPage] = await Promise.all([ctx.waitForEvent('page'), page.locator(button).click({ modifiers: ['Shift'] })]);
+  page = cullPage;
+  page.on('pageerror', (e) => errors.push(e.message));
+  await immich.close();
+  await page.setViewportSize({ width: 1800, height: 1000 }); // the header on one line
+
+  // From scratch: no stacks or verdicts of earlier runs, nothing measured.
+  await page.locator('.cell img').first().waitFor({ timeout: 60000 });
+  for (const name of ['Remove AI stacks', 'Remove Auto cull data']) {
+    const remove = page.getByRole('button', { name });
+    if (!(await remove.count())) continue;
+    await remove.click();
+    await page.locator('[role="alertdialog"]').getByRole('button', { name }).click();
+    await page.locator('[role="alertdialog"]').waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
+    await page.waitForFunction(() => !document.querySelector('.bar .progress'), null, { timeout: 300000 });
+    console.log(`reset: ${await page.locator('.notice').textContent().catch(() => '')}`);
+  }
+  // The page keeps showing the removed stacks until it loads again.
+  await page.reload();
+  await page.locator('.cell img').first().waitFor({ timeout: 60000 });
+
+  await page.waitForTimeout(3000);
+
+  // Auto cull's options.
+  await page.getByRole('button', { name: 'Auto cull options' }).click();
+  const options = page.locator('.options[role="dialog"]');
+  await options.waitFor();
+  const box = await options.boundingBox();
+  const x = Math.max(0, box.x - 340);
+  await shot('cull', 'options', undefined, { clip: { x, y: 0, width: Math.min(1800 - x, box.width + 680), height: box.y + box.height + 16 } });
+  // Shots taken out of a stack on earlier runs of this instance are stacked again.
+  await options.getByLabel('Also restack shots taken out of a stack').check();
+  await page.getByRole('button', { name: 'Auto cull options' }).click();
+
+  // Auto cull, then its preview.
+  await page.getByRole('button', { name: '✦ Auto cull' }).click();
+  await page.locator('[aria-label="Auto cull preview"]').waitFor({ timeout: 900000 });
+  await page.waitForTimeout(3000);
+  await shot('cull', 'preview');
+
+  // A stack in the loupe: its column on the left, its second shot on show, the histogram.
+  await page.keyboard.press('Home');
+  await page.locator('.cell.pile').first().click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press(' ');
+  await page.locator('.histo').waitFor({ timeout: 30000 });
+  await page.waitForTimeout(2500);
+  await shot('cull', 'loupe');
+
+  // The shot set aside for its lighting, with J's clipping.
+  const lighting = page.locator('.stackcol .shot', { hasText: '☀' });
+  if (await lighting.count()) {
+    await lighting.first().click();
+    await page.keyboard.press('j');
+    await page.waitForTimeout(2500);
+    await shot('cull', 'clipping');
+    await page.keyboard.press('j');
+    await page.keyboard.press('ArrowUp');
+  }
+
+  // Compare: the best on the left, a shot set aside on the right, with the analysis of both.
+  await page.keyboard.press('c');
+  await page.locator('.analysis').nth(1).waitFor({ timeout: 30000 });
+  for (let k = 0; k < 6 && !(await page.locator('.pane .analysis dd.bad').count()); k++) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(300);
+  }
+  await page.waitForTimeout(2500);
+  await shot('cull', 'compare');
+
+  // Zoomed in on both, at the same spot.
+  await page.locator('.pane .frame').first().click({ position: { x: 300, y: 200 } });
+  await page.waitForTimeout(4000);
+  await shot('cull', 'zoom', undefined, { keepMouse: true });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('g');
+
+  // Open stacks: every shot in the grid.
+  await page.keyboard.press('s');
+  await page.waitForTimeout(2500);
+  await shot('cull', 'open-stacks');
+  await page.keyboard.press('s');
+
+  // Marked for deletion, when Auto cull marked any.
+  const marked = page.locator('nav.filters button', { hasText: 'Marked for deletion' });
+  if (await marked.isEnabled()) {
+    await marked.click();
+    await page.waitForTimeout(2500);
+    await shot('cull', 'marked');
+  } else console.log('nothing marked for deletion: cull/marked not written');
+  const setAside = page.locator('nav.filters button', { hasText: 'Set aside by AI' });
+  if (await setAside.isEnabled()) {
+    await setAside.click();
+    await page.waitForTimeout(2500);
+    await shot('cull', 'set-aside');
+  }
+  await page.locator('nav.filters button', { hasText: 'All' }).first().click();
+
+  // Stacking by hand: two single photos chosen.
+  const singles = page.locator('.cell:not(.stacked)');
+  if ((await singles.count()) >= 2) {
+    await singles.nth(0).click();
+    await singles.nth(1).click({ modifiers: ['Control'] });
+    await page.waitForTimeout(1500);
+    await shot('cull', 'chosen');
+    await page.keyboard.press('Escape');
+  }
+
+  // Nothing goes to Immich: the preview is discarded.
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.waitForTimeout(2000);
+}
+
 /** Undoes every applied culler run, newest first (the culler only allows that order). */
 async function undoCullerRuns() {
   const culler = `${BASE}/immich-raw/culler/api/v1`;
@@ -567,7 +687,7 @@ async function undoCullerRuns() {
 
 async function mobile() {
   const fuji = await find('fuji-xt5');
-  const browser = await chromium.launch({ channel: 'msedge', headless: HEADLESS, args: ARGS });
+  const browser = await chromium.launch({ channel: CHANNEL, headless: HEADLESS, args: ARGS });
   const devices = [
     { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 },
     { name: 'tablet', viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1 },

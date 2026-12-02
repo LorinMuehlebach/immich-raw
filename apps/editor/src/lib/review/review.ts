@@ -45,6 +45,8 @@ export interface Capture {
   fileIds: string[];
   /** The file shown: the editor's JPEG, else the camera JPEG, else the RAW. */
   showId: string;
+  /** `showId` is the editor's JPEG (maybe cropped): not the framing the culler measured. */
+  edited?: boolean;
   rawId: string | null;
   stackId: string | null;
   rating: number | null;
@@ -109,6 +111,7 @@ export function buildCaptures(files: readonly ReviewFile[]): Capture[] {
       taken: Math.min(...g.map((f) => f.taken)),
       fileIds: g.map((f) => f.id),
       showId: (edit ?? jpeg ?? main).id,
+      ...(edit ? { edited: true } : {}),
       rawId: raw?.id ?? null,
       stackId: g.find((f) => f.stackId)?.stackId ?? null,
       rating: Math.max(0, ...g.map((f) => f.rating ?? 0)) || null,

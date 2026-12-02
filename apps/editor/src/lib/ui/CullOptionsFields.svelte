@@ -21,6 +21,12 @@
   type Flag = Exclude<CullFlag, 'autoSelect'>;
   const CHOICES: { key: Flag; label: string; title: string }[] = [
     { key: 'peopleFirst', label: "People's exposure counts most", title: 'Judge the exposure on the faces, or else on the people, before the rest of the photo' },
+    {
+      key: 'previewExposure',
+      label: "Faster: RAW exposure from Immich's preview",
+      title:
+        "Don't download the RAW files (about 1.5 s less per RAW). Less exact: Immich brightens RAW previews automatically, so a darker or brighter shot in a burst looks normal, RAW exposure brackets aren't found and a RAW is hardly ever marked too dark",
+    },
     { key: 'people', label: 'Find people without a visible face', title: 'Also people seen from the side, from behind or far away' },
     { key: 'smiles', label: 'Prefer the most smiles', title: 'Among the good shots, the one with the most smiling faces is the best' },
     { key: 'eyes', label: 'Set aside closed eyes', title: 'Shots with more closed eyes than the best one, or clearly less open eyes (a half-blink), are rejected' },

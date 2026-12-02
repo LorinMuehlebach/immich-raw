@@ -14,7 +14,7 @@
   import { apiUrl, getSession, initApi } from '../immich/api.ts';
   import type { FlagAction } from '../immich/shot-flags.ts';
   import { badgeFor, describeMetrics, describeRun, metricRows, runPhase, shortWhy } from '../immich/cull-view.ts';
-  import { loadCullOptions, saveCullOptions, type CullerStatus, type CullOptions, type CullRun, type RunEdits } from '../immich/culler.ts';
+  import { loadCullOptions, saveCullOptions, type CullerStatus, type CullFace, type CullOptions, type CullRun, type RunEdits, type RunSettings } from '../immich/culler.ts';
   import { loadReview, makeBestOf, previewCull, removeAutoCullData, removeAutoStacks, ReviewActions, saveCull, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
   import {
     buildEntries,
@@ -38,7 +38,9 @@
     type ReviewItem,
   } from '../review/review.ts';
   import CullOptionsFields from './CullOptionsFields.svelte';
+  import FaceStrip from './FaceStrip.svelte';
   import { previewUrl, thumbUrl } from './images.ts';
+  import { manualPage } from '../manual.ts';
 
   type View = 'grid' | 'loupe' | 'compare';
 
@@ -65,6 +67,8 @@
   let expanded = $state(false);
   let zoomed = $state(false);
   let origin = $state<[number, number]>([0.5, 0.5]);
+  /** The face zoomed in on (F, or a click on its close-up): which shot, which face. */
+  let faceAt = $state<{ id: string; k: number } | null>(null);
   let clipping = $state(false);
   let notice = $state('');
   let busy = $state(false);
@@ -283,12 +287,19 @@
   const fileIds = () => [...new Set(items.flatMap((i) => i.capture.fileIds))];
 
   /** Runs the preview (again) and shows its stacks; nothing changes in Immich. */
-  async function runPreview(ids: string[], force: boolean, edits: RunEdits): Promise<CullRun> {
-    const run = await previewCull(ids, options, force, edits, (r) => {
-      running = `Auto cull: ${runPhase(r)}`;
-      // Each shot's own measurements as soon as the culler has them; the report replaces them.
-      if (r.partial?.items.length) items = withLiveStacks(withMeasured(items, r.partial.items), r.partial.items, cullerStacked);
-    });
+  async function runPreview(ids: string[], force: boolean, edits: RunEdits, settings?: RunSettings): Promise<CullRun> {
+    const run = await previewCull(
+      ids,
+      options,
+      force,
+      edits,
+      (r) => {
+        running = `Auto cull: ${runPhase(r)}`;
+        // Each shot's own measurements as soon as the culler has them; the report replaces them.
+        if (r.partial?.items.length) items = withLiveStacks(withMeasured(items, r.partial.items), r.partial.items, cullerStacked);
+      },
+      settings,
+    );
     const ignored = run.report?.edits?.ignored ?? [];
     if (ignored.length) throw new Error(`The culler couldn't: ${[...new Set(ignored.map((x) => x.why))].join('; ')}`);
     preview = { run, ids, force, edits };
@@ -314,6 +325,28 @@
       expanded = false;
     }).then(() => {
       if (done) notice = `Auto cull preview: ${done}. Nothing is in Immich yet: Save to Immich keeps these stacks.`;
+    });
+  }
+
+  /**
+   * With "Faster: RAW exposure from Immich's preview" on: Auto cull again (a preview, or the one on
+   * show), with the chosen photos' bursts measured from their RAW files. The culler keeps those
+   * measurements, so later Auto culls judge these bursts exactly too.
+   */
+  function exactExposure() {
+    if (!culler || !handoff || busy || !selected.size) return;
+    const chosen = [...new Set(chosenEntries.flatMap((e) => e.shots.flatMap((i) => i.capture.fileIds)))];
+    const p = preview;
+    showOptions = false;
+    running = 'Exact exposure: starting…';
+    let done = '';
+    void act('Exact exposure', async () => {
+      const run = await runPreview(p?.ids ?? fileIds(), p?.force ?? force, p?.edits ?? { remove: [], join: {} }, { lighting: { raw_ids: chosen } });
+      if (!p) force = false;
+      done = describeRun(run.summary ?? run.report?.counts);
+      selected = new Set();
+    }).then(() => {
+      if (done) notice = `Exact exposure from the RAW files: ${done}. Nothing is in Immich yet: Save to Immich keeps these stacks.`;
     });
   }
 
@@ -612,7 +645,8 @@
     else if (k === 'z' || k === 'Z') {
       if (view === 'grid') view = 'loupe';
       zoomed = !zoomed;
-    } else if (k === 'j' || k === 'J') clipping = !clipping;
+    } else if (k === 'f' || k === 'F') nextFace();
+    else if (k === 'j' || k === 'J') clipping = !clipping;
     else if (/^[0-5]$/.test(k)) flag(targets(), { kind: 'rate', rating: Number(k) });
     else if (k === 'p' || k === 'P') flag(targets(), { kind: 'pick' });
     else if (k === 'x' || k === 'X') flag(targets(), { kind: 'reject' });
@@ -630,9 +664,61 @@
   }
 
   function zoomAt(e: MouseEvent) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    origin = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+    // On the photo itself, not the frame around it: the zoom's origin is a point of the photo.
+    const el = (e.currentTarget as HTMLElement).querySelector('img') ?? (e.currentTarget as HTMLElement);
+    const r = el.getBoundingClientRect();
+    const share = (v: number) => Math.max(0, Math.min(1, v));
+    if (!zoomed) origin = [share((e.clientX - r.left) / r.width), share((e.clientY - r.top) / r.height)];
     zoomed = !zoomed;
+    faceAt = null;
+  }
+
+  // ---- faces: close-ups of the faces Auto cull looked at, and zooming in on their eyes -------------
+
+  /** The faces Auto cull looked at in this shot, and the photo they were measured on. */
+  function facesOf(i: ReviewItem): { faces: CullFace[]; on: string } | null {
+    const m = i.ai?.metrics.faceList?.length ? i.ai.metrics : i.measured?.metrics;
+    return m?.faceList?.length ? { faces: m.faceList, on: m.facesOn ?? i.capture.showId } : null;
+  }
+
+  /** The faces' positions fit the photo shown: it is the one measured, or not an edit (same framing). */
+  const facesFit = (i: ReviewItem, on: string) => on === i.capture.showId || !i.capture.edited;
+
+  /** The face of this shot zoomed in on, or -1. */
+  const activeFace = (i: ReviewItem) => (zoomed && faceAt?.id === i.capture.id ? faceAt.k : -1);
+
+  /** Zooms in on the eyes of face k of this shot; on the face already zoomed in on, zooms out. */
+  function zoomFace(i: ReviewItem, k: number) {
+    const f = facesOf(i)?.faces[k];
+    if (!f) return;
+    if (activeFace(i) === k) {
+      zoomed = false;
+      faceAt = null;
+      return;
+    }
+    const [x, y, w, h] = f.box;
+    origin = f.eyes ?? [x + w / 2, y + h / 2];
+    faceAt = { id: i.capture.id, k };
+    zoomed = true;
+  }
+
+  /**
+   * F: zooms in on the next face of the shot on show, left to right, then out again. On another shot
+   * of the burst it starts at the face zoomed in on before (the same person, as a rule), to compare.
+   */
+  function nextFace() {
+    const i = current;
+    const fs = i ? facesOf(i) : null;
+    if (!i || !fs || !facesFit(i, fs.on)) {
+      notice = i && fs ? 'This photo is shown as its edit: the faces were found on the camera photo' : 'No faces found in this photo';
+      return;
+    }
+    if (view === 'grid') view = 'loupe';
+    const k = zoomed && faceAt ? (faceAt.id === i.capture.id ? faceAt.k + 1 : Math.min(faceAt.k, fs.faces.length - 1)) : 0;
+    if (k >= fs.faces.length) {
+      zoomed = false;
+      faceAt = null;
+    } else zoomFace(i, k);
   }
 
   // ---- histogram and clipping of the photo in the loupe --------------------------------------------
@@ -769,6 +855,8 @@
 {#snippet analysis(i: ReviewItem)}
   {@const m = markOf(i)}
   <dl class="analysis" aria-label={`Auto cull analysis of ${i.capture.name}`}>
+    <!-- First, right under the photo: the analysis scrolls. -->
+    {@render faceRow(i)}
     {#if i.measured && !i.ai}
       <dt>Verdict</dt><dd class="dim">measured; in no stack (so far: stacks come as each burst is done)</dd>
       {#each metricRows(measuredInfo(i.measured)) as r (r.label)}<dt>{r.label}</dt><dd>{r.value}</dd>{/each}
@@ -782,6 +870,14 @@
     {/if}
     {#if m}<dt>Delete?</dt><dd class="bad">{MARK_LABEL[m]}{m !== 'user' ? `: ${markDetail(m, i.cullMark?.metrics)}` : ''}</dd>{/if}
   </dl>
+{/snippet}
+
+{#snippet faceRow(i: ReviewItem)}
+  {@const fs = facesOf(i)}
+  {#if fs}
+    <dt>Faces</dt>
+    <dd><FaceStrip assetId={fs.on} faces={fs.faces} active={activeFace(i)} onzoom={facesFit(i, fs.on) ? (k) => zoomFace(i, k) : undefined} /></dd>
+  {/if}
 {/snippet}
 
 <div class="page">
@@ -836,6 +932,9 @@
         <button class:active={view === 'compare'} onclick={() => setView('compare')} title="Side by side (C): in a stack its best on the left (R compares against another shot), ↑ ↓ change the right; else this photo and the next. With the culler's analysis of both">Compare</button>
       </div>
     {/if}
+    <a class="manual" href={manualPage('cull')} target="_blank" rel="noopener" title="Manual: how the cull view works, on GitHub" aria-label="Manual">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5" /></svg>
+    </a>
   </header>
 
   {#if status === 'loading'}
@@ -873,12 +972,20 @@
       {#if selected.size}
         <span class="chosen">{selected.size} chosen</span>
         <button onclick={stackChosen} disabled={busy || chosenEntries.length < 2} title="Make the chosen photos one stack (Ctrl+G)">▣ Stack</button>
+        {#if culler && options.previewExposure}
+          <button
+            onclick={exactExposure}
+            disabled={busy}
+            title="Auto cull again, with the exposure of the chosen photos' bursts measured on their RAW files instead of Immich's preview: a darker or brighter shot and RAW brackets are found. About 1.5 s per RAW; later Auto culls keep it. A preview: nothing goes to Immich until you save it."
+            >☀ Exact exposure</button
+          >
+        {/if}
         <button class="small" onclick={() => (selected = new Set())} title="Esc">Clear</button>
       {/if}
       {#if markedShown.length}
         <button class="danger" onclick={() => askTrash(markedShown)} disabled={busy}>Move all {markedShown.length} shown to trash…</button>
       {/if}
-      <span class="keys dim">← → photos · ↑ ↓ stack · P pick · X reject · 0–5 stars · K keep · D mark · Del trash · Ctrl+G stack · O take out · S open stacks · Tab next undecided</span>
+      <span class="keys dim">← → photos · ↑ ↓ stack · P pick · X reject · 0–5 stars · K keep · D mark · Del trash · Ctrl+G stack · O take out · S open stacks · F faces · Tab next undecided</span>
     </div>
 
     {#if !seq.length}
@@ -986,6 +1093,16 @@
                     {#each describeMetrics(current.ai) as line (line)}<p class="dim small">{line}</p>{/each}
                   </div>
                 {/if}
+                {#if view !== 'compare'}
+                  {@const fs = facesOf(current)}
+                  {#if fs}
+                    {@const shot = current}
+                    <div class="faces-info">
+                      <p class="dim small">Faces · F zooms in on each</p>
+                      <FaceStrip assetId={fs.on} faces={fs.faces} active={activeFace(shot)} onzoom={facesFit(shot, fs.on) ? (k) => zoomFace(shot, k) : undefined} />
+                    </div>
+                  {/if}
+                {/if}
                 {#if m}
                   <p class="why">🗑 {MARK_LABEL[m]}{m !== 'user' ? `: ${markDetail(m, current.cullMark?.metrics)}` : ''}</p>
                 {/if}
@@ -1060,6 +1177,14 @@
   }
   .back:hover {
     background: var(--panel-2);
+  }
+  .manual {
+    display: inline-flex;
+    padding: 6px;
+    color: var(--text-dim);
+  }
+  .manual:hover {
+    color: var(--text-bright);
   }
   .name {
     color: var(--text-bright);
@@ -1500,6 +1625,9 @@
   }
   .analysis dd.bad {
     color: #ff8a8a;
+  }
+  .faces-info p {
+    margin: 0 0 4px;
   }
   .why {
     margin: 0;

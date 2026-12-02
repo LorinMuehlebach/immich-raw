@@ -36,6 +36,9 @@ remembers them.
   go in one stack. Higher stacks only near-identical shots; lower also the same scene from another
   angle.
 - **People's exposure counts most:** the faces, or else the people, before the rest of the photo.
+- **Faster: RAW exposure from Immich's preview:** the RAW files aren't downloaded (about 1.5 s less
+  per RAW). Less exact: a darker or brighter shot can look normal, RAW brackets aren't found
+  ([what changes](culler.md#faster-without-the-raw-files)).
 - **Find people without a visible face.**
 - **Prefer the most smiles.**
 - **Set aside closed eyes** (also half-blinks).

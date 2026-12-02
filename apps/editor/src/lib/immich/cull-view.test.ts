@@ -181,6 +181,16 @@ describe('how open the eyes are', () => {
     expect(eyesOf({ faces: 3, closed: 1, eyesOpen: 60, eyesLeast: 5 })?.value).toBe('3 faces, eyes 60 % open (least 5 %), 1 closed');
   });
 
+  it('says apart eyes shut while laughing', () => {
+    // One face, laughing with its eyes shut: no least (it isn't judged for half-blinks).
+    expect(eyesOf({ faces: 1, closed: 0, eyesOpen: 8, laughing: 1 })?.value).toBe('eyes 8 % open, laughing (not a blink)');
+    expect(eyesOf({ faces: 3, closed: 0, eyesOpen: 64, eyesLeast: 90, laughing: 1 })?.value).toBe(
+      '3 faces, eyes 64 % open (least 90 %), 1 laughing (not a blink)',
+    );
+    // Older results: the closed count without the openness.
+    expect(eyesOf({ faces: 2, closed: 0, laughing: 2 })?.value).toBe('2 faces, 2 laughing (not a blink)');
+  });
+
   it('older results without the openness keep their wording', () => {
     expect(eyesOf({ faces: 2, closed: 0 })?.value).toBe('2 faces, eyes open');
     expect(describeMetrics(info('A', 2, 'rejected', 'eyes', { faces: 1, closed: 0, eyesOpen: 45, eyesLeast: 45 }))).toContain('eyes 45 % open');

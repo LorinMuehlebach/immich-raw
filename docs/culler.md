@@ -64,7 +64,7 @@ Code: [services/culler/](../services/culler/).
    |---|---|---|
    | Lighting | its exposure score is more than 0.75 worse than the best shot's, or it is more than 1 stop brighter or darker than the best and worse at all | `Culling/Rejected/Lighting` |
    | Sharpness | its subject has less than 70 % of the sharpest shot's fine detail | `Culling/Rejected/Blur` |
-   | Eyes | more faces have closed eyes than in the best shot, or its least open eyes are clearly less open (a half-blink) | `Culling/Rejected/Eyes closed` |
+   | Eyes | more faces have closed eyes than in the best shot, or its least open eyes are clearly less open (a half-blink); eyes shut while laughing don't count | `Culling/Rejected/Eyes closed` |
 
    - **Exposure score:**
      - How far the typical brightness is from the target. The target is the same one the editor's
@@ -86,7 +86,8 @@ Code: [services/culler/](../services/culler/).
    - **Exposure of RAW files is measured on the RAW file itself.** Immich renders RAW previews with
      LibRaw's automatic brightness. In a test, that made a shot 1.5 stops darker look exactly like
      the normal one in its preview. So the culler downloads the RAW and decodes it without that
-     correction.
+     correction. To go faster, `raw_source = "preview"` (or **Faster: RAW exposure from Immich's
+     preview** in Auto cull's ⚙) skips the download: see [Faster without the RAW files](#faster-without-the-raw-files).
    - **Sharpness:**
      - Fine detail on a contrast-normalised image, so a darker shot isn't "softer".
      - The flattest areas' noise is subtracted, so grain doesn't count as detail.
@@ -110,6 +111,18 @@ Code: [services/culler/](../services/culler/).
      - **Half-blinks:** a shot is also rejected when its least open eyes are more than 30 points
        less open than in the best shot. A broad smile narrows the eyes a little (on real portraits
        to about 90 %), so a squinting smile stays.
+     - **Laughing, not blinking:** people often shut their eyes when they laugh. A face with closed
+       eyes that smiles at least 0.5 counts as laughing when no other shot of the moment has a face
+       with open eyes smiling nearly as broadly (within 0.15). Its eyes then don't reject the shot,
+       for closed eyes or half-blinks; they still count in the mix below, so a shot of the same
+       moment with open eyes wins a tie. The shot shows "laughing (not a blink)".
+       - One photo alone can't tell the two apart: on 44 photos from Wikimedia Commons, faces
+         laughing with their eyes shut had blink scores (0.29–0.81) as high as real blinks. The
+         moment can: during a blink the shot before or after has the same smile with open eyes.
+       - So a blink in the middle of a smile is still caught, as is one person blinking in a group
+         that smiles. Shots the other checks reject count too: a soft shot with the smile and open
+         eyes still shows the smile wasn't a laugh.
+       - Off with `laughs = false` under `[eyes]`.
    - **Smiles:** among the survivors, the shot with the most smiling faces is the best. The others
      stay runner-ups, not rejected: a serious face is no flaw.
      - The smile is MediaPipe's score for both mouth corners, averaged. A face counts as smiling
@@ -191,7 +204,8 @@ also single photos and every shot of a burst where all of them are bad. A mark i
   - The culler sets the flag once and doesn't retry. Until Immich fixes this, the tags are the
     reliable marker.
 - **Details** for the filmstrip in the photo's metadata (`raw-editor.cull`): its group, rank, role,
-  reason, whether the group is a close call (and by how much), and the measurements.
+  reason, whether the group is a close call (and by how much), and the measurements, among them
+  where each face is and how open its eyes are (for the cull view's close-ups).
 
 A run that finds nothing new changes nothing.
 
@@ -349,10 +363,14 @@ min_score = 4.5          # ... this
 [eyes]
 enabled = true
 max_open_gap = 0.3       # reject eyes this much less open than in the best shot (0.3 = 30 points)
+laughs = true            # eyes shut while laughing are no blink (see "Laughing, not blinking")
+laugh_smile = 0.5        # ... from this smile
+laugh_margin = 0.15      # ... unless another shot has a face with open eyes smiling within this of it
 
 [lighting]
 people_first = true      # faces, or else people, count most for exposure
 face_weight = 0.8
+raw_source = "file"      # RAW exposure from the RAW file ("file") or Immich's preview ("preview", faster)
 
 [people]
 enabled = true           # people without a usable face (MediaPipe object detector)
@@ -389,10 +407,39 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
   RAW files included (about 1.5 s more each on a desktop): faces are now found on a smaller copy
   of the preview, which finds some faces near the limits differently, and a burst's shots must be
   compared with faces found the same way.
-- **Downloads:** for RAW files the original is downloaded as well.
+- **Downloads:** for RAW files the original is downloaded as well, unless `raw_source = "preview"` (then only for the bursts asked for with **☀ Exact exposure**).
+
 - **Cache:** measurements are cached in `/data`, so re-runs are quick.
 - **Memory and size:** about 1.1 GB of RAM while working; TOPIQ adds about 0.4 GB to the image
   (1.5 GB in all, including the models).
+
+### Faster without the RAW files
+
+Downloading and decoding a RAW takes about 1.5 s, most of the time spent on a RAW.
+`lighting.raw_source = "preview"` in `culler.toml`, or **Faster: RAW exposure from Immich's
+preview** in Auto cull's ⚙ (and Auto-stack…), measures the exposure of RAW files on Immich's
+preview instead. What gets worse:
+
+- **Exposure in bursts:** Immich brightens RAW previews automatically, which evens out the
+  differences. A shot 1.5 stops under can look normal and isn't set aside for lighting.
+- **Exposure brackets:** RAW brackets aren't found, because their steps are hidden.
+- **Too dark:** RAW files get the JPEG rule (below about 16 of 255 on the brightened preview), so it
+  hardly ever fires.
+- **Unchanged:** sharpness, eyes, smiles, faces, people, animals, CLIP and TOPIQ. They already use
+  the preview. Camera JPEGs are not affected either way.
+
+**Exact exposure for some bursts.** In the cull view, choose photos (for example a stack) and click
+**☀ Exact exposure**: Auto cull runs again, and the bursts of the chosen photos are measured from
+their RAW files ([The cull view](cull.md#ai-auto-cull)). A run's `lighting.raw_ids` does the same
+through the API.
+
+- **A whole burst:** every shot linked in time with a chosen photo is measured from its RAW file,
+  so a stack never compares a RAW with a brightened preview.
+- **Kept:** a burst measured from the RAW files stays so in later runs with `raw_source = "preview"`,
+  without downloading again. New shots in that burst are measured from the RAW file too.
+  **Remove Auto cull data** forgets it.
+- **Switching back** to `raw_source = "file"` measures from the RAW files the shots that were
+  measured on the preview.
 
 ## Known limits
 
@@ -400,6 +447,9 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
 - **Small faces:** faces under 40 px, as in group photos taken from afar, get no eyes verdict and no
   smile. The people detector still finds those people for exposure.
 - **Smiles count, not how broad:** a shot with three slight smiles beats one with two big ones.
+- **Laughing or blinking** is decided by the other shots of the moment, not by who is who: a face
+  laughing with its eyes shut counts as a blink when someone else in another shot smiles as
+  broadly with open eyes. That keeps the old verdict (rejected), never a new mistake.
 - **Starting values:** the thresholds were tuned on test bursts. Check a dry run or `calibrate` on
   your own photos. This goes most of all for `moment_similarity`, set without real portrait or sport
   sessions to check it on.
@@ -407,8 +457,8 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
   away isn't found, and the photo's sharpest areas count instead. An animal's box also holds some
   background: a sharp branch inside it still counts. Exposure isn't judged on animals.
 - **Brackets:** they need the camera's exposure settings in Immich (shutter speed, aperture, ISO).
-  RAW brackets need `lighting.raw_source = "file"` (the default): Immich's auto-brightened RAW
-  previews hide the steps.
+  RAW brackets need `lighting.raw_source = "file"` (the default), so **Faster: RAW exposure from
+  Immich's preview** off: Immich's auto-brightened RAW previews hide the steps.
 - **Filmstrip:** it lists RAWs only. Stacks of JPEGs can still be opened in the stack window from
   Immich's photo viewer.
 - **Compare stack and Auto-stack buttons:** they need the culler on the same address as Immich

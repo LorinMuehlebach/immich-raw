@@ -358,30 +358,48 @@ class Runner:
                 kept = {g.id: previews.pop(g.id) for g in chains[k] if g.id in previews}
                 self._chain_done(chains[k], out, live, cfg, fresh, kept)
 
-        # The frame, the photo measured, its kind, and an older measurement to bring up to date.
-        todo: list[tuple[Frame, Asset, str, Features | None]] = []
+        # RAW exposure from the RAW files: everywhere, or with raw_source = "preview" for the chains
+        # the user asked for (raw_ids) or measured that way before, so that a later quick run keeps
+        # them. A whole chain either way: a stack never compares RAW files with brightened previews.
+        exact: set[int] = set()
+        if cfg.lighting.raw_source == "file":
+            exact = set(range(len(chains)))
+        else:
+            asked = set(cfg.lighting.raw_ids)
+            file_key = analyzer.raw_file_key
+            for f, a, source in jobs:
+                k = chain_of[f.id]
+                if k not in exact and (
+                    asked.intersection(f.asset_ids)
+                    or (source == "raw" and not fresh and self.store.feature_key(a.id) == (file_key, a.thumbhash))
+                ):
+                    exact.add(k)
+
+        # The frame, the photo measured, its kind, an older measurement to bring up to date, and
+        # whether its RAW file is measured (the cache key differs).
+        todo: list[tuple[Frame, Asset, str, Features | None, bool]] = []
         for f, a, source in jobs:
             if not a.thumbhash:
                 pending.append(f.id)
                 resolved(f)
                 continue
-            cached = None if fresh else self.store.features(a.id, analyzer.cache_key, a.thumbhash)
+            from_file = chain_of[f.id] in exact
+            key = analyzer.raw_file_key if from_file else analyzer.cache_key
+            cached = None if fresh else self.store.features(a.id, key, a.thumbhash)
             if cached is not None:
                 out[f.id] = cached
                 t.count("cached")
                 self._measured(f, cached, cfg)
                 resolved(f)
-            elif fresh:
-                todo.append((f, a, source, None))
+            elif fresh or key != analyzer.cache_key:
+                todo.append((f, a, source, None, from_file))
             else:
                 old = next(
                     (o for k in analyzer.upgradable_keys if (o := self.store.features(a.id, k, a.thumbhash))), None
                 )
-                todo.append((f, a, source, old if old is not None and analyzer.can_upgrade(old) else None))
+                todo.append((f, a, source, old if old is not None and analyzer.can_upgrade(old) else None, from_file))
 
-        raw_from_file = cfg.lighting.raw_source == "file"
-
-        def fetch(a: Asset, source: str, preview_only: bool) -> tuple[bytes | None, Path | None]:
+        def fetch(a: Asset, source: str, preview_only: bool, raw_from_file: bool) -> tuple[bytes | None, Path | None]:
             """Immich's preview, and for RAW frames the RAW file (a temp file the caller deletes)."""
             try:
                 with t.step("measure/download preview"):
@@ -412,14 +430,15 @@ class Runner:
             queue: deque = deque()
             it = iter(todo)
             for job in it:
-                queue.append((job, pool.submit(fetch, job[1], job[2], job[3] is not None)))
+                queue.append((job, pool.submit(fetch, job[1], job[2], job[3] is not None, job[4])))
                 if len(queue) >= DOWNLOAD_AHEAD:
                     break
             while queue:
-                (f, a, source, old), fut = queue.popleft()
+                (f, a, source, old, from_file), fut = queue.popleft()
+                key = analyzer.raw_file_key if from_file else analyzer.cache_key
                 nxt = next(it, None)
                 if nxt:
-                    queue.append((nxt, pool.submit(fetch, nxt[1], nxt[2], nxt[3] is not None)))
+                    queue.append((nxt, pool.submit(fetch, nxt[1], nxt[2], nxt[3] is not None, nxt[4])))
                 with t.step("measure/wait for downloads"):
                     data, raw_path = fut.result()
                 if data is not None:
@@ -428,14 +447,14 @@ class Runner:
                     if data is not None and old is not None:
                         feats = analyzer.upgrade(old, data)
                         with t.step("measure/save"):
-                            self.store.put_features(feats, analyzer.cache_key, a.thumbhash)
+                            self.store.put_features(feats, key, a.thumbhash)
                         out[f.id] = feats
                         t.count("upgraded")
                         self._measured(f, feats, cfg)
                     elif data is not None:
                         feats = analyzer.analyse(data, a.id, source, raw_path)
                         with t.step("measure/save"):
-                            self.store.put_features(feats, analyzer.cache_key, a.thumbhash)
+                            self.store.put_features(feats, key, a.thumbhash)
                         out[f.id] = feats
                         t.count("measured")
                         self._measured(f, feats, cfg)

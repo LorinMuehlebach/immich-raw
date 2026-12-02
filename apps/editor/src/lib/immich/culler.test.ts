@@ -110,7 +110,7 @@ describe('culler client', () => {
     await startRun({ kind: 'day', date: '2024-05-01' }, true, { options: { ...DEFAULT_CULL_OPTIONS, smiles: false, people: false } });
     const [, init] = f.mock.calls[0]! as unknown as [string, RequestInit];
     expect(JSON.parse(String(init.body)).options).toEqual({
-      lighting: { people_first: true },
+      lighting: { people_first: true, raw_source: 'file' },
       people: { enabled: false },
       smiles: { enabled: false },
       eyes: { enabled: true },
@@ -151,6 +151,22 @@ describe('culler client', () => {
     expect(parseCullOptions({ similarity: 0.5 }).similarity).toBe(0.8);
     expect(parseCullOptions({ similarity: 1 }).similarity).toBe(0.98);
     expect(parseCullOptions({ similarity: '0.9' }).similarity).toBe(0.92);
+  });
+
+  it("asks for RAW exposure from Immich's preview only when chosen (no RAW download)", async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r7' }));
+    setCullerFetch(f);
+    const scope = { kind: 'day' as const, date: '2024-05-01' };
+    await startRun(scope, true, { options: DEFAULT_CULL_OPTIONS });
+    await startRun(scope, true, { options: { ...DEFAULT_CULL_OPTIONS, previewExposure: true } });
+    const options = f.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).options);
+    expect(options[0].lighting).toEqual({ people_first: true, raw_source: 'file' });
+    expect(options[1].lighting).toEqual({ people_first: true, raw_source: 'preview' });
+    expect(parseCullOptions({}).previewExposure).toBe(false);
+    // Exact exposure: the chosen photos measured from their RAW files, on top of the option.
+    await startRun(scope, true, { options: { ...DEFAULT_CULL_OPTIONS, previewExposure: true }, settings: { lighting: { raw_ids: ['a', 'b'] } } });
+    const last = JSON.parse(String((f.mock.calls[2] as unknown as [string, RequestInit])[1].body)).options;
+    expect(last.lighting).toEqual({ people_first: true, raw_source: 'preview', raw_ids: ['a', 'b'] });
   });
 
   it('asks for a release run (every stack of the culler on these photos taken apart)', async () => {
