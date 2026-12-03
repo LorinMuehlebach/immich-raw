@@ -90,8 +90,9 @@ Each feature has a guide with screenshots.
   in Immich.
 - **[AI Upscale and Denoise](docs/upscale.md):** 2× or 4× larger, or noise removed at the same
   size, in the browser, with a preview of a detail.
-- **[Cull view](docs/cull.md):** look through photos selected in Immich (grid, loupe, compare
-  with zoom, histogram and clipping), pick, reject, star, keep and mark them by key. **Auto cull**
+- **[Cull view](docs/cull.md):** look through photos selected in Immich, or a whole album or day
+  from the editor's filmstrip (grid, loupe, compare with zoom, histogram and clipping), pick,
+  reject, star, keep and mark them by key. **Auto cull**
   stacks bursts, picks the best and marks photos to delete in one step, as a preview to save to
   Immich ([in short](#culling-sort-a-shoot)).
 - **[Stacking and best pick](docs/stacking.md)** (optional culler): the same from the editor's

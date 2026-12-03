@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Filmstrip of the RAWs around the current one (same album, person or day). With the culler
+  // Filmstrip of the photos around the current one (same album, person or day). With the culler
   // service installed it also shows its stacks: the photos of a stack sit together, best first,
   // each with a badge saying why it lost. A stack's number opens the stack window.
   // Each thumbnail shows the photo as edited (its draft, else its saved JPEG) with its stars, pick,
@@ -7,7 +7,10 @@
   import { getAllTags, getAssetInfo, type AssetResponseDto } from '@immich/sdk';
   import { untrack } from 'svelte';
   import { apiUrl, authHeaders, hasApiKey } from '../immich/api.ts';
-  import { captureTime, loadFilmstrip, loadTagged } from '../immich/context.ts';
+  import { writeHandoff } from '@immich-frontend-plugins/kit/handoff';
+  import { openPluginPage } from '@immich-frontend-plugins/kit/pwa';
+  import { HANDOFF_PREFIX } from '@immich-raw/inject/handoff';
+  import { captureTime, loadContextIds, loadFilmstrip, loadTagged } from '../immich/context.ts';
   import { editStates } from '../immich/edit-state.ts';
   import { factsOf, noteFacts, setTagRoot, currentTagRoot } from '../immich/photo-facts.svelte.ts';
   import { rejectTagIds } from '../immich/shot-flags.ts';
@@ -297,6 +300,27 @@
     writeFlag(STACKS_KEY, stacksCollapsed);
   }
 
+  let cullOpening = $state(false);
+  const cullScope = $derived(ctx?.startsWith('album:') ? 'album' : ctx?.startsWith('person:') ? 'person' : 'day');
+
+  /** Every photo of this album, person or day in the cull view (the editor stays where it is to come back to). */
+  async function openCull(e: MouseEvent) {
+    const newTab = e.ctrlKey || e.metaKey || e.shiftKey;
+    cullOpening = true;
+    cullError = null;
+    try {
+      const { ids, capped } = await loadContextIds(ctx, $state.snapshot(current) as AssetResponseDto);
+      const here = location.pathname + location.search;
+      const key = writeHandoff(localStorage, HANDOFF_PREFIX, { ids, context: ctx ?? 'timeline', expected: ids.length, returnPath: here, createdAt: Date.now() });
+      if (capped) console.warn(`Cull: only the first ${ids.length} photos`);
+      openPluginPage(`${import.meta.env.BASE_URL}?review=${encodeURIComponent(key)}`, { newTab });
+    } catch (err) {
+      cullError = `Couldn't open the cull view: ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      cullOpening = false;
+    }
+  }
+
   function openFromStack(id: string) {
     stackFor = null;
     if (id !== current.id) onSelect(id);
@@ -422,6 +446,11 @@
       {#if canCull}
         <button class="headbtn" class:active={panelOpen} onclick={() => (panelOpen = !panelOpen)} title="Stack similar photos and pick the best of each">Auto-stack…</button>
       {/if}
+    {/if}
+    {#if !collapsed}
+      <button class="headbtn" onclick={openCull} disabled={cullOpening} title={`Cull every photo of this ${cullScope} in the cull view: pick, reject, star, Auto cull and clear out (Ctrl-click: in a new tab)`}>
+        {cullOpening ? 'Opening…' : 'Cull…'}
+      </button>
     {/if}
     {#if selected.length && !collapsed}
       <span class="sel">{selected.length} selected</span>

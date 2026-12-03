@@ -7,6 +7,8 @@ import { captureBaseName, isRawFilename } from '@immich-raw/inject/raw';
 export const FILMSTRIP_LIMIT = 300;
 const PAGE_SIZE = 1000; // Immich's maximum
 const MAX_PAGES = 5;
+/** At most this many photos go to the cull view from the filmstrip. */
+export const CULL_LIMIT = PAGE_SIZE * MAX_PAGES;
 const SAME_DAY_MS = 12 * 3600 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -99,8 +101,8 @@ export function arrangeFilmstrip(items: AssetResponseDto[], current: AssetRespon
   return list.slice(start, start + limit);
 }
 
-/** Every asset the filter finds, up to MAX_PAGES pages; with their EXIF (the stars are there). */
-async function searchAll(filter: SearchFilter): Promise<AssetResponseDto[]> {
+/** Every asset the filter finds, up to `max` (and MAX_PAGES pages); with their EXIF (the stars are there). */
+async function searchAll(filter: SearchFilter, max = FILMSTRIP_LIMIT * 3): Promise<AssetResponseDto[]> {
   const items: AssetResponseDto[] = [];
   // With `filter`/`orderBy`, Immich 3.3.6 rejects the old `page` field: page with `cursor`.
   let cursor: string | undefined;
@@ -116,7 +118,7 @@ async function searchAll(filter: SearchFilter): Promise<AssetResponseDto[]> {
     });
     items.push(...res.assets.items);
     cursor = res.assets.nextCursor ?? undefined;
-    if (!cursor || items.length >= FILMSTRIP_LIMIT * 3) break;
+    if (!cursor || items.length >= max) break;
   }
   return items;
 }
@@ -135,4 +137,14 @@ export async function loadTagged(ctx: string | null, current: AssetResponseDto, 
   if (!tagIds.length) return new Set();
   const found = await searchAll({ ...filmstripFilter(parseContext(ctx), current), tagIds: { any: tagIds } });
   return new Set(found.map((a) => a.id));
+}
+
+/**
+ * Every photo of the filmstrip's album, person or day (not only the window it shows), for the cull
+ * view: the open photo first among them, up to CULL_LIMIT. `capped` when there were more.
+ */
+export async function loadContextIds(ctx: string | null, current: AssetResponseDto): Promise<{ ids: string[]; capped: boolean }> {
+  const found = await searchAll(filmstripFilter(parseContext(ctx), current), CULL_LIMIT);
+  const ids = [...new Set([current.id, ...found.filter((a) => !a.isTrashed).map((a) => a.id)])].slice(0, CULL_LIMIT);
+  return { ids, capped: found.length >= CULL_LIMIT };
 }
