@@ -98,7 +98,7 @@ def test_dry_run_groups_ranks_and_changes_nothing(env):
     assert r["b1"] == ("rejected", "blur")
     assert {r["a0"][0], r["a3"][0]} == {"best", "runner-up"}
     assert "c0" not in r
-    assert report["counts"]["rejected"] == {"lighting": 2, "blur": 2, "eyes": 0}
+    assert report["counts"]["rejected"] == {"lighting": 2, "blur": 2, "eyes": 0, "uninteresting": 0}
     assert not immich.stacks and not immich.calls
 
 
@@ -501,3 +501,110 @@ def test_recull_and_force_keep_the_users_edits(env):
     assert members(immich, "b0") == {"b0", "b2"}
     run(runner, force=True)
     assert "c0" in members(immich, "a0")
+
+
+def test_timing_lists_each_step_and_fresh_measures_again(env):
+    _, runner, _ = env
+    _, plain = run(runner)
+    assert "timing" not in plain
+
+    _, timed = run(runner, timing=True)
+    steps = {s["name"]: s for s in timed["timing"]["steps"]}
+    assert {"find photos", "load from Immich", "measure", "rank, plan"} <= steps.keys()
+    assert "measure/sharpness" not in steps  # all from the cache
+    assert timed["timing"]["counts"]["cached"] == len(SPECS)
+
+    _, fresh = run(runner, dry_run=True, timing=True, fresh=True)
+    steps = {s["name"]: s for s in fresh["timing"]["steps"]}
+    assert steps["measure/sharpness"]["count"] == len(SPECS)
+    assert steps["measure/embedding (CLIP)"]["count"] == len(SPECS)
+    assert fresh["timing"]["counts"]["measured"] == len(SPECS)
+    assert "save" not in steps  # a dry run saves nothing
+    names = [s["name"] for s in fresh["timing"]["steps"]]
+    assert names.index("measure") < names.index("measure/sharpness") < names.index("group")
+    assert fresh["changes"] == timed["changes"] == []
+
+
+def test_each_photo_is_reported_as_soon_as_it_is_measured(env):
+    _, runner, _ = env
+    items: list[dict] = []
+    _, report = run(runner, dry_run=True, partial=items.append)
+    measured = [i for i in items if "mark" in i]
+    assert sorted(i["frameId"] for i in measured) == sorted(SPECS)
+    for i in measured:
+        assert i["assetIds"] and {"clipHiPct", "clipLoPct", "faces", "closed"} <= i["metrics"].keys()
+    # The same verdicts as the report on marks: none here, as in the report's singles and stacks.
+    marked = {fr["frameId"] for g in report["groups"] for fr in g["frames"] if fr["mark"]}
+    assert {i["frameId"] for i in measured if i["mark"]} == marked
+    # A second run takes them from the cache and reports them all the same.
+    again: list[dict] = []
+    run(runner, dry_run=True, partial=again.append)
+    assert sorted(i["frameId"] for i in again if "mark" in i) == sorted(SPECS)
+
+
+def test_each_chain_is_stacked_live_as_soon_as_it_is_measured(env):
+    _, runner, _ = env
+    items: list[dict] = []
+    _, report = run(runner, dry_run=True, partial=items.append)
+    chains = [i for i in items if "chain" in i]
+    # Every measured shot is in exactly one chain, and a chain comes after its shots' measurements.
+    assert sorted(f["frameId"] for c in chains for f in c["chain"]) == sorted(SPECS)
+    for c in chains:
+        at = items.index(c)
+        before = {i["frameId"] for i in items[:at] if "mark" in i}
+        assert {f["frameId"] for f in c["chain"]} <= before
+    live = {tuple(f["frameId"] for f in g["frames"]): g for c in chains for g in c["groups"]}
+    final = {tuple(f["frameId"] for f in g["frames"]): g for g in report["groups"]}
+    assert live.keys() == final.keys()  # the same stacks, best first
+    for k, g in live.items():
+        assert [(f["role"], f["reason"]) for f in g["frames"]] == [(f["role"], f["reason"]) for f in final[k]["frames"]]
+        assert g["id"].startswith("live:") and g["frames"][0]["metrics"]
+
+
+class CountingScorer:
+    """TOPIQ stand-in: a brighter photo scores higher; counts what it was asked."""
+
+    def __init__(self):
+        self.asked = 0
+
+    def score(self, rgb: np.ndarray) -> float:
+        self.asked += 1
+        return 3.0 + float(rgb.mean()) / 64
+
+
+def test_topiq_scores_each_chain_as_soon_as_it_is_stacked(scenes, tmp_path):
+    immich = FakeImmich()
+    for aid, (scene, sec, kw) in SPECS.items():
+        immich.add(asset(aid, f"{aid}.jpg", sec, make="Fuji", model="X-T5"), jpeg(variant(scenes[scene], **kw)))
+    scorer = CountingScorer()
+    store = Store(tmp_path / "culler.sqlite")
+    runner = Runner(
+        Config(data_dir=tmp_path),
+        immich,
+        store,
+        lambda c: Analyzer(c, embedder=TinyEmbedder(), aesthetic=scorer, load_models=False),
+    )
+    downloads: list[str] = []
+    thumbnail = immich.thumbnail
+    immich.thumbnail = lambda aid, size="preview": (downloads.append(aid), thumbnail(aid, size))[1]
+    items: list[dict] = []
+    _, report = run(runner, dry_run=True, partial=items.append)
+    scored = [i for i in items if "aesthetic" in i.get("metrics", {}) and "mark" not in i]
+    assert scored and scorer.asked == len(scored)  # each once: the run's own pass found them cached
+    assert sorted(downloads) == sorted(SPECS)  # TOPIQ scored the previews measuring downloaded
+    # The live stacks were ranked with the scores, as the report's.
+    chains = [i for i in items if "chain" in i]
+    live = {tuple(f["frameId"] for f in g["frames"]): g for c in chains for g in c["groups"]}
+    final = {tuple(f["frameId"] for f in g["frames"]): g for g in report["groups"]}
+    assert live.keys() == final.keys()
+    for k, g in live.items():
+        assert [f["metrics"].get("aesthetic") for f in g["frames"]] == [
+            f["metrics"].get("aesthetic") for f in final[k]["frames"]
+        ]
+    assert any(f["metrics"].get("aesthetic") for g in live.values() for f in g["frames"])
+
+    # A fresh run scores each again, once.
+    scorer.asked = 0
+    run(runner, dry_run=True, fresh=True)
+    assert scorer.asked == len(scored)
+    store.close()

@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 import uuid
 from collections import Counter, deque
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from culler.brackets import find_brackets
 from culler.config import Config, run_overrides
 from culler.executor import TAG_CHECKS, ExecResult, describe, execute, settle_tags, tag_assets_of
 from culler.features import Analyzer
+from culler.features.aesthetic import MODEL_ID as AESTHETIC_MODEL
 from culler.frames import build_frames
 from culler.grouping import apply_joins, group_frames, split_chains
 from culler.immich import ImmichClient, ImmichError
@@ -42,9 +44,11 @@ from culler.planner import (
     plan_changes,
     plan_undo,
     snapshot_before,
+    tag_value,
 )
-from culler.ranking import rank_brackets, rank_group
+from culler.ranking import dismiss_uninteresting, measured_metrics, rank_brackets, rank_group, survivors
 from culler.store import FrameFlags, Store, utcnow
+from culler.timing import Timings, format_timing
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +59,8 @@ BASE_FILTER: dict[str, Any] = {
 }
 DAY_MARGIN = timedelta(hours=14)  # local dates can be up to 14 h away from UTC
 DOWNLOAD_AHEAD = 6
+# Each photo's own results while a run still measures and scores (see Runner.run's `partial`).
+Partial = Callable[[dict[str, Any]], None]
 
 Progress = Callable[[str, int, int], None]
 
@@ -180,6 +186,12 @@ class Runner:
         self.store = store
         self._analyzer_factory = analyzer
         self._analyzers: dict[str, Analyzer] = {}
+        # The current run's timings (on with the `timing` setting); see timing.py.
+        self.timings = Timings()
+        self._partial: Partial | None = None
+        # Photos TOPIQ scored in this run (a fresh run scores each once, not again at the end).
+        self._scored_now: set[str] = set()
+        self._sent_scores: set[str] = set()  # frames whose score went out live in this run
 
     def close(self) -> None:
         for a in self._analyzers.values():
@@ -191,6 +203,11 @@ class Runner:
         a = self._analyzers.get(repr(self.cfg.analysis_dict()))
         return a.eyes_available if a else None
 
+    def aesthetic_available(self) -> bool | None:
+        """The aesthetic model is loaded (None until the first run made an analyzer)."""
+        a = self._analyzers.get(repr(self.cfg.analysis_dict()))
+        return None if a is None else a.aesthetic is not None
+
     def people_available(self) -> bool | None:
         """None until the first run has loaded the models."""
         a = self._analyzers.get(repr(self.cfg.analysis_dict()))
@@ -199,8 +216,12 @@ class Runner:
     def analyzer(self, cfg: Config) -> Analyzer:
         key = repr(cfg.analysis_dict())
         if key not in self._analyzers:
-            self._analyzers[key] = self._analyzer_factory(cfg)
-        return self._analyzers[key]
+            # Whether TOPIQ is loaded is the service's own setting: a run that turns the aesthetic
+            # score off must not leave the shared analyzer without it for later runs.
+            self._analyzers[key] = self._analyzer_factory(replace(cfg, aesthetic=self.cfg.aesthetic))
+        analyzer = self._analyzers[key]
+        analyzer.timings = self.timings
+        return analyzer
 
     # --- finding photos -----------------------------------------------------------------------------------
     def _search(self, extra: dict[str, Any]) -> list[dict]:
@@ -283,17 +304,29 @@ class Runner:
         cfg: Config,
         progress: Progress | None,
         linked: frozenset[str] | set[str] = frozenset(),
+        fresh: bool = False,
     ) -> tuple[dict[str, Features], list[str]]:
         """Features for frames that have a neighbour in time (others can't be stacked), for the
         frames in `linked` (the user added them to a stack, or such a stack is theirs), and with
         marks for deletion on singles (`marks.singles`) for every frame. Returns (features by
-        frame id, frame ids still waiting for Immich's preview)."""
+        frame id, frame ids still waiting for Immich's preview). `fresh`: measure again, ignoring
+        cached features (to time it)."""
+        started = time.perf_counter()
         analyzer = self.analyzer(cfg)
+        t = self.timings
         jobs: list[tuple[Frame, Asset, str]] = []
         singles = cfg.marks.enabled and cfg.marks.singles
+        # For the live stacks: each chain's frames, and how many of them are still to be measured.
+        chains: list[list[Frame]] = []
+        chain_of: dict[str, int] = {}
+        left: list[int] = []
         for chain in split_chains(frames, cfg.grouping):
             if len(chain) < 2 and not singles and not any(f.id in linked for f in chain):
                 continue
+            for f in chain:
+                chain_of[f.id] = len(chains)
+            chains.append(chain)
+            left.append(len(chain))
             # The same kind of preview for every frame of a chain, so they compare fairly.
             if all(f.raw_id for f in chain):
                 kind = "raw"
@@ -314,27 +347,65 @@ class Runner:
 
         out: dict[str, Features] = {}
         pending: list[str] = []
-        # The frame, the photo measured, its kind, and an older measurement to bring up to date.
-        todo: list[tuple[Frame, Asset, str, Features | None]] = []
+
+        # Immich's previews downloaded for measuring, kept until their chain is done: TOPIQ scores
+        # the same preview.
+        previews: dict[str, bytes] = {}
+
+        def resolved(f: Frame) -> None:
+            """The frame is measured (or can't be): its chain is stacked and scored once all of it is."""
+            k = chain_of[f.id]
+            left[k] -= 1
+            if left[k] == 0:
+                kept = {g.id: previews.pop(g.id) for g in chains[k] if g.id in previews}
+                self._chain_done(chains[k], out, live, cfg, fresh, kept)
+
+        # RAW exposure from the RAW files: everywhere, or with raw_source = "preview" for the chains
+        # the user asked for (raw_ids) or measured that way before, so that a later quick run keeps
+        # them. A whole chain either way: a stack never compares RAW files with brightened previews.
+        exact: set[int] = set()
+        if cfg.lighting.raw_source == "file":
+            exact = set(range(len(chains)))
+        else:
+            asked = set(cfg.lighting.raw_ids)
+            file_key = analyzer.raw_file_key
+            for f, a, source in jobs:
+                k = chain_of[f.id]
+                if k not in exact and (
+                    asked.intersection(f.asset_ids)
+                    or (source == "raw" and not fresh and self.store.feature_key(a.id) == (file_key, a.thumbhash))
+                ):
+                    exact.add(k)
+
+        # The frame, the photo measured, its kind, an older measurement to bring up to date, and
+        # whether its RAW file is measured (the cache key differs).
+        todo: list[tuple[Frame, Asset, str, Features | None, bool]] = []
         for f, a, source in jobs:
             if not a.thumbhash:
                 pending.append(f.id)
+                resolved(f)
                 continue
-            cached = self.store.features(a.id, analyzer.cache_key, a.thumbhash)
+            from_file = chain_of[f.id] in exact
+            key = analyzer.raw_file_key if from_file else analyzer.cache_key
+            cached = None if fresh else self.store.features(a.id, key, a.thumbhash)
             if cached is not None:
                 out[f.id] = cached
+                t.count("cached")
+                self._measured(f, cached, cfg)
+                resolved(f)
+            elif fresh or key != analyzer.cache_key:
+                todo.append((f, a, source, None, from_file))
             else:
                 old = next(
                     (o for k in analyzer.upgradable_keys if (o := self.store.features(a.id, k, a.thumbhash))), None
                 )
-                todo.append((f, a, source, old if old is not None and analyzer.can_upgrade(old) else None))
+                todo.append((f, a, source, old if old is not None and analyzer.can_upgrade(old) else None, from_file))
 
-        raw_from_file = cfg.lighting.raw_source == "file"
-
-        def fetch(a: Asset, source: str, preview_only: bool) -> tuple[bytes | None, Path | None]:
+        def fetch(a: Asset, source: str, preview_only: bool, raw_from_file: bool) -> tuple[bytes | None, Path | None]:
             """Immich's preview, and for RAW frames the RAW file (a temp file the caller deletes)."""
             try:
-                data = self.client.thumbnail(a.id, "preview")
+                with t.step("measure/download preview"):
+                    data = self.client.thumbnail(a.id, "preview")
             except ImmichError as e:
                 log.warning("preview of %s: %s", a.name, e)
                 return None, None
@@ -344,7 +415,8 @@ class Runner:
             os.close(fd)
             path = Path(name)
             try:
-                self.client.original(a.id, path)
+                with t.step("measure/download RAW file"):
+                    self.client.original(a.id, path)
             except ImmichError as e:
                 log.warning("RAW file of %s: %s; measuring its preview", a.name, e)
                 path.unlink(missing_ok=True)
@@ -355,37 +427,200 @@ class Runner:
         total = len(jobs) - len(pending)
         if progress:
             progress("measuring", done, total)
+        t.add("measure/look up the cache", time.perf_counter() - started)
         with ThreadPoolExecutor(max_workers=4) as pool:
             queue: deque = deque()
             it = iter(todo)
             for job in it:
-                queue.append((job, pool.submit(fetch, job[1], job[2], job[3] is not None)))
+                queue.append((job, pool.submit(fetch, job[1], job[2], job[3] is not None, job[4])))
                 if len(queue) >= DOWNLOAD_AHEAD:
                     break
             while queue:
-                (f, a, source, old), fut = queue.popleft()
+                (f, a, source, old, from_file), fut = queue.popleft()
+                key = analyzer.raw_file_key if from_file else analyzer.cache_key
                 nxt = next(it, None)
                 if nxt:
-                    queue.append((nxt, pool.submit(fetch, nxt[1], nxt[2], nxt[3] is not None)))
-                data, raw_path = fut.result()
+                    queue.append((nxt, pool.submit(fetch, nxt[1], nxt[2], nxt[3] is not None, nxt[4])))
+                with t.step("measure/wait for downloads"):
+                    data, raw_path = fut.result()
+                if data is not None:
+                    previews[f.id] = data
                 try:
                     if data is not None and old is not None:
                         feats = analyzer.upgrade(old, data)
-                        self.store.put_features(feats, analyzer.cache_key, a.thumbhash)
+                        with t.step("measure/save"):
+                            self.store.put_features(feats, key, a.thumbhash)
                         out[f.id] = feats
+                        t.count("upgraded")
+                        self._measured(f, feats, cfg)
                     elif data is not None:
                         feats = analyzer.analyse(data, a.id, source, raw_path)
-                        self.store.put_features(feats, analyzer.cache_key, a.thumbhash)
+                        with t.step("measure/save"):
+                            self.store.put_features(feats, key, a.thumbhash)
                         out[f.id] = feats
+                        t.count("measured")
+                        self._measured(f, feats, cfg)
+                        if raw_path:
+                            t.count("with RAW file")
                 except Exception:
                     log.exception("could not analyse %s", a.name)
                 finally:
                     if raw_path:
-                        raw_path.unlink(missing_ok=True)
+                        with t.step("measure/delete RAW file"):
+                            raw_path.unlink(missing_ok=True)
+                    resolved(f)
                 done += 1
                 if progress:
                     progress("measuring", done, total)
         return out, pending
+
+    def score_aesthetic(
+        self,
+        frame_ids: list[str],
+        features: dict[str, Features],
+        live: Live,
+        cfg: Config,
+        progress: Progress | None,
+        fresh: bool = False,
+        previews: dict[str, bytes] | None = None,
+    ) -> dict[str, float]:
+        """TOPIQ's aesthetic scores (frame id -> 1-10) of these frames, measured on the same preview as
+        their other features; cached per photo. Empty without the model. `previews`: Immich's
+        previews already downloaded, by frame id. `fresh`: score again, once per run."""
+        analyzer = self.analyzer(cfg)
+        if analyzer.aesthetic is None:
+            return {}
+        out: dict[str, float] = {}
+        todo: list[tuple[str, Asset]] = []
+        for fid in frame_ids:
+            a = live.assets.get(features[fid].asset_id)
+            if a is None:
+                continue
+            again = fresh and a.id not in self._scored_now
+            cached = None if again else self.store.aesthetic(a.id, AESTHETIC_MODEL, a.thumbhash)
+            if cached is not None:
+                out[fid] = cached
+                self.timings.count("aesthetic cached")
+                self._scored(fid, a.id, cached)
+            else:
+                todo.append((fid, a))
+        self.timings.count("aesthetic scored", len(todo))
+
+        def fetch(job: tuple[str, Asset]) -> bytes | None:
+            fid, a = job
+            if previews and fid in previews:
+                return previews[fid]
+            try:
+                with self.timings.step("aesthetic/download preview"):
+                    return self.client.thumbnail(a.id, "preview")
+            except ImmichError as e:
+                log.warning("preview of %s: %s", a.name, e)
+                return None
+
+        if progress:
+            progress("scoring", 0, len(todo))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            fetched = iter(pool.map(fetch, todo))
+            for done, (fid, a) in enumerate(todo, start=1):
+                with self.timings.step("aesthetic/wait for downloads"):
+                    data = next(fetched)
+                try:
+                    score = analyzer.score_aesthetic(data) if data is not None else None
+                except Exception:
+                    log.exception("could not score %s", a.name)
+                    score = None
+                if score is not None:
+                    self.store.put_aesthetic(a.id, AESTHETIC_MODEL, a.thumbhash, score)
+                    self._scored_now.add(a.id)
+                    out[fid] = score
+                    self._scored(fid, a.id, score)
+                if progress:
+                    progress("scoring", done, len(todo))
+        return out
+
+    def _measured(self, f: Frame, feats: Features, cfg: Config) -> None:
+        if self._partial is None:
+            return
+        mark = judge_mark(feats, cfg.marks)
+        self._partial(
+            {
+                "frameId": f.id,
+                "assetIds": list(f.asset_ids),
+                "metrics": measured_metrics(feats, cfg),
+                "mark": {"reason": mark.reason, "metrics": mark.metrics} if mark else None,
+            }
+        )
+
+    def _chain_done(
+        self,
+        chain: list[Frame],
+        features: dict[str, Features],
+        live: Live,
+        cfg: Config,
+        fresh: bool,
+        previews: dict[str, bytes],
+    ) -> None:
+        """A chain of shots (no stack reaches past it) is measured: TOPIQ scores the shots of its
+        stacks that pass every check (and, with auto select, its unmarked single photos) right
+        away, on the previews just downloaded; the run's own scoring then finds them cached. Its
+        stacks, ranked as the run will (without the user's edits), go out live; the report has the
+        final word."""
+        try:
+            measured = [f for f in chain if f.id in features]
+            emb = {f.id: features[f.id].embedding for f in measured if features[f.id].embedding is not None}
+            brackets = [set(b) for b in find_brackets(measured, features, cfg.brackets)]
+            in_bracket = set().union(*brackets)
+            ids = group_frames([f for f in measured if f.id not in in_bracket], emb, cfg.grouping)
+            ids += [sorted(b, key=lambda fid: next(f.taken for f in measured if f.id == fid)) for b in brackets]
+            by_id = {f.id: f for f in chain}
+
+            def is_bracket(g: list[str]) -> bool:
+                return any(b <= set(g) for b in brackets)
+
+            scores: dict[str, float] = {}
+            if cfg.aesthetic.enabled:
+                wanted = [
+                    fid
+                    for g in ids
+                    if len(g) > 1 and not is_bracket(g)
+                    for fid in survivors([by_id[x] for x in g], features, cfg)
+                ]
+                if cfg.aesthetic.select:
+                    wanted += [g[0] for g in ids if len(g) == 1 and not judge_mark(features[g[0]], cfg.marks)]
+                scores = self.score_aesthetic(wanted, features, live, cfg, None, fresh, previews)
+            if self._partial is None:
+                return
+            groups = []
+            for g in ids:
+                if len(g) < 2:
+                    continue
+                frames = [by_id[fid] for fid in g]
+                if is_bracket(g):
+                    result = rank_brackets(frames, features, cfg)
+                else:
+                    result = rank_group(frames, features, cfg, aesthetic=scores)
+                groups.append(
+                    {
+                        "id": f"live:{result.frame_ids[0]}",
+                        "primaryId": None,
+                        "kind": result.kind,
+                        "closeCall": result.close_call,
+                        "margin": result.margin,
+                        "frames": [
+                            _frame_json(by_id[fid], result.results[fid], features.get(fid)) for fid in result.frame_ids
+                        ],
+                    }
+                )
+            self._partial(
+                {"chain": [{"frameId": f.id, "assetIds": list(f.asset_ids)} for f in chain], "groups": groups}
+            )
+        except Exception:  # the run stacks and scores everything again at the end anyway
+            log.exception("could not stack and score a chain ahead")
+
+    def _scored(self, frame_id: str, asset_id: str, score: float) -> None:
+        if self._partial is not None and frame_id not in self._sent_scores:
+            self._sent_scores.add(frame_id)
+            self._partial({"frameId": frame_id, "assetIds": [asset_id], "metrics": {"aesthetic": round(score, 2)}})
 
     # --- a run --------------------------------------------------------------------------------------------
     def run(
@@ -398,7 +633,46 @@ class Runner:
         release: bool = False,
         progress: Progress | None = None,
         edits: Edits | None = None,
+        timing: bool | None = None,
+        fresh: bool = False,
+        partial: Partial | None = None,
     ) -> dict[str, Any]:
+        """`timing`: time each step (default: the `timing` setting); the report gets `timing` and
+        the log a table (timing.py). `fresh`: measure and score again, ignoring cached results.
+        `partial`: called with each photo's own results as soon as they are known, while the run
+        goes on (`{"frameId", "assetIds", "metrics", "mark"}` once measured, `{"frameId",
+        "assetIds", "metrics": {"aesthetic"}}` once scored); the report has the final word."""
+        self.timings = Timings(self.cfg.timing if timing is None else timing)
+        self._partial = partial
+        self._scored_now = set()
+        self._sent_scores = set()
+        try:
+            report = self._run(run_id, scope, dry_run, options, force, release, progress, edits, fresh)
+            if not dry_run:
+                self.timings.lap("save")
+        finally:
+            self._partial = None
+            timings, self.timings = self.timings, Timings()
+            for a in self._analyzers.values():
+                a.timings = self.timings
+        if timings.enabled:
+            report["timing"] = timings.to_json()
+            log.info("run %s took:\n%s", run_id, format_timing(report["timing"]))
+        return report
+
+    def _run(
+        self,
+        run_id: str,
+        scope: Scope,
+        dry_run: bool,
+        options: dict | None,
+        force: bool,
+        release: bool,
+        progress: Progress | None,
+        edits: Edits | None,
+        fresh: bool,
+    ) -> dict[str, Any]:
+        lap = self.timings.lap
         edits = edits or Edits()
         cfg = run_overrides(self.cfg, options)
         root = cfg.tags.root
@@ -408,7 +682,9 @@ class Runner:
         prev_scope = self.store.asset_states(scope_ids)
         # Whole groups: photos grouped before with any photo in scope come along.
         ids = scope_ids | self.store.asset_ids_of_groups({s.group_id for s in prev_scope.values()})
+        lap("find photos")
         loaded = self.load(ids, root)
+        lap("load from Immich")
         live = loaded.live
         prev = self.store.asset_states(live.assets)
         culler_stacks = {
@@ -470,7 +746,12 @@ class Runner:
                     marks[f.id] = Mark(meta["mark"], meta.get("markMetrics") or {})
         else:
             linked = set(joins) | {t for ts in joins.values() for t in ts}
-            features, pending = self.measure(active, live, cfg, progress, linked)
+            lap("prepare")
+            if repr(cfg.analysis_dict()) not in self._analyzers:
+                self.analyzer(cfg)
+                lap("load models")
+            features, pending = self.measure(active, live, cfg, progress, linked, fresh)
+            lap("measure")
             measured = [f for f in active if f.id in features]
             emb = {fid: f.embedding for fid, f in features.items() if f.embedding is not None}
             # Exposure brackets are stacks of their own, kept out of the scenes' grouping.
@@ -489,6 +770,34 @@ class Runner:
                 for fid, why in sorted(unplaced.items())
                 if fid in edits.join
             ]
+
+        def is_bracket(g: list[str]) -> bool:
+            return any(s <= set(g) for s in brackets)
+
+        # The aesthetic score is only asked about the shots that pass lighting, blur and eyes; with
+        # auto select also about the single photos (not those marked for deletion).
+        aesthetic: dict[str, float] = {}
+        auto_select = cfg.aesthetic.enabled and cfg.aesthetic.select and not release
+        singles = (
+            [g[0] for g in groups if len(g) == 1 and g[0] in features and g[0] not in marks] if auto_select else []
+        )
+        if cfg.aesthetic.enabled and not release:
+            wanted = [
+                fid
+                for g in groups
+                if len(g) > 1 and not is_bracket(g)
+                for fid in survivors([frames_by_id[f] for f in g], features, cfg)
+            ]
+            lap("group")
+            aesthetic = self.score_aesthetic([*wanted, *singles], features, live, cfg, progress, fresh)
+            lap("aesthetic")
+        # Auto select: the single photos scoring below min_score (the planner leaves out favourites,
+        # photos with stars or kept, and those whose reject the user took off).
+        dismissed = {
+            fid: {"aesthetic": round(aesthetic[fid], 2)}
+            for fid in singles
+            if fid in aesthetic and aesthetic[fid] < cfg.aesthetic.min_score
+        }
 
         if progress:
             progress("ranking", 0, 0)
@@ -518,10 +827,12 @@ class Runner:
             )
             group_frames_ = [frames_by_id[f] for f in g]
             # A group holding a bracket set stays a bracket, also with shots the user added to it.
-            if any(s <= set(g) for s in brackets):
+            if is_bracket(g):
                 result = rank_brackets(group_frames_, features, cfg, pinned=pinned)
             else:
-                result = rank_group(group_frames_, features, cfg, pinned=pinned)
+                result = rank_group(group_frames_, features, cfg, pinned=pinned, aesthetic=aesthetic)
+                if auto_select:
+                    result = dismiss_uninteresting(result, group_frames_, aesthetic, cfg)
             desired.append(DesiredGroup(gid, [frames_by_id[f] for f in result.frame_ids], result))
 
         grouped = {f.id for g in desired for f in g.frames}
@@ -530,9 +841,13 @@ class Runner:
             f
             for f in [*active, *(frames_by_id[fid] for fid in sorted(removed))]
             if f.id not in grouped
-            and (f.id in marks or any(a in prev or culler_tags(live.assets[a], root) for a in f.asset_ids))
+            and (
+                f.id in marks
+                or f.id in dismissed
+                or any(a in prev or culler_tags(live.assets[a], root) for a in f.asset_ids)
+            )
         ]
-        plan = plan_changes(desired, released, live, prev, culler_stacks, root, run_id, utcnow(), marks)
+        plan = plan_changes(desired, released, live, prev, culler_stacks, root, run_id, utcnow(), marks, dismissed)
 
         report = self._report(scope, dry_run, desired, released, fs, excluded, pending, features, plan, frames_by_id)
         report["counts"]["takenApart"] = len(taken_apart)
@@ -542,12 +857,26 @@ class Runner:
             st = next((s for a in f.asset_ids if (s := plan.states.get(a)) and s.meta and s.meta.get("mark")), None)
             if st:
                 marked[f.id] = {"reason": st.meta["mark"], "metrics": st.meta.get("markMetrics") or {}}
+        # The single photos set aside by auto select, as planned.
+        set_aside: dict[str, dict[str, Any]] = {}
+        for f in fs.frames:
+            st = next(
+                (
+                    s
+                    for a in f.asset_ids
+                    if (s := plan.states.get(a)) and s.group_id.startswith(SINGLE_PREFIX) and (s.meta or {}).get("role")
+                ),
+                None,
+            )
+            if st:
+                set_aside[f.id] = st.meta.get("metrics") or {}
+        uninteresting = tag_value(root, "rejected", "uninteresting")
 
         # Released: shots that were in a stack; not the singles here only for their mark.
         def was_stacked(f: Frame) -> bool:
             return any(
                 (a in prev and not prev[a].group_id.startswith(SINGLE_PREFIX))
-                or any(not is_mark_tag(root, t) for t in culler_tags(live.assets[a], root))
+                or any(not is_mark_tag(root, t) and t != uninteresting for t in culler_tags(live.assets[a], root))
                 for a in f.asset_ids
             )
 
@@ -555,6 +884,7 @@ class Runner:
         report["counts"]["marked"] = {
             r: sum(1 for m in marked.values() if m["reason"] == r) for r in ("dark", "bright", "unsharp")
         }
+        report["counts"]["rejected"]["uninteresting"] += len(set_aside)
         for g in report["groups"]:
             for fr in g["frames"]:
                 fr["joined"] = fr["frameId"] in placed
@@ -572,11 +902,17 @@ class Runner:
                 else (rows[f.id]["excluded"] if f.id in taken_apart else None),
                 "pending": f.id in pending_ids,
                 "mark": marked.get(f.id),
+                **(
+                    {"role": "rejected", "reason": "uninteresting", "metrics": set_aside[f.id]}
+                    if f.id in set_aside
+                    else {}
+                ),
             }
             for f in sorted(fs.frames, key=lambda f: (f.taken, f.name))
             if f.id not in grouped
         ]
         report["edits"] = {"ignored": ignored}
+        lap("rank, plan")
         if dry_run:
             return report
 
@@ -602,14 +938,17 @@ class Runner:
         touched |= {a for g in desired if g.id in stack_groups for a in g.members}
         before = snapshot_before(touched, live, prev, root)
         on_progress = (lambda d, t: progress("applying", d, t)) if progress else None
+        lap("snapshot for undo")
         res = execute(self.client, plan.ops, progress=on_progress) if plan.ops else ExecResult()
         states = self._fix_failed(plan, res, prev)
+        lap("apply in Immich")
         notes: list[str] = []
         if tagged := tag_assets_of(plan.ops):
             if progress:
                 progress("checking tags", 0, 0)
             want = {a: set(s.tags) if (s := states.get(a)) else set() for a in tagged}
             notes = settle_tags(self.client, want, root, self.tag_checks)
+            lap("check tags")
         group_primary = dict(plan.group_primary)
         flag_assets = {a for fid in flags_before for a in frames_by_id[fid].asset_ids}
         gone = prev_group_ids - used
@@ -683,30 +1022,14 @@ class Runner:
                     rejected[r.reason] += 1
                 elif r.role == "runner-up":
                     runner_ups += 1
-                feats = features.get(f.id)
-                frames.append(
-                    {
-                        "frameId": f.id,
-                        "name": f.name,
-                        "assetIds": list(f.asset_ids),
-                        "faceId": f.face_id,
-                        "taken": _iso(f.taken),
-                        "role": r.role,
-                        "reason": r.reason,
-                        "rank": r.rank,
-                        "score": r.score,
-                        "pinned": r.pinned,
-                        "metrics": r.metrics,
-                        "analysedAssetId": feats.asset_id if feats else None,
-                        "exposureFrom": feats.exposure_source if feats else None,
-                    }
-                )
+                frames.append(_frame_json(f, r, features.get(f.id)))
             groups.append(
                 {
                     "id": g.id,
                     "primaryId": plan.group_primary.get(g.id),
                     "kind": g.result.kind,
                     "closeCall": g.result.close_call,
+                    "margin": g.result.margin,
                     "frames": frames,
                 }
             )
@@ -722,7 +1045,7 @@ class Runner:
                 "brackets": sum(1 for g in desired if g.result.kind == "bracket"),
                 "closeCalls": sum(1 for g in desired if g.result.close_call),
                 "runnerUps": runner_ups,
-                "rejected": {k: rejected.get(k, 0) for k in ("lighting", "blur", "eyes")},
+                "rejected": {k: rejected.get(k, 0) for k in ("lighting", "blur", "eyes", "uninteresting")},
                 "released": len(released),
                 "pending": len(pending),
                 "excluded": len(excluded) + len({fs.frame_of.get(a, a) for a in fs.excluded}),
@@ -801,6 +1124,25 @@ def _op_assets(op) -> list[str]:
     if hasattr(op, "primary_id"):
         return [op.primary_id]
     return []
+
+
+def _frame_json(f: Frame, r: Any, feats: Features | None) -> dict[str, Any]:
+    """One shot of a stack in a report (and in a run's live stacks)."""
+    return {
+        "frameId": f.id,
+        "name": f.name,
+        "assetIds": list(f.asset_ids),
+        "faceId": f.face_id,
+        "taken": _iso(f.taken),
+        "role": r.role,
+        "reason": r.reason,
+        "rank": r.rank,
+        "score": r.score,
+        "pinned": r.pinned,
+        "metrics": r.metrics,
+        "analysedAssetId": feats.asset_id if feats else None,
+        "exposureFrom": feats.exposure_source if feats else None,
+    }
 
 
 def new_run_id() -> str:

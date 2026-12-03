@@ -92,6 +92,8 @@ export function badgeFor(info: CullInfo | null): Badge | null {
       return { icon: '≋', label: 'Rejected: not sharp', tone: 'rejected' };
     case 'eyes':
       return { icon: '◉', label: 'Rejected: eyes (half) closed', tone: 'rejected' };
+    case 'uninteresting':
+      return { icon: '∅', label: 'Set aside: uninteresting', tone: 'rejected' };
     default:
       return { icon: '✕', label: 'Rejected', tone: 'rejected' };
   }
@@ -108,6 +110,7 @@ export function describeMetrics(info: CullInfo): string[] {
     return lines;
   }
   if (info.role === 'best') return info.closeCall ? ['close call: the next shot is nearly as good'] : lines;
+  if (info.reason === 'uninteresting') return m.aesthetic != null ? [`aesthetic ${m.aesthetic.toFixed(1)} of 10: likely uninteresting`] : ['likely uninteresting'];
   const ev = m.evVsBest ?? 0;
   if (info.reason === 'lighting' || Math.abs(ev) >= 0.3) lines.push(`${ev > 0 ? '+' : ev < 0 ? '−' : '±'}${Math.abs(ev).toFixed(1)} EV vs best`);
   if ((m.clipHiPct ?? 0) >= 1) lines.push(`${Math.round(m.clipHiPct!)} % blown highlights`);
@@ -120,16 +123,26 @@ export function describeMetrics(info: CullInfo): string[] {
   }
   if (m.faces) lines.push(eyesText(m));
   if (m.smileFaces) lines.push(smilesText(m.smiling ?? 0, m.smileFaces));
+  if (m.aestheticVsBest != null && m.aestheticVsBest <= -0.1) lines.push(`aesthetic ${signed(m.aestheticVsBest, 1)} vs best`);
   return lines;
 }
 
-/** "2 of 3 faces with eyes closed", or with the openness: "eyes 92 % open", "3 faces, eyes 85 % open (least 40 %)". */
-function eyesText(m: CullMetrics): string {
+/**
+ * "2 of 3 faces with eyes closed", or with the openness: "eyes 92 % open", "3 faces, eyes 85 % open
+ * (least 40 %)"; eyes shut while laughing are said apart: "eyes 8 % open, laughing (not a blink)".
+ */
+export function eyesText(m: CullMetrics): string {
   const faces = m.faces ?? 0;
+  const laughing = m.laughing ? (faces === 1 ? 'laughing (not a blink)' : `${m.laughing} laughing (not a blink)`) : '';
   const closed = m.closed ? `${m.closed} of ${faces} faces with eyes closed` : '';
-  if (m.eyesOpen == null) return closed || `${faces} ${faces === 1 ? 'face' : 'faces'}, eyes open`;
-  const open = faces === 1 ? `eyes ${m.eyesOpen} % open` : `${faces} faces, eyes ${m.eyesOpen} % open (least ${m.eyesLeast ?? m.eyesOpen} %)`;
-  return closed ? `${open}, ${m.closed} closed` : open;
+  let text: string;
+  if (m.eyesOpen == null) text = closed || (laughing ? `${faces} ${faces === 1 ? 'face' : 'faces'}` : `${faces} ${faces === 1 ? 'face' : 'faces'}, eyes open`);
+  else {
+    const least = m.eyesLeast != null && faces > 1 ? ` (least ${m.eyesLeast} %)` : '';
+    const open = faces === 1 ? `eyes ${m.eyesOpen} % open` : `${faces} faces, eyes ${m.eyesOpen} % open${least}`;
+    text = closed ? `${open}, ${m.closed} closed` : open;
+  }
+  return laughing ? `${text}, ${laughing}` : text;
 }
 
 function smilesText(smiling: number, faces: number): string {
@@ -215,6 +228,10 @@ export function metricRows(info: CullInfo): MetricRow[] {
   if (m.faces != null) rows.push({ label: 'Eyes', value: m.faces ? eyesText(m) : 'no faces found', bad: info.reason === 'eyes' });
   if (m.smileFaces) rows.push({ label: 'Smiles', value: smilesText(m.smiling ?? 0, m.smileFaces) });
   if (m.people) rows.push({ label: 'People', value: `${m.people} found` });
+  if (m.aesthetic != null) {
+    const vs = !best && m.aestheticVsBest != null ? ` · ${signed(m.aestheticVsBest, 1)} vs best` : '';
+    rows.push({ label: 'Aesthetic', value: `${m.aesthetic.toFixed(1)} of 10${vs}`, bad: info.reason === 'uninteresting' });
+  }
   return rows;
 }
 
@@ -228,7 +245,8 @@ export function shortWhy(info: CullInfo | null): string {
   const ev = m.evVsBest != null && Math.abs(m.evVsBest) >= 0.3 ? `${signed(m.evVsBest, 1)} EV` : '';
   const sharp = m.sharpPct != null && m.sharpPct < 90 ? `sharp ${m.sharpPct} %` : '';
   if (info.role === 'bracket') return m.bracketEv ? `bracket ${signed(m.bracketEv, 1)} EV` : 'bracket';
-  if (info.role === 'runner-up') return ['runner-up', sharp || ev].filter(Boolean).join(' · ');
+  const nicer = m.aestheticVsBest != null && m.aestheticVsBest <= -0.1 ? `aesthetic ${signed(m.aestheticVsBest, 1)}` : '';
+  if (info.role === 'runner-up') return ['runner-up', sharp || ev || nicer].filter(Boolean).join(' · ');
   switch (info.reason) {
     case 'lighting': {
       const subject = m.subjectEv != null && (m.judgedOn === 'faces' || m.judgedOn === 'people') ? `${m.judgedOn} ${signed(m.subjectEv, 1)} EV` : '';
@@ -238,6 +256,8 @@ export function shortWhy(info: CullInfo | null): string {
       return ['not sharp', m.sharpPct != null ? `${m.sharpPct} %` : ''].filter(Boolean).join(' · ');
     case 'eyes':
       return m.closed ? `eyes closed (${m.closed} of ${m.faces ?? m.closed})` : m.eyesOpen != null ? `eyes ${m.eyesOpen} % open` : 'eyes closed';
+    case 'uninteresting':
+      return ['uninteresting', m.aesthetic != null ? m.aesthetic.toFixed(1) : ''].filter(Boolean).join(' · ');
     default:
       return 'set aside';
   }
@@ -253,12 +273,13 @@ export function tooltipFor(title: string, info: CullInfo | null): string {
 /** What a run found or did, in one line: "3 stacks from 37 photos · 4 runner-ups · …". */
 export function describeRun(c: Partial<RunCounts> | null | undefined): string {
   if (!c) return 'nothing to do';
-  const r = c.rejected ?? { lighting: 0, blur: 0, eyes: 0 };
-  const rejected = r.lighting + r.blur + r.eyes;
+  const r = c.rejected ?? {};
+  const [lighting, blur, eyes, dull] = [r.lighting ?? 0, r.blur ?? 0, r.eyes ?? 0, r.uninteresting ?? 0];
+  const rejected = lighting + blur + eyes + dull;
   const parts = [`${c.groups ?? 0} ${c.groups === 1 ? 'stack' : 'stacks'} from ${c.photos ?? 0} photos`];
   if (c.runnerUps) parts.push(`${c.runnerUps} ${c.runnerUps === 1 ? 'runner-up' : 'runner-ups'}`);
   if (rejected) {
-    const why = [r.lighting && `${r.lighting} lighting`, r.blur && `${r.blur} not sharp`, r.eyes && `${r.eyes} eyes closed`].filter(Boolean);
+    const why = [lighting && `${lighting} lighting`, blur && `${blur} not sharp`, eyes && `${eyes} eyes closed`, dull && `${dull} uninteresting`].filter(Boolean);
     parts.push(`${rejected} set aside (${why.join(', ')})`);
   }
   if (c.closeCalls) parts.push(`${c.closeCalls} ${c.closeCalls === 1 ? 'close call' : 'close calls'}`);

@@ -21,7 +21,7 @@ class GroupingConfig:
     max_gap_s: float = 90.0  # a longer pause between two shots starts a new scene
     max_span_s: float = 600.0  # one stack never covers more than this
     max_size: int = 60
-    link_similarity: float = 0.88  # cosine to one of the group's last few frames
+    link_similarity: float = 0.92  # cosine to one of the group's last few frames
     medoid_similarity: float = 0.82  # cosine to the group's most typical frame (stops drift in a pan)
     recent_frames: int = 3
     split_by_camera: bool = True
@@ -44,6 +44,9 @@ class BracketsConfig:
     min_spread_ev: float = 1.0  # the set's exposures span at least this
     min_step_ev: float = 0.3  # exposures closer than this count as the same
     min_follow: float = 0.5  # the measured brightness moves by at least this share of each step
+
+
+RAW_SOURCES = ("file", "preview")
 
 
 @dataclass(frozen=True)
@@ -71,8 +74,17 @@ class LightingConfig:
     face_dead_band_ev: float = 1.0
     # RAW frames: measure from the RAW file ("file") or from Immich's preview ("preview"). Immich
     # renders RAW previews with automatic brightness, which hides a darker or brighter frame.
+    # "preview" is faster (no RAW download) but misses darker frames, RAW brackets and too-dark RAWs.
     raw_source: str = "file"
     raw_headroom_ev: float = 1.0  # a well exposed RAW sits this far below what its JPEG shows
+    # A run's own (the cull view's "Exact exposure"): with raw_source = "preview", the chains (shots
+    # linked in time) holding one of these assets are measured from the RAW files all the same, as
+    # are chains with a shot measured that way before. Not part of the cache key.
+    raw_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.raw_source not in RAW_SOURCES:
+            raise ValueError(f"lighting.raw_source: expected one of {', '.join(map(repr, RAW_SOURCES))}")
 
 
 @dataclass(frozen=True)
@@ -103,6 +115,15 @@ class EyesConfig:
     # Also rejected: shots whose least open eyes are this much less open than in the best shot
     # (half-blinks). A squinting smile stays within it.
     max_open_gap: float = 0.30
+    # Laughing, not blinking: a face with closed eyes that smiles at least laugh_smile, while no
+    # other shot of the moment has a face with open eyes smiling within laugh_margin of it. Its
+    # eyes then don't reject the shot (they still count in the tie-break). A blink in the middle of
+    # a smile is still caught: another shot has the same smile with open eyes. Measured on 44
+    # photos (Wikimedia Commons): faces laughing with eyes shut smiled 0.52-0.97, while their blink
+    # scores (0.29-0.81) overlapped real blinks, so the moment is what tells them apart.
+    laughs: bool = True
+    laugh_smile: float = 0.5
+    laugh_margin: float = 0.15
 
 
 @dataclass(frozen=True)
@@ -151,6 +172,24 @@ class RankingConfig:
     eyes_weight: float = 0.20
     # A close call: the best and the next shot score less than this apart (0-1 scale).
     close_margin: float = 0.03
+
+
+@dataclass(frozen=True)
+class AestheticConfig:
+    """TOPIQ's aesthetic score (features/aesthetic.py), asked only about the shots that passed every
+    check: it helps pick the best among them and never rejects a shot."""
+
+    enabled: bool = True
+    # Share of the tie-break it decides; the sharpness/exposure/eyes mix keeps the rest.
+    weight: float = 0.3
+    # AVA points below the stack's top score at which a shot gets nothing of that share.
+    span: float = 0.5
+    # Auto select: set aside what most likely isn't worth a look. A stack whose best shot scores
+    # below min_score is set aside whole, and so is a single photo (without a mark for deletion).
+    # Never a favourite, a photo with stars or one you keep, a stack whose best you chose, or a
+    # photo whose reject you took off.
+    select: bool = False
+    min_score: float = 4.5
 
 
 @dataclass(frozen=True)
@@ -206,6 +245,8 @@ class Config:
     base_path: str = "/immich-raw/culler"
     webhook_secret: str = field(default="", repr=False)
     threads: int = 2
+    # Log how long each step of a run took, and add it to the run's report (timing.py).
+    timing: bool = False
     grouping: GroupingConfig = field(default_factory=GroupingConfig)
     brackets: BracketsConfig = field(default_factory=BracketsConfig)
     lighting: LightingConfig = field(default_factory=LightingConfig)
@@ -215,6 +256,7 @@ class Config:
     subjects: SubjectsConfig = field(default_factory=SubjectsConfig)
     smiles: SmilesConfig = field(default_factory=SmilesConfig)
     ranking: RankingConfig = field(default_factory=RankingConfig)
+    aesthetic: AestheticConfig = field(default_factory=AestheticConfig)
     marks: MarksConfig = field(default_factory=MarksConfig)
     tags: TagConfig = field(default_factory=TagConfig)
     watcher: WatcherConfig = field(default_factory=WatcherConfig)
@@ -235,7 +277,10 @@ class Config:
 
 
 # Section names a run's `options` may change. Connection settings and the tag root are not.
-OVERRIDABLE = {"grouping", "brackets", "lighting", "blur", "eyes", "people", "subjects", "smiles", "ranking", "marks"}
+OVERRIDABLE = {
+    *("grouping", "brackets", "lighting", "blur", "eyes", "people", "subjects", "smiles", "ranking"),
+    *("aesthetic", "marks"),
+}
 
 
 def _coerce(name: str, current: Any, value: Any) -> Any:
@@ -314,6 +359,8 @@ def load_config(env: dict[str, str] | None = None) -> Config:
         simple["port"] = int(env["CULLER_PORT"])
     if env.get("CULLER_THREADS"):
         simple["threads"] = max(1, int(env["CULLER_THREADS"]))
+    if env.get("CULLER_TIMING"):
+        simple["timing"] = _env_bool(env["CULLER_TIMING"])
     cfg = replace(cfg, **simple)
 
     watcher: dict[str, Any] = {}

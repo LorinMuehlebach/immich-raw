@@ -103,8 +103,18 @@ def test_runner_reads_the_raw_file_when_previews_look_alike(dngs, tmp_path):
     assert r["bright"] == ("rejected", "lighting")
     assert {f["exposureFrom"] for g in report["groups"] for f in g["frames"]} == {"raw"}
 
+    store.close()
+
+    # Measured from scratch (a chain measured from the RAW files before would stay so).
+    immich.calls.clear()
+    store = Store(tmp_path / "fresh.sqlite")
+    runner = Runner(
+        Config(data_dir=tmp_path), immich, store, lambda c: Analyzer(c, embedder=TinyEmbedder(), load_models=False)
+    )
     _, from_previews = run(runner, dry_run=True, scope=DAY, options={"lighting": {"raw_source": "preview"}})
     assert roles(from_previews)["dark"] != ("rejected", "lighting")  # what Immich's previews alone would give
+    assert {f["exposureFrom"] for g in from_previews["groups"] for f in g["frames"]} == {"preview"}
+    assert not [c for c in immich.calls if c[0] == "original"]  # without the RAW files
     store.close()
 
 
@@ -123,7 +133,7 @@ def test_raw_measurements_of_older_versions_are_measured_again(dngs, tmp_path):
     )
     _, first = run(runner, dry_run=True, scope=DAY)
     analyzer = runner.analyzer(runner.cfg)
-    store._x("UPDATE features SET cache_key = ?", (analyzer.upgradable_keys[-1],))
+    store._x("UPDATE features SET cache_key = ?", (analyzer._key(5, runner.cfg.analysis_dict()),))
 
     downloads, analysed, upgraded = [], [], []
     original, analyse, upgrade = immich.original, analyzer.analyse, analyzer.upgrade
@@ -143,9 +153,10 @@ def test_raw_measurements_of_older_versions_are_measured_again(dngs, tmp_path):
     store.close()
 
 
-def test_preview_measurements_of_older_versions_are_brought_up_to_date(tmp_path):
-    """Camera JPEGs measured by an older version get the new measurements from their preview,
-    without being measured from scratch; version 3's also get their animals."""
+def test_preview_measurements_of_older_versions_are_measured_again(tmp_path):
+    """Version 6 finds faces differently (faces.py), and faces decide the exposure, sharpness and
+    eyes measured: measurements of camera JPEGs by version 5 are measured again from scratch, once,
+    not brought up to date (that keeps the old faces)."""
     immich = __import__("fake_immich").FakeImmich()
     scene = make_scene(3, h=480, w=720)
     for i, k in enumerate(("j1", "j2", "j3")):
@@ -156,24 +167,19 @@ def test_preview_measurements_of_older_versions_are_brought_up_to_date(tmp_path)
     )
     _, first = run(runner, dry_run=True, scope=DAY)
     analyzer = runner.analyzer(runner.cfg)
-    # As version 3 or 4 left them: their key, and none of the new measurements.
-    v3, v4 = analyzer.upgradable_keys
-    for k, key in (("j1", v3), ("j2", v4), ("j3", v4)):
-        f = store.features(k, analyzer.cache_key, "th")
-        f.exposure.low = f.exposure.high = None
-        f.photo_coarse = None
-        store.put_features(f, key, "th")
+    assert analyzer.upgradable_keys == []
+    store._x("UPDATE features SET cache_key = ?", (analyzer._key(5, runner.cfg.analysis_dict()),))
 
     analysed, upgraded = [], []
     analyse, upgrade = analyzer.analyse, analyzer.upgrade
     analyzer.analyse = lambda *a, **kw: (analysed.append(a[1]), analyse(*a, **kw))[1]
     analyzer.upgrade = lambda f, data: (upgraded.append(f.asset_id), upgrade(f, data))[1]
     _, second = run(runner, dry_run=True, scope=DAY)
-    assert analysed == [] and sorted(upgraded) == ["j1", "j2", "j3"]
+    assert sorted(analysed) == ["j1", "j2", "j3"] and upgraded == []
     assert roles(second) == roles(first)
-    for k in ("j1", "j2", "j3"):
-        f = store.features(k, analyzer.cache_key, "th")
-        assert f.exposure.high is not None and f.photo_coarse is not None
+    analysed.clear()
+    run(runner, dry_run=True, scope=DAY)
+    assert analysed == []  # now under the current key
     store.close()
 
 
@@ -200,3 +206,60 @@ def test_a_raw_bracket_is_found_from_the_raw_files(tmp_path):
     keys = {n: round(f.exposure.key - feats["e0"].exposure.key, 2) for n, f in feats.items()}
     assert keys["e1"] < -1.0 and keys["e2"] > 1.0, keys  # the steps show in the RAW files, clipping and all
     assert find_brackets(frames, feats, BracketsConfig()) == [["e0", "e1", "e2"]]
+
+
+def test_raw_source_takes_only_known_values():
+    assert Config().with_overrides({"lighting": {"raw_source": "preview"}}).lighting.raw_source == "preview"
+    with pytest.raises(ValueError, match="raw_source"):
+        Config().with_overrides({"lighting": {"raw_source": "jpeg"}})
+
+
+def test_exact_exposure_for_chosen_chains_only(dngs, tmp_path):
+    """With raw_source = "preview", the chains holding a raw_ids photo are measured from the RAW
+    files, the whole chain; later quick runs keep them; other chains stay on the preview."""
+    scene, files = dngs
+    immich = __import__("fake_immich").FakeImmich()
+    preview = jpeg(variant(scene))
+    for i, k in enumerate(("base", "dark", "bright")):
+        for prefix, offset in (("", 0), ("later-", 3600)):  # a second, separate burst an hour later
+            immich.add(
+                asset(prefix + k, f"{prefix}{k}.DNG", offset + i, make="Immich-RAW", model="Test Camera"), preview
+            )
+            immich.originals[prefix + k] = files[k].read_bytes()
+    store = Store(tmp_path / "s.sqlite")
+    runner = Runner(
+        Config(data_dir=tmp_path), immich, store, lambda c: Analyzer(c, embedder=TinyEmbedder(), load_models=False)
+    )
+    quick = {"lighting": {"raw_source": "preview"}}
+
+    def sources(report):
+        return {f["frameId"]: f["exposureFrom"] for g in report["groups"] for f in g["frames"]}
+
+    def downloads():
+        got = sorted(c[1] for c in immich.calls if c[0] == "original")
+        immich.calls.clear()
+        return got
+
+    _, first = run(runner, dry_run=True, scope=DAY, options=quick)
+    assert set(sources(first).values()) == {"preview"}
+    assert downloads() == []
+
+    exact = {"lighting": {"raw_source": "preview", "raw_ids": ["dark"]}}
+    _, chosen = run(runner, dry_run=True, scope=DAY, options=exact)
+    by_frame = sources(chosen)
+    assert {by_frame[k] for k in ("base", "dark", "bright")} == {"raw"}  # the whole burst
+    assert {by_frame["later-" + k] for k in ("base", "dark", "bright")} == {"preview"}
+    assert downloads() == ["base", "bright", "dark"]
+    assert roles(chosen)["dark"] == ("rejected", "lighting")
+
+    _, again = run(runner, dry_run=True, scope=DAY, options=quick)  # a later quick Auto cull
+    assert sources(again) == by_frame
+    assert downloads() == []
+    assert roles(again)["dark"] == ("rejected", "lighting")
+    store.close()
+
+
+def test_raw_ids_take_a_list_of_ids():
+    cfg = Config().with_overrides({"lighting": {"raw_ids": ["a", "b"]}})
+    assert cfg.lighting.raw_ids == ("a", "b")
+    assert cfg.analysis_dict() == Config().analysis_dict()  # not part of the cache key

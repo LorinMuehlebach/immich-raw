@@ -57,10 +57,25 @@ def create_app(service: Service, auth: Authenticator | None = None) -> FastAPI:
     @api.post("/runs", status_code=202, dependencies=[Depends(writer)])
     def start_run(payload: Any = Body(...)) -> dict:
         p = body_dict(payload)
-        dry_run, force = p.get("dryRun", True), p.get("force", False)
-        if not isinstance(dry_run, bool) or not isinstance(force, bool):
-            raise ValueError("dryRun, force: expected true/false")
-        rid = service.submit_run(p.get("scope"), dry_run, p.get("options"), "ui", force=force, edits=p.get("edits"))
+        dry_run, force, release = p.get("dryRun", True), p.get("force", False), p.get("release", False)
+        forget = p.get("forget", False)
+        if not all(isinstance(x, bool) for x in (dry_run, force, release, forget)):
+            raise ValueError("dryRun, force, release, forget: expected true/false")
+        if release and (p.get("edits") or force):
+            raise ValueError("release: takes the culler's stacks apart; no edits or force with it")
+        # release: every stack and verdict of the culler on these photos goes (marks for deletion
+        # stay); a later run may stack them again. Undo takes it back. forget (with release): their
+        # cached measurements and scores go too, so the next run measures them from scratch.
+        rid = service.submit_run(
+            p.get("scope"),
+            dry_run,
+            p.get("options"),
+            "ui",
+            force=force,
+            release=release,
+            edits=p.get("edits"),
+            forget=forget,
+        )
         return {"runId": rid}
 
     @api.get("/runs", dependencies=[Depends(reader)])
@@ -68,8 +83,8 @@ def create_app(service: Service, auth: Authenticator | None = None) -> FastAPI:
         return {"runs": service.store.runs(max(1, min(limit, 200)))}
 
     @api.get("/runs/{run_id}", dependencies=[Depends(reader)])
-    def get_run(run_id: str) -> dict:
-        run = service.store.run(run_id)
+    def get_run(run_id: str, since: int | None = None) -> dict:
+        run = service.run(run_id, since)
         if not run:
             raise HTTPException(404, "unknown run")
         return run

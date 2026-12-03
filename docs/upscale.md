@@ -21,7 +21,7 @@ photos. Both are in the left panel, under **AI Upscale & Denoise**.
 - The panel shows the size of the result and roughly how long it will take. A running upscale can
   be cancelled.
 
-![The square on the roof window, and the loupe with plain and AI enlargement](images/upscale/preview.jpg)
+![The square on a window box, and the loupe with plain and AI enlargement](images/upscale/preview.jpg)
 
 ![The AI Upscale panel with the size and time of the result](images/upscale/panel.jpg)
 

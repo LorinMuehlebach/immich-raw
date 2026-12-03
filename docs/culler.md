@@ -40,7 +40,7 @@ Code: [services/culler/](../services/culler/).
    them is rejected or flagged.
 4. **Groups.** Captures go in the same group when all of these hold:
    - they were taken close together: at most 90 s between neighbours, by the same camera;
-   - they look alike: CLIP image similarity of at least 0.88 to one of the group's last three
+   - they look alike: CLIP image similarity of at least 0.92 to one of the group's last three
      shots, and at least 0.82 to its most typical shot (this keeps a slow pan from chaining into one
      endless group);
    - the group is no longer than 10 minutes and has no more than 60 shots.
@@ -64,7 +64,7 @@ Code: [services/culler/](../services/culler/).
    |---|---|---|
    | Lighting | its exposure score is more than 0.75 worse than the best shot's, or it is more than 1 stop brighter or darker than the best and worse at all | `Culling/Rejected/Lighting` |
    | Sharpness | its subject has less than 70 % of the sharpest shot's fine detail | `Culling/Rejected/Blur` |
-   | Eyes | more faces have closed eyes than in the best shot, or its least open eyes are clearly less open (a half-blink) | `Culling/Rejected/Eyes closed` |
+   | Eyes | more faces have closed eyes than in the best shot, or its least open eyes are clearly less open (a half-blink); eyes shut while laughing don't count | `Culling/Rejected/Eyes closed` |
 
    - **Exposure score:**
      - How far the typical brightness is from the target. The target is the same one the editor's
@@ -86,7 +86,8 @@ Code: [services/culler/](../services/culler/).
    - **Exposure of RAW files is measured on the RAW file itself.** Immich renders RAW previews with
      LibRaw's automatic brightness. In a test, that made a shot 1.5 stops darker look exactly like
      the normal one in its preview. So the culler downloads the RAW and decodes it without that
-     correction.
+     correction. To go faster, `raw_source = "preview"` (or **Faster: RAW exposure from Immich's
+     preview** in Auto cull's ⚙) skips the download: see [Faster without the RAW files](#faster-without-the-raw-files).
    - **Sharpness:**
      - Fine detail on a contrast-normalised image, so a darker shot isn't "softer".
      - The flattest areas' noise is subtracted, so grain doesn't count as detail.
@@ -97,8 +98,10 @@ Code: [services/culler/](../services/culler/).
        giraffe), found by the same object detector as people.
      - Without either, on the sharpest 5 % of the photo, so a blurred background doesn't matter.
    - **Eyes:**
-     - Faces are found with YuNet. Faces smaller than 40 px, much smaller than the main face, or
-       turned away are ignored.
+     - Faces are found with YuNet, on a copy of the preview at most 1280 px on the long side
+       (about 3× faster on a small server; a 40 px face stays at least 20 px, which YuNet still
+       finds). Faces smaller than 40 px, much smaller than the main face, or turned away are
+       ignored. Eyes and smiles are measured on the full preview.
      - MediaPipe's face landmarks give how far each eye is open. An eye counts as closed when it is
        less than 0.155 open (height/width, both eyes averaged), or both blink scores are at least 0.5.
        These values were checked on real stage photos.
@@ -108,6 +111,18 @@ Code: [services/culler/](../services/culler/).
      - **Half-blinks:** a shot is also rejected when its least open eyes are more than 30 points
        less open than in the best shot. A broad smile narrows the eyes a little (on real portraits
        to about 90 %), so a squinting smile stays.
+     - **Laughing, not blinking:** people often shut their eyes when they laugh. A face with closed
+       eyes that smiles at least 0.5 counts as laughing when no other shot of the moment has a face
+       with open eyes smiling nearly as broadly (within 0.15). Its eyes then don't reject the shot,
+       for closed eyes or half-blinks; they still count in the mix below, so a shot of the same
+       moment with open eyes wins a tie. The shot shows "laughing (not a blink)".
+       - One photo alone can't tell the two apart: on 44 photos from Wikimedia Commons, faces
+         laughing with their eyes shut had blink scores (0.29–0.81) as high as real blinks. The
+         moment can: during a blink the shot before or after has the same smile with open eyes.
+       - So a blink in the middle of a smile is still caught, as is one person blinking in a group
+         that smiles. Shots the other checks reject count too: a soft shot with the smile and open
+         eyes still shows the smile wasn't a laugh.
+       - Off with `laughs = false` under `[eyes]`.
    - **Smiles:** among the survivors, the shot with the most smiling faces is the best. The others
      stay runner-ups, not rejected: a serious face is no flaw.
      - The smile is MediaPipe's score for both mouth corners, averaged. A face counts as smiling
@@ -115,6 +130,29 @@ Code: [services/culler/](../services/culler/).
    - **Best:** the survivor with the most smiles, then the best mix of sharpness (45 %), exposure
      (35 %) and how open the eyes are (20 %, the faces' average); if that is a tie, the earliest
      shot.
+   - **Aesthetics:** the survivors, and only they, are also scored by TOPIQ's aesthetic model
+     (`topiq_iaa_res50` from [pyiqa](https://github.com/chaofengc/IQA-PyTorch), trained on the AVA
+     photo ratings). It gives the rating from 1 to 10 it expects people to give the photo. That
+     score decides 30 % of the mix above: a shot gets the full 30 % at the stack's top score and
+     none at 0.5 below it. It never rejects a shot and never brings back one rejected for lighting,
+     blur or eyes. A clearly sharper shot still wins over a slightly nicer one.
+     - It runs on the same Immich preview as the other measurements, at 384 px on the short side:
+       about 0.5 s a shot on a desktop CPU, 1.7 s on a small server's two threads. Scores are
+       cached, so a re-run only scores new shots.
+     - The model rates photos as AVA's raters did, not as you do: use it to break ties, not as
+       your taste. The stack window shows each survivor's score.
+     - **Off** (`enabled = false` under `[aesthetic]`, or **Aesthetic score (TOPIQ) helps pick the
+       best** in Auto cull's ⚙): faster, and the best is picked on the mix above without it. Auto
+       select needs it. With `enabled = false` in `culler.toml` the model isn't even loaded; the
+       checkbox only skips the scoring for that run.
+   - **Auto select** (off by default; **Auto select** in Auto cull's options, or `select` under
+     `[aesthetic]`): sets aside what is most likely not worth a look. A stack whose best shot scores
+     below the bar (`min_score`, 4.5 of 10 by default) is set aside whole: its best and runner-ups
+     get `Culling/Rejected/Uninteresting` (shots rejected by a check keep their own reason), the best
+     stays in front. A single photo below the bar gets the same tag; single photos are only scored
+     for this, and not when marked for deletion. Like the other rejects it also sets Immich's reject
+     flag. Never set aside: a favourite, a photo with stars or one you keep, a stack whose best you
+     chose, a bracket, or a photo whose reject you took off (it stays off on later runs).
    - **Close call:** when the best and the next shot have as many smiles and their mix is less than
      0.03 apart (on a 0–1 scale), the best also gets `Culling/Close call`. These are the stacks
      worth a look.
@@ -170,7 +208,8 @@ also single photos and every shot of a burst where all of them are bad. A mark i
   - The culler sets the flag once and doesn't retry. Until Immich fixes this, the tags are the
     reliable marker.
 - **Details** for the filmstrip in the photo's metadata (`raw-editor.cull`): its group, rank, role,
-  reason, whether the group is a close call (and by how much), and the measurements.
+  reason, whether the group is a close call (and by how much), and the measurements, among them
+  where each face is and how open its eyes are (for the cull view's close-ups).
 
 A run that finds nothing new changes nothing.
 
@@ -253,11 +292,19 @@ paste it into a new workflow's JSON editor, or send it to `POST /api/workflows`:
 python -m culler run --day 2024-05-01            # dry run: prints the stacks and why each shot lost
 python -m culler run --day 2024-05-01 --apply    # changes Immich (also --album <id>, --from/--to, --ids)
 python -m culler run --day 2024-05-01 --options '{"blur": {"min_ratio": 0.6}}'   # try other thresholds
+python -m culler run --day 2024-05-01 --time --fresh   # how long each step took, measuring everything again
 python -m culler calibrate --day 2024-05-01      # similarity and gap of neighbouring shots
 python -m culler runs                            # recent runs
 python -m culler undo <run id>
 python -m culler picks                           # how often you chose another best, and suggestions
 ```
+
+`--time` lists how long each step of the run took, and inside measuring and scoring each part of a
+photo's work (download, each model, the RAW decode), with its count and mean. `--fresh` measures and
+scores every photo again instead of taking them from the cache, so the parts show up. With
+`CULLER_TIMING=true` every run is timed: the table goes to the log and to the run's report
+(`timing`). Downloads run ahead on other threads, so the parts can add up to more than their step;
+`wait for downloads` is how long the work stood still for one.
 
 `calibrate` helps tune the grouping. It lists each pair of neighbouring shots with their similarity and
 time gap. It marks the pairs that would be grouped, and where a new moment would start.
@@ -274,6 +321,7 @@ time gap. It marks the pairs that would be grouped, and where a new moment would
 | `CULLER_WEBHOOK_SECRET` or `…_FILE` | | Turns on the webhook route |
 | `CULLER_TAG_ROOT` | `Culling` | Root of the tags |
 | `CULLER_THREADS` | `2` | Threads for the image model |
+| `CULLER_TIMING` | `false` | Log how long each step of every run took (also `timing = true` in `culler.toml`) |
 
 The API key needs these permissions:
 - `asset.read`, `asset.view`, `asset.download`, `asset.update`
@@ -289,7 +337,7 @@ Thresholds go in `/data/culler.toml`. The sections and every default are in
 ```toml
 [grouping]
 max_gap_s = 120          # longer bursts with pauses
-link_similarity = 0.85   # group a little more loosely
+link_similarity = 0.88   # group a little more loosely
 moment_gap_s = 1.5       # a pause longer than this starts a new burst
 moment_similarity = 0.94 # a burst less alike than this to every earlier moment gets its own stack; 0 = off
 
@@ -309,13 +357,24 @@ exposure_weight = 0.35
 eyes_weight = 0.2
 close_margin = 0.03      # nearer than this is a close call
 
+[aesthetic]
+enabled = true           # TOPIQ's aesthetic score among the shots that pass every check
+weight = 0.3             # its share of the mix above
+span = 0.5               # this many points (of 10) below the stack's top score gets none of it
+select = false           # auto select: set aside stacks (by their best) and single photos scoring below
+min_score = 4.5          # ... this
+
 [eyes]
 enabled = true
 max_open_gap = 0.3       # reject eyes this much less open than in the best shot (0.3 = 30 points)
+laughs = true            # eyes shut while laughing are no blink (see "Laughing, not blinking")
+laugh_smile = 0.5        # ... from this smile
+laugh_margin = 0.15      # ... unless another shot has a face with open eyes smiling within this of it
 
 [lighting]
 people_first = true      # faces, or else people, count most for exposure
 face_weight = 0.8
+raw_source = "file"      # RAW exposure from the RAW file ("file") or Immich's preview ("preview", faster)
 
 [people]
 enabled = true           # people without a usable face (MediaPipe object detector)
@@ -340,15 +399,51 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
 - **Speed:** about 0.3 s per photo on a desktop CPU (CLIP about 70 ms, the people and animal detector
   about 30 ms). With the marks for deletion every photo is measured, otherwise only photos that
   have a neighbour within 90 s.
-- **Models:** CLIP, YuNet (faces), MediaPipe's face landmarker (eyes, smiles) and its object
-  detector EfficientDet-Lite0 (people and animals, 7 MB). After updating to this version, a photo
-  already measured from its preview is brought up to date from the preview again (about 0.1 s). One
-  whose exposure was measured on its RAW file is measured again, RAW included (about 1.5 s), once:
-  the marks need the RAW's brightest part.
-- **Downloads:** for RAW files the original is downloaded as well.
+- **Models:** CLIP, YuNet (faces), MediaPipe's face landmarker (eyes, smiles), its object
+  detector EfficientDet-Lite0 (people and animals, 7 MB) and TOPIQ's aesthetic model (185 MB). TOPIQ
+  is not downloaded at runtime: the Docker build fetches pyiqa's weights (checked against their
+  hash) and exports them to ONNX with PyTorch in a build stage
+  ([export_topiq.py](../services/culler/scripts/export_topiq.py)); the image only carries the
+  `.onnx`. Its attention layers are stored as int8 (18 % faster, scores within 0.005 of the full
+  model); its ResNet stays float32, as int8 there changes which shot wins. Without
+  `topiq_iaa.onnx` in the models folder (for example `culler fetch-models` outside Docker), the best
+  shot is picked without it. After updating to this version, every photo is measured again once,
+  RAW files included (about 1.5 s more each on a desktop): faces are now found on a smaller copy
+  of the preview, which finds some faces near the limits differently, and a burst's shots must be
+  compared with faces found the same way.
+- **Downloads:** for RAW files the original is downloaded as well, unless `raw_source = "preview"` (then only for the bursts asked for with **☀ Exact exposure**).
+
 - **Cache:** measurements are cached in `/data`, so re-runs are quick.
-- **Memory and size:** about 1 GB of RAM while working; the image is about 1.8 GB including the
-  models.
+- **Memory and size:** about 1.1 GB of RAM while working; TOPIQ adds about 0.4 GB to the image
+  (1.5 GB in all, including the models).
+
+### Faster without the RAW files
+
+Downloading and decoding a RAW takes about 1.5 s, most of the time spent on a RAW.
+`lighting.raw_source = "preview"` in `culler.toml`, or **Faster: RAW exposure from Immich's
+preview** in Auto cull's ⚙ (and Auto-stack…), measures the exposure of RAW files on Immich's
+preview instead. What gets worse:
+
+- **Exposure in bursts:** Immich brightens RAW previews automatically, which evens out the
+  differences. A shot 1.5 stops under can look normal and isn't set aside for lighting.
+- **Exposure brackets:** RAW brackets aren't found, because their steps are hidden.
+- **Too dark:** RAW files get the JPEG rule (below about 16 of 255 on the brightened preview), so it
+  hardly ever fires.
+- **Unchanged:** sharpness, eyes, smiles, faces, people, animals, CLIP and TOPIQ. They already use
+  the preview. Camera JPEGs are not affected either way.
+
+**Exact exposure for some bursts.** In the cull view, choose photos (for example a stack) and click
+**☀ Exact exposure**: Auto cull runs again, and the bursts of the chosen photos are measured from
+their RAW files ([The cull view](cull.md#ai-auto-cull)). A run's `lighting.raw_ids` does the same
+through the API.
+
+- **A whole burst:** every shot linked in time with a chosen photo is measured from its RAW file,
+  so a stack never compares a RAW with a brightened preview.
+- **Kept:** a burst measured from the RAW files stays so in later runs with `raw_source = "preview"`,
+  without downloading again. New shots in that burst are measured from the RAW file too.
+  **Remove Auto cull data** forgets it.
+- **Switching back** to `raw_source = "file"` measures from the RAW files the shots that were
+  measured on the preview.
 
 ## Known limits
 
@@ -356,6 +451,9 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
 - **Small faces:** faces under 40 px, as in group photos taken from afar, get no eyes verdict and no
   smile. The people detector still finds those people for exposure.
 - **Smiles count, not how broad:** a shot with three slight smiles beats one with two big ones.
+- **Laughing or blinking** is decided by the other shots of the moment, not by who is who: a face
+  laughing with its eyes shut counts as a blink when someone else in another shot smiles as
+  broadly with open eyes. That keeps the old verdict (rejected), never a new mistake.
 - **Starting values:** the thresholds were tuned on test bursts. Check a dry run or `calibrate` on
   your own photos. This goes most of all for `moment_similarity`, set without real portrait or sport
   sessions to check it on.
@@ -363,8 +461,8 @@ unsharp_fine = 0.004     # unsharp: less fine detail than this
   away isn't found, and the photo's sharpest areas count instead. An animal's box also holds some
   background: a sharp branch inside it still counts. Exposure isn't judged on animals.
 - **Brackets:** they need the camera's exposure settings in Immich (shutter speed, aperture, ISO).
-  RAW brackets need `lighting.raw_source = "file"` (the default): Immich's auto-brightened RAW
-  previews hide the steps.
+  RAW brackets need `lighting.raw_source = "file"` (the default), so **Faster: RAW exposure from
+  Immich's preview** off: Immich's auto-brightened RAW previews hide the steps.
 - **Filmstrip:** it lists RAWs only. Stacks of JPEGs can still be opened in the stack window from
   Immich's photo viewer.
 - **Compare stack and Auto-stack buttons:** they need the culler on the same address as Immich

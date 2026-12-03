@@ -110,11 +110,12 @@ describe('culler client', () => {
     await startRun({ kind: 'day', date: '2024-05-01' }, true, { options: { ...DEFAULT_CULL_OPTIONS, smiles: false, people: false } });
     const [, init] = f.mock.calls[0]! as unknown as [string, RequestInit];
     expect(JSON.parse(String(init.body)).options).toEqual({
-      lighting: { people_first: true },
+      lighting: { people_first: true, raw_source: 'file' },
       people: { enabled: false },
       smiles: { enabled: false },
       eyes: { enabled: true },
       brackets: { enabled: true },
+      grouping: { link_similarity: 0.92 },
     });
   });
 
@@ -126,9 +127,9 @@ describe('culler client', () => {
     await startRun(scope, true, { options: DEFAULT_CULL_OPTIONS, settings: { blur: { min_ratio: 0.6 }, eyes: { max_open_gap: 0.4 } } });
     await startRun(scope, true, { settings: { ranking: { eyes_weight: 0.3 } } });
     const options = f.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).options);
-    expect(options[0].grouping).toEqual({ moment_similarity: 0 });
+    expect(options[0].grouping).toEqual({ link_similarity: 0.92, moment_similarity: 0 });
     expect(options[0].brackets).toEqual({ enabled: false });
-    expect(options[1].grouping).toBeUndefined();
+    expect(options[1].grouping).toEqual({ link_similarity: 0.92 });
     expect(options[1].blur).toEqual({ min_ratio: 0.6 });
     expect(options[1].eyes).toEqual({ enabled: true, max_open_gap: 0.4 });
     expect(options[2]).toEqual({ ranking: { eyes_weight: 0.3 } });
@@ -145,6 +146,58 @@ describe('culler client', () => {
   it('reads stored options, with defaults for anything missing', () => {
     expect(parseCullOptions(null)).toEqual(DEFAULT_CULL_OPTIONS);
     expect(parseCullOptions({ smiles: false, eyes: 'no' })).toEqual({ ...DEFAULT_CULL_OPTIONS, smiles: false });
+    // The similarity: within the slider's range, to two decimals; anything else gives the default.
+    expect(parseCullOptions({ similarity: 0.874 }).similarity).toBe(0.87);
+    expect(parseCullOptions({ similarity: 0.5 }).similarity).toBe(0.8);
+    expect(parseCullOptions({ similarity: 1 }).similarity).toBe(0.98);
+    expect(parseCullOptions({ similarity: '0.9' }).similarity).toBe(0.92);
+  });
+
+  it("asks for RAW exposure from Immich's preview only when chosen (no RAW download)", async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r7' }));
+    setCullerFetch(f);
+    const scope = { kind: 'day' as const, date: '2024-05-01' };
+    await startRun(scope, true, { options: DEFAULT_CULL_OPTIONS });
+    await startRun(scope, true, { options: { ...DEFAULT_CULL_OPTIONS, previewExposure: true } });
+    const options = f.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).options);
+    expect(options[0].lighting).toEqual({ people_first: true, raw_source: 'file' });
+    expect(options[1].lighting).toEqual({ people_first: true, raw_source: 'preview' });
+    expect(parseCullOptions({}).previewExposure).toBe(false);
+    // Exact exposure: the chosen photos measured from their RAW files, on top of the option.
+    await startRun(scope, true, { options: { ...DEFAULT_CULL_OPTIONS, previewExposure: true }, settings: { lighting: { raw_ids: ['a', 'b'] } } });
+    const last = JSON.parse(String((f.mock.calls[2] as unknown as [string, RequestInit])[1].body)).options;
+    expect(last.lighting).toEqual({ people_first: true, raw_source: 'preview', raw_ids: ['a', 'b'] });
+  });
+
+  it('asks for a release run (every stack of the culler on these photos taken apart)', async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r6' }));
+    setCullerFetch(f);
+    expect(await startRun({ kind: 'assets', ids: ['a', 'b'] }, false, { release: true })).toBe('r6');
+    const [, init] = f.mock.calls[0]! as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ scope: { kind: 'assets', ids: ['a', 'b'] }, dryRun: false, release: true });
+  });
+
+  it('sends auto select only when it is on (older cullers refuse the section), its bar within range', async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r5' }));
+    setCullerFetch(f);
+    const scope = { kind: 'day' as const, date: '2024-05-01' };
+    await startRun(scope, true, { options: DEFAULT_CULL_OPTIONS });
+    await startRun(scope, true, { options: { ...DEFAULT_CULL_OPTIONS, autoSelect: true, minAesthetic: 4.8 } });
+    const options = f.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).options);
+    expect(options[0].aesthetic).toBeUndefined();
+    expect(options[1].aesthetic).toEqual({ select: true, min_score: 4.8 });
+    expect(parseCullOptions({ autoSelect: true, minAesthetic: 9 })).toMatchObject({ autoSelect: true, minAesthetic: 6.5 });
+    expect(parseCullOptions({ minAesthetic: 4.66 }).minAesthetic).toBe(4.7);
+  });
+
+  it('turns the aesthetic score off only when asked, and auto select with it', async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r8' }));
+    setCullerFetch(f);
+    const scope = { kind: 'day' as const, date: '2024-05-01' };
+    await startRun(scope, true, { options: { ...DEFAULT_CULL_OPTIONS, aesthetic: false, autoSelect: true } });
+    const options = JSON.parse(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body)).options;
+    expect(options.aesthetic).toEqual({ enabled: false });
+    expect(parseCullOptions({}).aesthetic).toBe(true);
   });
 
   it('waits for a run to finish', async () => {
@@ -154,5 +207,32 @@ describe('culler client', () => {
     const run = await waitForRun('r1', (r) => seen.push(r.status), undefined, 1);
     expect(run.status).toBe('done');
     expect(seen).toEqual(['queued', 'running', 'done']);
+  });
+
+  it('asks to forget the measurements only together with taking the stacks apart', async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r6' }));
+    setCullerFetch(f);
+    await startRun({ kind: 'assets', ids: ['a'] }, false, { release: true, forget: true });
+    await startRun({ kind: 'assets', ids: ['a'] }, false, { release: true });
+    const bodies = f.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)));
+    expect(bodies[0]).toMatchObject({ release: true, forget: true, dryRun: false });
+    expect(bodies[1].forget).toBeUndefined();
+  });
+
+  it('asks only for the photos measured since the last poll', async () => {
+    const replies = [
+      { id: 'r1', status: 'running', partial: { items: [{ frameId: 'a', assetIds: ['a'], metrics: {} }], next: 1 } },
+      { id: 'r1', status: 'running', partial: { items: [{ frameId: 'b', assetIds: ['b'], metrics: {} }], next: 2 } },
+      { id: 'r1', status: 'done', partial: { items: [], next: 2 } },
+    ];
+    const urls: string[] = [];
+    setCullerFetch(async (input) => {
+      urls.push(String(input));
+      return json(200, replies.shift());
+    });
+    const got: string[] = [];
+    await waitForRun('r1', (r) => got.push(...(r.partial?.items ?? []).map((i) => ('frameId' in i ? i.frameId : ''))), undefined, 1);
+    expect(urls.map((u) => u.slice(u.indexOf('?')))).toEqual(['?since=0', '?since=1', '?since=2']);
+    expect(got).toEqual(['a', 'b']);
   });
 });

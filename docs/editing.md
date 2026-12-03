@@ -37,7 +37,7 @@ Neg., Eterna, Eterna Bleach Bypass) for photos from any camera.
 - Lightroom's names for these profiles ("Adobe Vivid", "Camera CLASSIC CHROME") are recognised when
   importing presets and sidecars ([Lightroom import](lightroom.md)).
 
-![Classic Chrome on a photo from a Fujifilm camera, with its Amount slider](images/editing/profile.jpg)
+![Classic Chrome, one of the Fujifilm film looks, with its Amount slider](images/editing/profile.jpg)
 
 ### Fujifilm film looks
 
@@ -104,7 +104,7 @@ it at 100 % (double-click the photo, or Z).
   off, so they look as they did; tick it to add it. Defective pixels a DNG lists (FixBadPixels)
   are not fixed.
 
-![Lens Corrections: the correction built into a Leica DNG removes the dark corners](images/editing/lens.jpg)
+![Lens Corrections: the Lensfun profile of the Canon kit zoom removes the dark corners and the distortion](images/editing/lens.jpg)
 
 ## Transform
 
@@ -125,7 +125,7 @@ the guides stay on the photo when it is cropped or turned. The correction assume
 length (from the photo, 35 mm-equivalent); with two guides each way it is measured from the guides
 instead. If the result looks squashed or stretched, Aspect corrects it.
 
-![Guided Upright: guides along the downpipe and the gable's edge](images/editing/upright.jpg)
+![Guided Upright: guides along the house's corner and the arch's pillar](images/editing/upright.jpg)
 
 ## Effects
 

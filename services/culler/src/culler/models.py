@@ -24,7 +24,8 @@ CULL_KEY = "raw-editor.cull"
 APP_ID = "immich-raw-culler@0.1.0"
 
 Role = Literal["best", "runner-up", "rejected", "bracket"]
-Reason = Literal["lighting", "blur", "eyes"]
+# "uninteresting": set aside by auto select (aesthetic.select), not by a check.
+Reason = Literal["lighting", "blur", "eyes", "uninteresting"]
 
 
 def parse_time(value: str | None) -> datetime | None:
@@ -256,6 +257,9 @@ class FaceInfo:
     pitch: float | None = None
     smile: float | None = None  # 0 = neutral, 1 = a broad smile (both mouth corners averaged)
     openness: float | None = None  # eyes: 0 = shut, 1 = fully open (set with `state`, not stored)
+    # Closed eyes while laughing, compared with the other shots of its moment (checks.mark_laughs;
+    # not stored): they don't reject the shot.
+    laughing: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -333,11 +337,21 @@ class Features:
 
     @property
     def faces_closed(self) -> int:
-        return sum(1 for f in self.faces if f.state == "closed")
+        """Faces with closed eyes, not counting those laughing (FaceInfo.laughing)."""
+        return sum(1 for f in self.faces if f.state == "closed" and not f.laughing)
 
-    def eyes_openness(self) -> list[float]:
-        """How open the eyes of each judged face are (0-1)."""
-        return [f.openness for f in self.faces if f.state != "unknown" and f.openness is not None]
+    @property
+    def faces_laughing(self) -> int:
+        return sum(1 for f in self.faces if f.laughing)
+
+    def eyes_openness(self, laughing: bool = True) -> list[float]:
+        """How open the eyes of each judged face are (0-1). `laughing=False` leaves out the faces
+        whose eyes are closed while laughing (for the checks; the tie-break counts them)."""
+        return [
+            f.openness
+            for f in self.faces
+            if f.state != "unknown" and f.openness is not None and (laughing or not f.laughing)
+        ]
 
     def faces_smiling(self, min_score: float) -> int:
         return sum(1 for f in self.faces if f.smile is not None and f.smile >= min_score)

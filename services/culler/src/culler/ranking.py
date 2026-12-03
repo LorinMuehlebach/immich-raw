@@ -1,8 +1,10 @@
 """Picks the best frame of a group by sequential elimination, then a tie-break.
 
 Among the frames that pass every check, the one with the most smiling faces is the best (when
-smiles count), then the best mix of sharpness, exposure and open eyes. When the best and the next
-shot have as many smiles and their mix is less than `close_margin` apart, the group is a close call.
+smiles count), then the best mix of sharpness, exposure and open eyes, with TOPIQ's aesthetic score
+(features/aesthetic.py) taking `aesthetic.weight` of that mix when the survivors were scored. When
+the best and the next shot have as many smiles and their mix is less than `close_margin` apart, the
+group is a close call.
 
 Order of the result: best, runner-ups (passed every check) in that order, then rejected frames,
 those that survived longer first.
@@ -13,8 +15,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from culler.brackets import middle
-from culler.checks import CHECKS, Basis, Candidate, least_open
-from culler.config import Config, RankingConfig
+from culler.checks import CHECKS, Basis, Candidate, least_open, mark_laughs
+from culler.config import AestheticConfig, Config, RankingConfig
 from culler.features.exposure import subject_exposure, subject_target
 from culler.models import Features, Frame, FrameResult, GroupResult, PickInfo, Reason
 
@@ -38,12 +40,23 @@ def tie_break_score(c: Candidate, top_sharpness: float, cfg: RankingConfig | Non
     return r.sharpness_weight * sharp + r.exposure_weight * light + r.eyes_weight * eyes
 
 
-def rank_group(
-    frames: list[Frame], features: dict[str, Features], cfg: Config, pinned: str | None = None
-) -> GroupResult:
+def aesthetic_parts(scores: dict[str, float], ids: list[str], cfg: AestheticConfig) -> dict[str, float] | None:
+    """Each shot's aesthetic part (0-1): 1 for the stack's top score, 0 at `span` below it or for a
+    shot not scored. None when fewer than two of `ids` (the survivors) were scored: nothing to pick."""
+    known = [scores[i] for i in ids if i in scores]
+    if not cfg.enabled or cfg.weight <= 0 or len(known) < 2:
+        return None
+    top = max(known)
+    return {i: 1.0 - min(1.0, (top - a) / cfg.span) if cfg.span > 0 else float(a >= top) for i, a in scores.items()}
+
+
+def eliminate(
+    frames: list[Frame], features: dict[str, Features], cfg: Config
+) -> tuple[list[Candidate], list[Candidate], dict[str, tuple[int, Reason]]]:
+    """(every candidate, the survivors of the checks, the rejected: frame id -> (stage, reason))."""
     basis = Basis.of([features[f.id] for f in frames], cfg)
     cands = [Candidate.of(f, features[f.id], cfg, basis) for f in frames]
-    by_id = {c.frame_id: c for c in cands}
+    mark_laughs(cands, cfg)
     survivors = list(cands)
     rejected: dict[str, tuple[int, Reason]] = {}
     for stage, name in enumerate(cfg.ranking.order):
@@ -56,9 +69,32 @@ def rank_group(
         for fid in out:
             rejected[fid] = (stage, check.name)
         survivors = [c for c in survivors if c.frame_id not in out]
+    return cands, survivors, rejected
+
+
+def survivors(frames: list[Frame], features: dict[str, Features], cfg: Config) -> list[str]:
+    """The frames that pass every check: the ones the aesthetic score is asked about."""
+    return [c.frame_id for c in eliminate(frames, features, cfg)[1]]
+
+
+def rank_group(
+    frames: list[Frame],
+    features: dict[str, Features],
+    cfg: Config,
+    pinned: str | None = None,
+    aesthetic: dict[str, float] | None = None,
+) -> GroupResult:
+    """`aesthetic`: TOPIQ's scores by frame id (the survivors'; see survivors())."""
+    cands, survivors, rejected = eliminate(frames, features, cfg)
+    by_id = {c.frame_id: c for c in cands}
 
     top_sharp = max(c.sharpness for c in cands)
     score = {c.frame_id: tie_break_score(c, top_sharp, cfg.ranking) for c in cands}
+    aes = aesthetic or {}
+    parts = aesthetic_parts(aes, [c.frame_id for c in survivors], cfg.aesthetic)
+    if parts is not None:
+        w = cfg.aesthetic.weight
+        score = {fid: (1 - w) * s + w * parts.get(fid, 0.0) for fid, s in score.items()}
 
     def smiles(c: Candidate) -> int:
         return c.features.faces_smiling(cfg.smiles.min_score) if cfg.smiles.enabled else 0
@@ -108,12 +144,12 @@ def rank_group(
             rank=rank,
             score=round(score[fid], 4),
             pinned=is_pinned and fid == best_id,
-            metrics=_metrics(c, best, cfg),
+            metrics=_metrics(c, best, cfg, aes.get(fid), aes.get(best_id)),
         )
     pick = None
     if is_pinned:
         no_picks = replace(cfg, ranking=replace(cfg.ranking, respect_favorites=False))
-        auto = rank_group(frames, features, no_picks)
+        auto = rank_group(frames, features, no_picks, aesthetic=aesthetic)
         if auto.best != best_id:
             mine = auto.results[best_id]
             pick = PickInfo(
@@ -153,9 +189,9 @@ def _pick_deltas(mine: Candidate, auto: Candidate, cands: list[Candidate], top_s
     return out
 
 
-def _metrics(c: Candidate, best: Candidate, cfg: Config) -> dict:
+def _metrics(c: Candidate, best: Candidate, cfg: Config, aesthetic: float | None, best_aesthetic: float | None) -> dict:
     f = c.features
-    out = {
+    out: dict = {
         "evVsBest": round(c.exposure.key - best.exposure.key, 2),
         "clipHiPct": round(100 * f.exposure.clip_hi, 1),
         "clipLoPct": round(100 * f.exposure.clip_lo, 1),
@@ -168,10 +204,7 @@ def _metrics(c: Candidate, best: Candidate, cfg: Config) -> dict:
     }
     if c.basis.sharpness == "subject" and f.animals:
         out["subjectLabel"] = f.animals[0].label
-    openness = f.eyes_openness()
-    if openness:
-        out["eyesOpen"] = round(100 * sum(openness) / len(openness))
-        out["eyesLeast"] = round(100 * min(openness))
+    out.update(_eyes_metrics(f))
     if cfg.people.enabled:
         out["people"] = len(f.bodies)
     subject = subject_exposure(f, c.judged_on)
@@ -182,7 +215,95 @@ def _metrics(c: Candidate, best: Candidate, cfg: Config) -> dict:
     if any(face.smile is not None for face in f.faces):
         out["smiling"] = f.faces_smiling(cfg.smiles.min_score)
         out["smileFaces"] = sum(1 for face in f.faces if face.smile is not None)
+    if aesthetic is not None:
+        out["aesthetic"] = round(aesthetic, 2)
+        if best_aesthetic is not None:
+            out["aestheticVsBest"] = round(aesthetic - best_aesthetic, 2)
     return out
+
+
+def measured_metrics(f: Features, cfg: Config) -> dict:
+    """What one photo's own measurements say, before it is compared with any other (the metrics a
+    run shows while it is still measuring; _metrics has the ones relative to the best)."""
+    out: dict = {
+        "clipHiPct": round(100 * f.exposure.clip_hi, 1),
+        "clipLoPct": round(100 * f.exposure.clip_lo, 1),
+        "faces": f.faces_known,
+        "closed": f.faces_closed,
+    }
+    out.update(_eyes_metrics(f))
+    if cfg.people.enabled:
+        out["people"] = len(f.bodies)
+    if any(face.smile is not None for face in f.faces):
+        out["smiling"] = f.faces_smiling(cfg.smiles.min_score)
+        out["smileFaces"] = sum(1 for face in f.faces if face.smile is not None)
+    return out
+
+
+def _eyes_metrics(f: Features) -> dict:
+    """How open the eyes are (the faces' average; the least open face of those not laughing, as
+    the eyes check sees it), the faces laughing with closed eyes, and every face for the cull
+    view's close-ups (face_list)."""
+    out: dict = {}
+    openness = f.eyes_openness()
+    if openness:
+        out["eyesOpen"] = round(100 * sum(openness) / len(openness))
+    if judged := f.eyes_openness(laughing=False):
+        out["eyesLeast"] = round(100 * min(judged))
+    if f.faces_laughing:
+        out["laughing"] = f.faces_laughing
+    if faces := face_list(f):
+        out["faceList"] = faces
+        out["facesOn"] = f.asset_id
+    return out
+
+
+def face_list(f: Features) -> list[dict]:
+    """The faces the culler looked at, left to right, for the cull view's close-ups: the box and
+    the point between the eyes as shares (0-1) of the photo the measurements were taken on
+    (Immich's preview of `f.asset_id`), the eyes' state and how open they are (%), the smile (%)
+    and whether the eyes are closed while laughing."""
+    if f.width <= 0 or f.height <= 0:
+        return []
+    out = []
+    for face in sorted(f.faces, key=lambda g: g.box[0]):
+        x, y, w, h = face.box
+        d: dict = {
+            "box": [round(x / f.width, 4), round(y / f.height, 4), round(w / f.width, 4), round(h / f.height, 4)],
+            "state": face.state,
+        }
+        if len(face.landmarks) >= 2:
+            (rx, ry), (lx, ly) = face.landmarks[:2]
+            d["eyes"] = [round((rx + lx) / 2 / f.width, 4), round((ry + ly) / 2 / f.height, 4)]
+        if face.state != "unknown" and face.openness is not None:
+            d["open"] = round(100 * face.openness)
+        if face.smile is not None:
+            d["smile"] = round(100 * face.smile)
+        if face.laughing:
+            d["laughing"] = True
+        out.append(d)
+    return out
+
+
+def dismiss_uninteresting(
+    result: GroupResult, frames: list[Frame], aesthetic: dict[str, float], cfg: Config
+) -> GroupResult:
+    """Auto select (aesthetic.select): a stack whose best shot scores below `min_score` is set aside
+    whole: its best and runner-ups become rejected as uninteresting (the shots rejected by a check
+    keep their reason). Not a bracket, not a stack whose best the user chose, nor one with a
+    favourite or a shot with stars."""
+    a = cfg.aesthetic
+    best = result.frame_ids[0]
+    score = aesthetic.get(best)
+    if not (a.enabled and a.select) or result.kind == "bracket" or score is None or score >= a.min_score:
+        return result
+    if result.results[best].pinned or any(f.favorite or f.starred for f in frames):
+        return result
+    results = {
+        fid: replace(r, role="rejected", reason="uninteresting") if r.role in ("best", "runner-up") else r
+        for fid, r in result.results.items()
+    }
+    return replace(result, results=results, close_call=False)
 
 
 def rank_brackets(

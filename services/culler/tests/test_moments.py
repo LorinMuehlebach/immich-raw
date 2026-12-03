@@ -16,7 +16,8 @@ from culler.grouping import group_frames
 from culler.runner import Runner
 from culler.store import Store
 
-CFG = GroupingConfig()
+# P below is 0.91 alike to A: the same scene at a link threshold of 0.88 (these tests are about moments).
+CFG = GroupingConfig(link_similarity=0.88)
 
 
 def unit(*v):
@@ -58,7 +59,7 @@ def test_duplicates_stay_together_and_zero_turns_it_off():
     fr = frames(("a", 0), ("b", 5), dup={"a": "d1", "b": "d1"})
     assert group_frames(fr, {"a": A, "b": P}, CFG) == [["a", "b"]]
     fr = frames(("a", 0), ("b", 0.5), ("c", 5), ("d", 5.5))
-    off = GroupingConfig(moment_similarity=0)
+    off = GroupingConfig(link_similarity=0.88, moment_similarity=0)
     assert group_frames(fr, {"a": A, "b": A2, "c": P, "d": P}, off) == [["a", "b", "c", "d"]]
 
 

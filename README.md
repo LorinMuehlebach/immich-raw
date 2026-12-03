@@ -1,17 +1,67 @@
 # immich-raw
 
-Lightroom-style RAW editing for [Immich](https://immich.app), right in your browser.
+Lightroom-style RAW editing and culling for [Immich](https://immich.app), right in your browser.
 
-immich-raw adds an **Edit RAW** button to Immich's photo viewer. It opens the RAW file in a full
-photo editor. When you save, the edited photo goes back into Immich as a JPEG, stacked on top of the
-original. The RAW file itself is never changed, and the edit settings are stored with it, so you can
-reopen the photo later and carry on where you left off.
+![The editor on a Canon RAW of Table Mountain: Auto tone, a little clarity, dehaze and vibrance](docs/images/readme/editor.jpg)
+
+immich-raw adds two buttons to Immich:
+
+- **Edit RAW** in the photo viewer opens the RAW file in a full photo editor. **Save to Immich**
+  puts the result back as a JPEG, stacked with the original. The RAW is never changed, and the edit
+  is stored with it, so you can reopen the photo later and carry on.
+- **Cull with immich-raw** in the selection bar opens the photos you selected in a cull view. Go
+  through a shoot by key, let **Auto cull** stack the bursts and pick the best of each, compare
+  shots side by side, and clear out what isn't worth keeping.
 
 It's an unofficial add-on: a small web app you run next to your own Immich. It isn't affiliated with
 Immich or Adobe. Tested with Immich 3.4.0 in Chromium-based browsers (Chrome, Edge); it also works on
-phones and tablets.
+phones and tablets. Both pages link to this manual: **?** at the top right.
 
-![The editor](docs/images/getting-started/editor.jpg)
+## Try it
+
+A throwaway Immich with immich-raw and eight RAW photos, with nothing but Docker:
+
+```sh
+docker compose -f oci://ghcr.io/lorinmuehlebach/immich-raw-demo up -d
+```
+
+Open http://localhost:8088 and log in as `admin@example.com` / `raw-editor-e2e`. Add
+`--profile culler` for Auto cull, with bursts to try it on. On Windows, other ports and removing
+it again: [deploy/demo/](deploy/demo/README.md).
+
+## A tour
+
+| | |
+|---|---|
+| ![Classic Chrome on a foggy sunrise](docs/images/readme/film-look.jpg) | ![The AI sky mask on a lighthouse, the sky darker and bluer](docs/images/readme/sky-mask.jpg) |
+| **[Edit like in Lightroom](docs/editing.md):** tone, colour, curves, film looks, lens corrections, Guided Upright, crop. | **[Masks](docs/masks.md):** gradients, brush, polygon, colour ranges, and AI masks for sky, subject, people, landscape and objects. |
+| ![A night scene: brighter, the shadows up, the lamps' highlights down](docs/images/readme/night.jpg) | ![AI Upscale: the plain and the AI enlargement of a kitten's fur](docs/images/readme/upscale.jpg) |
+| **Recover a night shot** from the RAW's whole range: highlights, shadows, white balance. | **[AI Upscale and Denoise](docs/upscale.md)** in the browser, with a preview of a detail. |
+| ![Auto cull: every shot of every stack with its verdict](docs/images/cull/open-stacks.jpg) | ![The waveform of a sunset](docs/images/workflow/waveform.jpg) |
+| **[Cull a shoot](docs/cull.md):** Auto cull stacks the bursts, picks the best and sets the weak shots aside. | **[Workflow](docs/workflow.md):** scopes, before/after, history, snapshots, virtual copies, presets. |
+
+## Culling: sort a shoot
+
+After a shoot you have bursts, re-takes and a few misses. The cull view sorts them in Immich's own
+photos: what you decide there becomes Immich stacks, tags, ratings and trash.
+
+1. **Select** the photos in Immich (the first one's check mark, then Ctrl+A or Shift-click) and
+   click **Cull with immich-raw** in the selection bar.
+2. **✦ Auto cull** (with the optional [culler](docs/culler.md)) stacks bursts and re-takes, picks
+   the best shot of each stack and marks photos too dark, too bright or too blurred to keep. Each
+   shot gets its verdict: **★** best, **◐** runner-up, **±** bracket, or a red label with why it was
+   set aside, for example **≋ not sharp · 45 %**. **≈** marks a close call.
+3. **Look through it:** ← → from stack to stack, ↑ ↓ through a stack's shots, **Space** for the
+   loupe, **C** to compare, **Z** to zoom in on both shots, **J** for clipping.
+4. **Disagree** where you like: **B** makes a shot the best, **O** takes it out of its stack,
+   Ctrl+G stacks photos by hand.
+5. **Save to Immich** keeps it all. Nothing reaches Immich before that, and **Undo** takes a saved
+   Auto cull back.
+
+Picks, rejects, stars and marks for deletion (P, X, 0–5, D) go to Immich straight away, with or
+without the culler. The whole guide, with every key and filter: [The cull view](docs/cull.md).
+
+![Compare: the best shot of a burst next to one set aside as not sharp, with what was measured on both](docs/images/cull/compare.jpg)
 
 ## Features
 
@@ -28,21 +78,24 @@ Each feature has a guide with screenshots.
   luminance ranges, and AI masks: subject, sky, background, people and their parts, landscape,
   objects. Edges can be grown, feathered and smoothed.
 - **[Workflow](docs/workflow.md):** histogram, waveform and vectorscope, clipping, before/after,
-  zoom to 800 %, history, snapshots, virtual copies, presets, copy and paste, a filmstrip, keyboard
-  shortcuts, and [Lightroom import](docs/lightroom.md) of XMP sidecars and presets.
+  zoom to 800 %, history, snapshots, virtual copies, presets, copy and paste, a filmstrip and
+  keyboard shortcuts.
+- **[Lightroom import](docs/lightroom.md):** your Lightroom edits come along. A RAW's XMP sidecar
+  in Immich is offered when you first open it: tone, colour, curves, detail, lens corrections,
+  transform, effects, the crop and masks (AI masks are found again). Lightroom `.xmp` presets
+  import too.
 - **[Export](docs/export.md):** JPEG, PNG, TIFF, WebP, AVIF or JPEG XL in sRGB, Display P3,
   Adobe RGB or ProPhoto RGB, 8 or 16 bits, at a size of your choice, with sharpening, a text or
   logo watermark, metadata and file name settings; one photo, a whole album, or the photos selected
   in Immich.
 - **[AI Upscale and Denoise](docs/upscale.md):** 2× or 4× larger, or noise removed at the same
   size, in the browser, with a preview of a detail.
-- **[Stacking and best pick](docs/stacking.md)** (optional culler): bursts and re-takes stacked
-  with the best shot in front, the others tagged with why they lost, exposure brackets kept whole
-  and close calls marked; from the editor or from Immich's selection.
-- **[Cull view](docs/cull.md):** look through photos selected in Immich (grid, loupe, compare),
-  pick, reject and star them by key. **Auto cull** stacks bursts, picks the best and marks photos
-  to delete in one step; a stack is one place (↑ ↓ through its shots), and stacks can be taken
-  apart or made by hand. Then review and trash what's marked.
+- **[Cull view](docs/cull.md):** look through photos selected in Immich (grid, loupe, compare
+  with zoom, histogram and clipping), pick, reject, star, keep and mark them by key. **Auto cull**
+  stacks bursts, picks the best and marks photos to delete in one step, as a preview to save to
+  Immich ([in short](#culling-sort-a-shoot)).
+- **[Stacking and best pick](docs/stacking.md)** (optional culler): the same from the editor's
+  filmstrip, and for new uploads by itself. Exposure brackets are kept whole, close calls marked.
 - **[Geotagging](docs/geotag.md):** positions for photos selected in Immich from GPS tracks (GPX,
   KML, TCX), with the camera's time zone and clock taken into account.
 - **[HDR](docs/hdr.md):** merge an exposure bracket into one HDR DNG, aligned and deghosted, stacked
@@ -50,48 +103,8 @@ Each feature has a guide with screenshots.
 - **[Convert to DNG](docs/dng.md):** replace a RAW with a lossless or a much smaller lossy DNG.
 - **[Phones and tablets](docs/mobile.md):** a touch layout.
 
-Your photos stay with you: decoding, editing, AI masks and AI Upscale run in your browser, and only
-the optional culler looks at photos on your own server ([Under the hood](docs/under-the-hood.md)).
-
-## Lightroom import
-
-Your Lightroom edits come along. When you open a RAW you haven't edited yet and Immich has its
-Lightroom XMP sidecar, the editor offers to apply the settings, including:
-- white balance, tone, the profile, curves, Color Mixer and B&W, and Color Grading;
-- Calibration, Detail, Lens Corrections, Transform, Effects and the crop;
-- masks, with AI masks found again in the photo.
-
-Lightroom `.xmp` presets can be imported too.
-
-The sidecar has to reach Immich together with the RAW:
-- **Bring it along:** the Immich CLI, immich-go and external libraries.
-- **Leave it behind:** Immich's web upload, its phone app and the Lightroom plugins for Immich.
-
-[Lightroom import](docs/lightroom.md) explains what comes across, and gives the steps for each way of
-getting your photos and sidecars into Immich.
-
-## Try it
-
-A throwaway Immich with immich-raw and five sample RAWs, with nothing but Docker. Start it straight
-from the registry (macOS, Linux):
-
-```sh
-docker compose -f oci://ghcr.io/lorinmuehlebach/immich-raw-demo up -d
-```
-
-Or download its compose file first. Use this on Windows with Docker Desktop, where the `oci://`
-command currently fails, and with older Docker Compose versions:
-
-```sh
-curl -fsSLO https://raw.githubusercontent.com/LorinMuehlebach/immich-raw/main/deploy/demo/compose.yml
-docker compose -f compose.yml up -d
-```
-
-In PowerShell, write `curl.exe` instead of `curl`.
-
-Open http://localhost:8088 (or `http://<this computer's address>:8088` on a phone) and log in as
-`admin@example.com` / `raw-editor-e2e`. Add `--profile culler` for auto-stacking, with bursts to try
-it on. Settings, limits and removing it: [deploy/demo/](deploy/demo/README.md).
+**Your photos stay with you:** decoding, editing, AI masks and AI Upscale run in your browser, and
+only the optional culler looks at photos, on your own server ([Under the hood](docs/under-the-hood.md)).
 
 ## Installation
 
@@ -102,7 +115,7 @@ You need:
 - a browser with WebGL2, and about 2 GB of memory in the tab for the largest RAWs.
 
 **Quick setup:** one container goes in front of Immich, on Immich's port. It serves the editor and
-passes everything else to Immich, adding the Edit RAW button on the way.
+passes everything else to Immich, adding the buttons on the way.
 
 1. In the `docker-compose.yml` you run Immich with, add the immich-raw service:
 
@@ -122,7 +135,8 @@ passes everything else to Immich, adding the Edit RAW button on the way.
 
 Port 2283 now leads to immich-raw, which passes everything on to Immich. The
 [installation guide](docs/installation.md) covers the rest: reverse proxies, your own nginx or Caddy,
-the userscript (immich-plugin-loader's), the optional culler, updating, building the images and uninstalling.
+the userscript (immich-plugin-loader's), the optional culler, updating, building the images and
+uninstalling.
 
 ## Development
 
@@ -139,8 +153,14 @@ Lensfun database. They are listed with their licences in
 The editor links to all of it from the ⓘ button in its header.
 
 This product includes DNG technology under license by Adobe. immich-raw is not affiliated with
-Immich, Adobe or LibRaw. The sample photos in the screenshots are from
-[raw.pixls.us](https://raw.pixls.us) (CC0).
+Immich, Adobe or LibRaw.
+
+**The photos** in the screenshots and the demo are shared by their authors under free licences:
+Greg Zaal and Rico Cilliers ([Poly Haven](https://polyhaven.com), CC0), and wrjfoto, dqpcoxeas,
+Yannic (mino) and Benjamin (piratenpanda) on [discuss.pixls.us](https://discuss.pixls.us)
+([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Which photo is whose:
+[deploy/demo/ → The photos](deploy/demo/README.md#the-photos). Screenshots that show a CC BY-SA
+photo are under CC BY-SA 4.0 too.
 
 ## How it was made
 

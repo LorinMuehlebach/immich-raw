@@ -26,6 +26,7 @@ TAG_SUFFIX = {
     ("rejected", "lighting"): "Rejected/Lighting",
     ("rejected", "blur"): "Rejected/Blur",
     ("rejected", "eyes"): "Rejected/Eyes closed",
+    ("rejected", "uninteresting"): "Rejected/Uninteresting",
     ("bracket", None): "Bracket",
 }
 CLOSE_CALL = "Close call"  # on the best shot, next to its role's tag
@@ -254,6 +255,23 @@ def mark_allowed(f: Frame, live: Live, prev: dict[str, AssetState], root: str) -
     return True
 
 
+def dismiss_allowed(f: Frame, live: Live, prev: dict[str, AssetState], root: str) -> bool:
+    """Whether auto select may set a single photo aside: never a favourite, a photo with stars, one
+    the user keeps, or one whose reject (of this service) the user took off."""
+    if f.favorite or f.starred:
+        return False
+    keep = manual_keep_tag(root)
+    for a in f.asset_ids:
+        asset = live.assets.get(a)
+        if asset is None:
+            continue
+        if asset.is_favorite or (asset.rating or 0) > 0 or any(t.value == keep for t in asset.tags):
+            return False
+        if reject_taken_off(prev.get(a), asset, root):
+            return False
+    return True
+
+
 def _mark_meta(mark: Mark | None) -> dict[str, Any]:
     return {"mark": mark.reason, "markMetrics": mark.metrics} if mark else {}
 
@@ -268,6 +286,7 @@ def plan_changes(
     run_id: str,
     now: str,
     marks: dict[str, Mark] | None = None,
+    dismissed: dict[str, dict[str, Any]] | None = None,
 ) -> Plan:
     """`desired`: groups of two or more frames. `released`: frames in no group that this service
     managed before or marks now. `prev`: what was applied before, per photo. `marks`: by frame id
@@ -398,10 +417,21 @@ def plan_changes(
                     g.id, f.id, want, rating_set, blocked, stored_meta, captured, unrejected, unmarked
                 )
 
+    dismissed = dismissed or {}
     for f in released:
         mark = marks.get(f.id) if mark_allowed(f, live, prev, tag_root) else None
         unmarked = any(mark_taken_off(prev.get(a), live.assets.get(a), tag_root) for a in f.asset_ids)
-        want = (mark_tag(tag_root, mark.reason),) if mark else ()
+        unrejected = any(reject_taken_off(prev.get(a), live.assets.get(a), tag_root) for a in f.asset_ids)
+        # Auto select set this single photo aside (its measurements: the aesthetic score).
+        dismiss = dismissed.get(f.id) if f.id in dismissed and dismiss_allowed(f, live, prev, tag_root) else None
+        want = tuple(
+            sorted(
+                [
+                    *((mark_tag(tag_root, mark.reason),) if mark else ()),
+                    *((tag_value(tag_root, "rejected", "uninteresting"),) if dismiss is not None else ()),
+                ]
+            )
+        )
         meta = (
             {
                 "v": 1,
@@ -409,11 +439,12 @@ def plan_changes(
                 "runId": run_id,
                 "groupId": None,
                 "frameId": f.id,
-                "role": None,
+                "role": "rejected" if dismiss is not None else None,
+                **({"reason": "uninteresting", "metrics": dismiss} if dismiss is not None else {}),
                 **_mark_meta(mark),
                 "at": now,
             }
-            if mark
+            if mark or dismiss is not None
             else None
         )
         for a in f.asset_ids:
@@ -426,17 +457,30 @@ def plan_changes(
             for v in sorted(set(want) - have):
                 add[v].append(a)
             p = prev.get(a)
-            if p and p.rating_set and asset.rating == -1:
-                ratings[None].append(a)
+            # Immich's reject flag (-1), as on a stack's rejected shots: set on a photo set aside,
+            # taken off again when it no longer is. Never on a favourite, nor where the user changed it.
+            rating_set = bool(p and p.rating_set)
+            blocked = bool(p and p.rating_blocked)
+            dropped = rating_set and asset.rating is None
+            if rating_set and asset.rating not in (None, -1):
+                rating_set, blocked = False, True
+            if dismiss is not None:
+                if asset.rating is None and not (dropped or blocked or f.favorite or f.starred or asset.is_favorite):
+                    ratings[-1].append(a)
+                    rating_set = True
+            elif rating_set:
+                if asset.rating == -1:
+                    ratings[None].append(a)
+                rating_set = False
             if meta is None:
                 # A photo here only for a mark it may not get (a favourite): nothing to clean up.
-                untouched = p is None and f.id in marks and not have
+                untouched = p is None and (f.id in marks or f.id in dismissed) and not have
                 if not untouched and (p is None or p.meta is not None):
                     delete_meta.append(a)
-                # Remember a mark the user took off, also when the photo has nothing else.
+                # Remember a mark or reject the user took off, also when the photo has nothing else.
                 states[a] = (
-                    AssetState(SINGLE_PREFIX + f.id, f.id, (), False, False, None, False, False, True)
-                    if unmarked
+                    AssetState(SINGLE_PREFIX + f.id, f.id, (), False, False, None, False, unrejected, unmarked)
+                    if unmarked or unrejected
                     else None
                 )
                 continue
@@ -447,7 +491,7 @@ def plan_changes(
                 stored_meta = p.meta
             captured = bool(p and p.capture_stacked)
             states[a] = AssetState(
-                SINGLE_PREFIX + f.id, f.id, want, False, False, stored_meta, captured, False, unmarked
+                SINGLE_PREFIX + f.id, f.id, want, rating_set, blocked, stored_meta, captured, unrejected, unmarked
             )
 
     ops: list[Op] = [*deletes.values(), *restores, *group_ops]

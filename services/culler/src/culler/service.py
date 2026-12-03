@@ -33,6 +33,7 @@ class _Job:
     options: dict | None = None
     force: bool = False
     release: bool = False
+    forget: bool = False  # with release: also drop the photos' cached measurements
     edits: Edits = field(default_factory=Edits)
     before: Callable[[], None] | None = None
     after: Callable[[], None] | None = None
@@ -54,6 +55,9 @@ class Service:
         self.owner_id: str | None = None
         self.owner_email: str | None = None
         self._jobs: queue.Queue = queue.Queue()
+        # The running run's photos measured so far (Runner.run's `partial`), until it ends.
+        self._partials: dict[str, list[dict[str, Any]]] = {}
+        self._partials_lock = threading.Lock()
         self._worker = threading.Thread(target=self._work, name="worker", daemon=True)
         self.watcher = Watcher(
             cfg.watcher, self.client, self.store, lambda scope, dry: self.submit_run(scope, dry, None, "watcher")
@@ -88,7 +92,10 @@ class Service:
         before: Callable[[], None] | None = None,
         after: Callable[[], None] | None = None,
         edits: dict | None = None,
+        forget: bool = False,
     ) -> str:
+        if forget and (not release or dry_run):
+            raise ValueError("forget: only when taking the culler's stacks apart (release, not a dry run)")
         parsed = Scope.from_json(scope)
         run_overrides(self.cfg, options)  # validate now, so the caller hears about bad options
         parsed_edits = Edits.from_json(edits)
@@ -97,7 +104,7 @@ class Service:
             rid, origin, parsed.to_json(), options, dry_run, source_run, force=force, edits=parsed_edits.to_json()
         )
         self._jobs.put(
-            _Job("run", rid, parsed, dry_run, options, force, release, parsed_edits, before=before, after=after)
+            _Job("run", rid, parsed, dry_run, options, force, release, forget, parsed_edits, before=before, after=after)
         )
         return rid
 
@@ -163,6 +170,10 @@ class Service:
             def progress(phase: str, done: int, total: int, rid: str = rid) -> None:
                 self.store.update_run(rid, phase=phase, done=done, total=total)
 
+            def partial(item: dict[str, Any], rid: str = rid) -> None:
+                with self._partials_lock:
+                    self._partials.setdefault(rid, []).append(item)
+
             try:
                 if job.kind == "run":
                     if job.before:
@@ -176,9 +187,13 @@ class Service:
                         release=job.release,
                         edits=job.edits,
                         progress=progress,
+                        partial=partial,
                     )
                     if job.after:
                         job.after()
+                    if job.forget:
+                        ids = self.runner.collect(job.scope, self.cfg)
+                        report["forgotten"] = self.store.forget_measurements(ids)
                 else:
                     report = self.runner.undo(job.undo_of)
                 self.store.update_run(
@@ -187,6 +202,21 @@ class Service:
             except Exception as e:
                 log.exception("run %s failed", rid)
                 self.store.update_run(rid, status="failed", phase=None, error=str(e), finished_at=utcnow())
+            finally:
+                with self._partials_lock:
+                    self._partials.pop(rid, None)
+
+    def run(self, run_id: str, since: int | None = None) -> dict[str, Any] | None:
+        """The stored run; with `since`, while it runs, also `partial`: the photos measured or
+        scored after the first `since` (`items`), and where to go on from (`next`)."""
+        run = self.store.run(run_id)
+        if run is None or since is None:
+            return run
+        with self._partials_lock:
+            items = list(self._partials.get(run_id, ()))
+        since = max(0, since)
+        run["partial"] = {"items": items[since:], "next": max(since, len(items))}
+        return run
 
     # --- reading --------------------------------------------------------------------------------------
     def lookup(self, ids: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -198,10 +228,12 @@ class Service:
             m = s.meta or {}
             if m.get("mark"):
                 marks[aid] = {"reason": m["mark"], "metrics": m.get("markMetrics") or {}, "frameId": s.frame_id}
-            if s.group_id.startswith(SINGLE_PREFIX):
+            single = s.group_id.startswith(SINGLE_PREFIX)
+            # A photo in no stack is only here when auto select set it aside (it has a role then).
+            if single and not m.get("role"):
                 continue
             out[aid] = {
-                "groupId": s.group_id,
+                "groupId": None if single else s.group_id,
                 "frameId": s.frame_id,
                 "role": m.get("role"),
                 "reason": m.get("reason"),
@@ -225,6 +257,7 @@ class Service:
             "version": "0.1.0",
             "eyes": self.runner.eyes_available(),
             "people": self.runner.people_available(),
+            "aesthetic": self.runner.aesthetic_available(),
             "tagRoot": self.cfg.tags.root,
         }
 

@@ -8,7 +8,8 @@ const ABSENT = new Set([404, 502, 503, 504]);
 
 /** 'bracket': a shot of an exposure bracket, kept whole (none of it rejected). */
 export type CullRole = 'best' | 'runner-up' | 'rejected' | 'bracket';
-export type CullReason = 'lighting' | 'blur' | 'eyes';
+/** 'uninteresting': set aside by auto select (the aesthetic score), not by a check. */
+export type CullReason = 'lighting' | 'blur' | 'eyes' | 'uninteresting';
 
 export interface CullMetrics {
   evVsBest?: number;
@@ -32,17 +33,45 @@ export interface CullMetrics {
   /** Smiling faces, of the faces whose smile could be read. */
   smiling?: number;
   smileFaces?: number;
+  /** Faces with their eyes closed while laughing: they don't reject the shot (not counted in
+   * `closed`, nor in `eyesLeast`). */
+  laughing?: number;
+  /** The faces the culler looked at, left to right, for the close-ups. */
+  faceList?: CullFace[];
+  /** The photo `faceList` was measured on (Immich's preview of this asset). */
+  facesOn?: string;
   /** What sharpness was measured on: the eyes, the largest animal, or the sharpest areas. */
   sharpOn?: 'faces' | 'subject' | 'photo';
   /** The animal sharpness was measured on, as the detector names it ("bird", "dog"). */
   subjectLabel?: string;
   /** An exposure bracket: the camera settings' step from the shot in front, in stops. */
   bracketEv?: number;
+  /** TOPIQ's aesthetic score (1-10, the AVA rating it expects), only for shots that passed every
+   * check, and how far it is from the best shot's. */
+  aesthetic?: number;
+  aestheticVsBest?: number;
+}
+
+/** One face the culler looked at. Positions are shares (0-1) of the photo it was measured on. */
+export interface CullFace {
+  /** x, y, width, height. */
+  box: [number, number, number, number];
+  /** Between the eyes. */
+  eyes?: [number, number];
+  /** 'unknown': turned away too far to judge the eyes. */
+  state: 'open' | 'closed' | 'unknown';
+  /** How open the eyes are, in %. */
+  open?: number;
+  /** The smile, in % (a face counts as smiling from 40). */
+  smile?: number;
+  /** Eyes closed while laughing: not a blink. */
+  laughing?: boolean;
 }
 
 /** What the service last decided for one photo. */
 export interface CullInfo {
-  groupId: string;
+  /** The culler's stack; null for a photo in no stack that auto select set aside. */
+  groupId: string | null;
   frameId: string;
   role: CullRole | null;
   reason: CullReason | null;
@@ -64,7 +93,8 @@ export interface RunCounts {
   frames: number;
   groups: number;
   runnerUps: number;
-  rejected: Record<CullReason, number>;
+  /** By reason; older culler versions leave out 'uninteresting'. */
+  rejected: Partial<Record<CullReason, number>>;
   released: number;
   pending: number;
   excluded: number;
@@ -117,6 +147,10 @@ export interface ReportSingle {
   /** Immich hasn't made its preview yet. */
   pending: boolean;
   mark?: ReportMark | null;
+  /** Set aside by auto select ('rejected', 'uninteresting'), with its aesthetic score. */
+  role?: 'rejected';
+  reason?: 'uninteresting';
+  metrics?: CullMetrics;
 }
 
 /** The user's own changes to the stacks: shots taken out of their stack, shots added to one (by the
@@ -134,6 +168,8 @@ export interface ReportGroup {
   kind?: 'burst' | 'bracket';
   /** The best and the next shot nearly tied. */
   closeCall?: boolean;
+  /** The best's lead over the next shot (0-1 mix); left out by older culler versions. */
+  margin?: number | null;
   frames: ReportFrame[];
 }
 
@@ -145,6 +181,8 @@ export interface RunReport {
   edits?: { ignored: { frameId: string; edit: 'remove' | 'join'; why: string }[] };
   errors?: string[];
   notes?: string[];
+  /** Photos whose cached measurements a run with `forget` dropped. */
+  forgotten?: number;
 }
 
 export interface CullRun {
@@ -167,7 +205,30 @@ export interface CullRun {
   sourceRun: string | null;
   /** Only when asked for one run (getRun), not in the list. */
   report?: RunReport | null;
+  /** While it runs (getRun with `since`): the photos measured or scored since then. */
+  partial?: { items: PartialItem[]; next: number };
 }
+
+/** One photo's own results, as soon as the run has them: once measured (its metrics, and its mark
+ * for deletion or null), and again once TOPIQ scored it (`metrics.aesthetic` only, no `mark`). */
+export interface PartialPhoto {
+  frameId: string;
+  assetIds: string[];
+  metrics: CullMetrics;
+  mark?: { reason: 'dark' | 'bright' | 'unsharp'; metrics: Record<string, unknown> } | null;
+}
+
+/** A chain of shots (no stack reaches past it) once all of it is measured and scored: its stacks,
+ * ranked, as the report will have them (`groups`, with provisional ids), and every shot of it
+ * (`chain`; the ones in no group are in no stack). */
+export interface PartialChain {
+  chain: { frameId: string; assetIds: string[] }[];
+  groups: ReportGroup[];
+}
+
+/** What a run hands out while it runs; only a glimpse: the report has the final word. */
+export type PartialItem = PartialPhoto | PartialChain;
+export const isPartialChain = (p: PartialItem): p is PartialChain => 'chain' in p;
 
 export interface CullerStatus {
   ok: boolean;
@@ -175,6 +236,8 @@ export interface CullerStatus {
   eyes: boolean | null;
   /** The people model is there (null until the service's first run). */
   people?: boolean | null;
+  /** The aesthetic model is there (null until the first run; left out by culler versions without it). */
+  aesthetic?: boolean | null;
   owner?: string | null;
   watcher?: { enabled: boolean; autoApply: boolean };
 }
@@ -275,25 +338,66 @@ export interface CullOptions {
   smiles: boolean;
   /** Set aside shots with closed eyes. */
   eyes: boolean;
+  /** Measure the exposure of RAW files on Immich's preview: no RAW download, but less exact. */
+  previewExposure: boolean;
   /** Keep exposure brackets together in a stack of their own. */
   brackets: boolean;
   /** One stack per moment (a new pose after a pause), instead of one per scene. */
   moments: boolean;
+  /** TOPIQ's aesthetic score helps pick the best among the good shots (slow on a small server). */
+  aesthetic: boolean;
+  /** Auto select: set aside the stacks (judged by their best) and single photos the aesthetic model scores low. */
+  autoSelect: boolean;
+  /** Auto select's bar: below this aesthetic score (1-10) a photo is set aside. */
+  minAesthetic: number;
+  /** How alike two shots must look (CLIP, 0-1) to go in one stack: the service's link_similarity. */
+  similarity: number;
 }
 
-export const DEFAULT_CULL_OPTIONS: CullOptions = { peopleFirst: true, people: true, smiles: true, eyes: true, brackets: true, moments: true };
+/** The similarity slider's range: below 0.80 different scenes start to stack, above 0.98 hardly anything does. */
+export const SIMILARITY_RANGE = { min: 0.8, max: 0.98, step: 0.01 } as const;
+
+/** Auto select's bar: AVA scores of real photos mostly lie between 4 and 6. */
+export const AESTHETIC_RANGE = { min: 3, max: 6.5, step: 0.1 } as const;
+
+export const DEFAULT_CULL_OPTIONS: CullOptions = {
+  peopleFirst: true,
+  previewExposure: false,
+  people: true,
+  smiles: true,
+  eyes: true,
+  brackets: true,
+  moments: true,
+  similarity: 0.92,
+  aesthetic: true,
+  autoSelect: false,
+  minAesthetic: 4.5,
+};
+
+/** The options that are on/off choices. */
+export type CullFlag = { [K in keyof CullOptions]: CullOptions[K] extends boolean ? K : never }[keyof CullOptions];
 
 /** Stored or partial options, with the defaults for anything missing or of the wrong type. */
 export function parseCullOptions(value: unknown): CullOptions {
   const o = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-  const flag = (k: keyof CullOptions) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_CULL_OPTIONS[k]);
+  const flag = (k: CullFlag) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULT_CULL_OPTIONS[k]);
+  const num = (k: 'similarity' | 'minAesthetic', range: { min: number; max: number }, digits: number) => {
+    const v = typeof o[k] === 'number' && Number.isFinite(o[k]) ? (o[k] as number) : DEFAULT_CULL_OPTIONS[k];
+    const f = 10 ** digits;
+    return Math.round(Math.min(range.max, Math.max(range.min, v)) * f) / f;
+  };
   return {
     peopleFirst: flag('peopleFirst'),
+    previewExposure: flag('previewExposure'),
     people: flag('people'),
     smiles: flag('smiles'),
     eyes: flag('eyes'),
     brackets: flag('brackets'),
     moments: flag('moments'),
+    similarity: num('similarity', SIMILARITY_RANGE, 2),
+    aesthetic: flag('aesthetic'),
+    autoSelect: flag('autoSelect'),
+    minAesthetic: num('minAesthetic', AESTHETIC_RANGE, 1),
   };
 }
 
@@ -317,18 +421,23 @@ export function saveCullOptions(o: CullOptions): void {
 }
 
 /** The service's settings sections, as a run's `options` and a suggestion's carry them. */
-export type RunSettings = Record<string, Record<string, boolean | number>>;
+export type RunSettings = Record<string, Record<string, boolean | number | string | string[]>>;
 
 /** The service's `options` (its settings sections) for these choices. */
 export function runOptions(o: CullOptions): RunSettings {
   const out: RunSettings = {
-    lighting: { people_first: o.peopleFirst },
+    lighting: { people_first: o.peopleFirst, raw_source: o.previewExposure ? 'preview' : 'file' },
     people: { enabled: o.people },
     smiles: { enabled: o.smiles },
     eyes: { enabled: o.eyes },
     brackets: { enabled: o.brackets },
   };
-  if (!o.moments) out.grouping = { moment_similarity: 0 }; // on: the service's own threshold
+  out.grouping = { link_similarity: o.similarity };
+  if (!o.moments) out.grouping.moment_similarity = 0; // on: the service's own threshold
+  // Only when it differs from the service's default: a culler without the aesthetic section (older
+  // than auto select) refuses it. Auto select needs the score.
+  if (!o.aesthetic) out.aesthetic = { enabled: false };
+  else if (o.autoSelect) out.aesthetic = { select: true, min_score: o.minAesthetic };
   return out;
 }
 
@@ -346,10 +455,16 @@ export interface RunExtras {
   /** Also stack the shots whose stack the user took apart (a preview forgets nothing). */
   force?: boolean;
   edits?: RunEdits;
+  /** Take every stack and verdict of the culler on these photos apart (marks for deletion stay). */
+  release?: boolean;
+  /** With release: also forget what the culler measured of them, so the next run measures again. */
+  forget?: boolean;
 }
 
-export async function startRun(scope: RunScope, dryRun: boolean, { options, settings, force, edits }: RunExtras = {}): Promise<string> {
+export async function startRun(scope: RunScope, dryRun: boolean, { options, settings, force, edits, release, forget }: RunExtras = {}): Promise<string> {
   const body: Record<string, unknown> = { scope, dryRun };
+  if (release) body.release = true;
+  if (forget) body.forget = true;
   if (options || settings) body.options = mergeSettings(options ? runOptions(options) : {}, settings);
   if (force) body.force = true;
   if (edits && (edits.remove.length || Object.keys(edits.join).length)) body.edits = edits;
@@ -390,8 +505,8 @@ export async function getPicks(): Promise<PicksSummary | null> {
   return call<PicksSummary>('GET', '/picks');
 }
 
-export async function getRun(id: string): Promise<CullRun | null> {
-  return call<CullRun>('GET', `/runs/${encodeURIComponent(id)}`);
+export async function getRun(id: string, since?: number): Promise<CullRun | null> {
+  return call<CullRun>('GET', `/runs/${encodeURIComponent(id)}${since === undefined ? '' : `?since=${since}`}`);
 }
 
 export async function listRuns(limit = 20): Promise<CullRun[]> {
@@ -406,12 +521,15 @@ export async function lastUndoableRun(): Promise<CullRun | null> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Polls until the run has finished; reports progress on the way. */
+/** Polls until the run has finished; reports progress on the way, each time with the photos
+ * measured since the last time (`run.partial.items`). */
 export async function waitForRun(id: string, onProgress?: (run: CullRun) => void, signal?: AbortSignal, intervalMs = 1000): Promise<CullRun> {
+  let since = 0;
   for (;;) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-    const run = await getRun(id);
+    const run = await getRun(id, onProgress ? since : undefined);
     if (!run) throw new CullerError(502, 'the culler service is not reachable');
+    if (run.partial) since = run.partial.next;
     onProgress?.(run);
     if (run.status === 'done' || run.status === 'failed') return run;
     await sleep(intervalMs);

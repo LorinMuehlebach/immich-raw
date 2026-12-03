@@ -1,7 +1,8 @@
 """Command line: `python -m culler <command>` (or `culler <command>` when installed).
 
 serve                           HTTP API + upload watcher (what the container runs)
-run --day 2024-05-01 [--apply]  cull one day (dry run unless --apply); also --album, --from/--to, --ids
+run --day 2024-05-01 [--apply]  cull one day (dry run unless --apply); also --album, --from/--to, --ids;
+                                --time: how long each step took (--fresh: measure again, not from the cache)
 undo <run id>                   undo an applied run
 runs                            recent runs
 picks                           how often you chose another best, why, and settings that would agree
@@ -41,6 +42,10 @@ def _parser() -> argparse.ArgumentParser:
             p.add_argument("--force", action="store_true", help="also regroup stacks you took apart")
             p.add_argument("--options", help='JSON threshold overrides, e.g. \'{"blur": {"min_ratio": 0.6}}\'')
             p.add_argument("--json", action="store_true", help="print the full report as JSON")
+            p.add_argument("--time", action="store_true", help="print how long each step took")
+            p.add_argument(
+                "--fresh", action="store_true", help="measure and score again, ignoring cached results (with --time)"
+            )
     u = sub.add_parser("undo")
     u.add_argument("run_id")
     sub.add_parser("runs")
@@ -163,7 +168,16 @@ def _run_command(args: argparse.Namespace, service) -> None:
             print(f"\r{phase}: {done}/{total}   ", end="", file=sys.stderr, flush=True)
 
     try:
-        report = runner.run(rid, scope, dry_run=not args.apply, options=options, force=args.force, progress=progress)
+        report = runner.run(
+            rid,
+            scope,
+            dry_run=not args.apply,
+            options=options,
+            force=args.force,
+            progress=progress,
+            timing=args.time or None,
+            fresh=args.fresh,
+        )
     except Exception as e:
         service.store.update_run(rid, status="failed", error=str(e))
         raise

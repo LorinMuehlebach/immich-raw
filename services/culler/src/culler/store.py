@@ -54,6 +54,11 @@ MIGRATIONS = [
     CREATE TABLE picks (
         group_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, at TEXT NOT NULL, json TEXT NOT NULL)
     """,
+    # Aesthetic scores (features/aesthetic.py) of the photos they were asked about.
+    """
+    CREATE TABLE aesthetic (
+        asset_id TEXT PRIMARY KEY, model TEXT NOT NULL, thumbhash TEXT, score REAL NOT NULL)
+    """,
 ]
 
 GROUP_COLUMNS = ("frame_ids", "best_frame", "primary_id", "stacked", "state", "run_id")
@@ -133,11 +138,43 @@ class Store:
         emb = np.frombuffer(blob, dtype=np.float32).copy() if blob else None
         return Features.from_json(json.loads(rows[0]["json"]), emb)
 
+    def feature_key(self, asset_id: str) -> tuple[str, str | None] | None:
+        """The cache key and thumbhash the asset's features were stored with, if any."""
+        rows = self._q("SELECT cache_key, thumbhash FROM features WHERE asset_id = ?", (asset_id,))
+        return (rows[0]["cache_key"], rows[0]["thumbhash"]) if rows else None
+
     def put_features(self, f: Features, cache_key: str, thumbhash: str | None) -> None:
         blob = f.embedding.astype(np.float32).tobytes() if f.embedding is not None else None
         self._x(
             "INSERT OR REPLACE INTO features(asset_id, cache_key, thumbhash, json, embedding) VALUES(?, ?, ?, ?, ?)",
             (f.asset_id, cache_key, thumbhash, json.dumps(f.to_json()), blob),
+        )
+
+    def aesthetic(self, asset_id: str, model: str, thumbhash: str | None) -> float | None:
+        rows = self._q("SELECT * FROM aesthetic WHERE asset_id = ?", (asset_id,))
+        if not rows or rows[0]["model"] != model or rows[0]["thumbhash"] != thumbhash:
+            return None
+        return float(rows[0]["score"])
+
+    def forget_measurements(self, asset_ids: set[str] | list[str]) -> int:
+        """Drops the cached measurements and aesthetic scores of these photos, so the next run
+        measures them from scratch. Returns how many photos had any."""
+        ids = sorted(set(asset_ids))
+        forgotten: set[str] = set()
+        with self.transaction():
+            for i in range(0, len(ids), 500):
+                chunk = ids[i : i + 500]
+                marks = ",".join("?" * len(chunk))
+                for table in ("features", "aesthetic"):
+                    rows = self._db.execute(f"SELECT asset_id FROM {table} WHERE asset_id IN ({marks})", chunk)
+                    forgotten |= {r["asset_id"] for r in rows.fetchall()}
+                    self._db.execute(f"DELETE FROM {table} WHERE asset_id IN ({marks})", chunk)
+        return len(forgotten)
+
+    def put_aesthetic(self, asset_id: str, model: str, thumbhash: str | None, score: float) -> None:
+        self._x(
+            "INSERT OR REPLACE INTO aesthetic(asset_id, model, thumbhash, score) VALUES(?, ?, ?, ?)",
+            (asset_id, model, thumbhash, score),
         )
 
     # --- runs -------------------------------------------------------------------------------------------

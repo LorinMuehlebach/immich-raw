@@ -113,7 +113,7 @@
   let busyGroup = $state<string | null>(null);
   let cullError = $state<string | null>(null);
 
-  const groupIds = $derived([...new Set(Object.values(cull).map((i) => i.groupId))]);
+  const groupIds = $derived([...new Set(Object.values(cull).flatMap((i) => (i.groupId ? [i.groupId] : [])))]);
   const collapsedGroups = $derived(new Set(stacksCollapsed ? groupIds : []));
   let filter = $state<StripFilter>(normalizeFilter(readJson(FILTER_KEY)));
   /** The reject tags have been read: they, not the culler's verdict, say what is rejected. */

@@ -122,6 +122,24 @@ describe('metricRows', () => {
     expect(metricRows(info('A', 3, 'rejected', 'eyes', { faces: 3, closed: 1 })).at(-1)?.value).toBe('1 of 3 faces with eyes closed');
     expect(metricRows(info('A', 3, 'rejected', 'lighting', { evVsBest: -1.5 }))[1]?.value).toBe('−1.5 EV vs best');
   });
+
+  it("shows the aesthetic score, and a runner-up's gap to the best", () => {
+    expect(row(metricRows(info('A', 1, 'best', null, { aesthetic: 5.43, aestheticVsBest: 0 })), 'Aesthetic')?.value).toBe('5.4 of 10');
+    const runnerUp = info('A', 2, 'runner-up', null, { sharpPct: 98, evVsBest: 0, aesthetic: 5.1, aestheticVsBest: -0.33 });
+    expect(row(metricRows(runnerUp), 'Aesthetic')?.value).toBe('5.1 of 10 · −0.3 vs best');
+    expect(shortWhy(runnerUp)).toBe('runner-up · aesthetic −0.3');
+    expect(describeMetrics(runnerUp)).toContain('aesthetic −0.3 vs best');
+    expect(row(metricRows(info('A', 3, 'rejected', 'blur', { sharpPct: 50 })), 'Aesthetic')).toBeUndefined();
+  });
+
+  it('explains a photo auto select set aside', () => {
+    const dull = info('A', 1, 'rejected', 'uninteresting', { aesthetic: 4.12 });
+    expect(badgeFor(dull)?.label).toBe('Set aside: uninteresting');
+    expect(shortWhy(dull)).toBe('uninteresting · 4.1');
+    expect(describeMetrics(dull)).toEqual(['aesthetic 4.1 of 10: likely uninteresting']);
+    expect(row(metricRows(dull), 'Aesthetic')).toMatchObject({ value: '4.1 of 10', bad: true });
+    expect(describeRun({ groups: 1, photos: 5, rejected: { lighting: 1, uninteresting: 3 } })).toBe('1 stack from 5 photos · 4 set aside (1 lighting, 3 uninteresting)');
+  });
 });
 
 describe('people and smiles', () => {
@@ -161,6 +179,16 @@ describe('how open the eyes are', () => {
       bad: true,
     });
     expect(eyesOf({ faces: 3, closed: 1, eyesOpen: 60, eyesLeast: 5 })?.value).toBe('3 faces, eyes 60 % open (least 5 %), 1 closed');
+  });
+
+  it('says apart eyes shut while laughing', () => {
+    // One face, laughing with its eyes shut: no least (it isn't judged for half-blinks).
+    expect(eyesOf({ faces: 1, closed: 0, eyesOpen: 8, laughing: 1 })?.value).toBe('eyes 8 % open, laughing (not a blink)');
+    expect(eyesOf({ faces: 3, closed: 0, eyesOpen: 64, eyesLeast: 90, laughing: 1 })?.value).toBe(
+      '3 faces, eyes 64 % open (least 90 %), 1 laughing (not a blink)',
+    );
+    // Older results: the closed count without the openness.
+    expect(eyesOf({ faces: 2, closed: 0, laughing: 2 })?.value).toBe('2 faces, 2 laughing (not a blink)');
   });
 
   it('older results without the openness keep their wording', () => {

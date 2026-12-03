@@ -1,12 +1,13 @@
 // Takes the screenshots of the guides in docs/ (docs/images/<section>/<name>.jpg) on a test Immich
-// with the five seeded sample RAWs: the try-it demo (deploy/demo) or the e2e test Immich.
+// with the demo's eight RAWs (deploy/demo/fetch-photos.mjs): the try-it demo (deploy/demo).
 // Usage: node e2e/screenshots.mjs [section ...]      (default: all sections)
-//   sections: getting-started editing upright masks polygon workflow scopes copies export upscale dng stacking mobile
-//   IMMICH_URL (default http://127.0.0.1:8088); HEADED=1 shows the browser.
+//   sections: getting-started editing upright masks polygon workflow scopes copies export upscale dng stacking cull mobile readme
+//   IMMICH_URL (default http://127.0.0.1:8088); HEADED=1 shows the browser; BROWSER_CHANNEL=chromium
+//   on Linux (Edge by default).
 // - Needs internet once, for the AI mask and upscale models and the Fujifilm looks. They stay in
 //   the browser profile in e2e/out/screenshots-profile.
-// - stacking needs the culler and the demo's bursts (deploy/demo with --profile culler).
-// - It changes the instance: it resets fuji-xt5 (e2e/reset.mjs) and saves an edit of it, makes the
+// - stacking and cull need the culler and the demo's bursts (deploy/demo with --profile culler).
+// - It changes the instance: it resets venice-dawn (e2e/reset.mjs) and saves an edit of it, makes the
 //   albums "immich-raw samples" and "immich-raw bursts" if missing, and stacks the bursts and takes
 //   the stacks apart again.
 import { execFileSync } from 'node:child_process';
@@ -17,10 +18,16 @@ import { LR_PRESET } from '../packages/xmp/src/fixtures/preset.ts';
 
 const BASE = process.env.IMMICH_URL ?? 'http://127.0.0.1:8088';
 const OUT = 'docs/images';
+// The demo's photos (deploy/demo/fetch-photos.mjs), by the start of their file names.
+const DEMO_PHOTOS = ['venice-dawn', 'night-piazza', 'signal-hill', 'sky-on-fire', 'lighthouse', 'kitten', 'cat', 'fog-sunrise'];
 const LOGIN = { email: 'admin@example.com', password: 'raw-editor-e2e' };
 // --lang: Immich takes its date format from the browser's language, not from the locale setting.
-const ARGS = ['--enable-gpu', '--use-angle=d3d11', '--enable-unsafe-webgpu', '--lang=en-US'];
+// The GPU through Direct3D on Windows and Vulkan elsewhere; without it Chromium renders in software
+// (SwiftShader) and the editor is too slow for the timeouts below.
+const ANGLE = process.platform === 'win32' ? ['--use-angle=d3d11'] : ['--use-angle=vulkan', '--enable-features=Vulkan'];
+const ARGS = ['--enable-gpu', ...ANGLE, '--enable-unsafe-webgpu', '--lang=en-US'];
 const HEADLESS = !process.env.HEADED;
+const CHANNEL = process.env.BROWSER_CHANNEL ?? 'msedge';
 const SECTIONS = {
   'getting-started': gettingStarted,
   editing,
@@ -34,7 +41,9 @@ const SECTIONS = {
   upscale,
   dng,
   stacking,
+  cull,
   mobile,
+  readme,
 };
 const chosen = process.argv.slice(2);
 for (const s of chosen) if (!SECTIONS[s]) throw new Error(`unknown section "${s}"; the sections are: ${Object.keys(SECTIONS).join(' ')}`);
@@ -55,7 +64,7 @@ async function launch() {
   if (ctx) await ctx.close();
   page = undefined;
   ctx = await chromium.launchPersistentContext('e2e/out/screenshots-profile', {
-    channel: 'msedge',
+    channel: CHANNEL,
     headless: HEADLESS,
     args: ARGS,
     viewport: { width: 1600, height: 1000 },
@@ -69,8 +78,8 @@ async function launch() {
 // --- sections ---------------------------------------------------------------------------------------
 
 async function gettingStarted() {
-  const raw = await find('fuji-xt5');
-  execFileSync('node', ['e2e/reset.mjs', 'fuji-xt5'], { stdio: 'inherit', env: { ...process.env, IMMICH_URL: BASE } });
+  const raw = await find('venice-dawn');
+  execFileSync('node', ['e2e/reset.mjs', 'venice-dawn'], { stdio: 'inherit', env: { ...process.env, IMMICH_URL: BASE } });
   // Immich's viewer with the Edit RAW button, outlined.
   await newPage();
   await page.goto(`${BASE}/photos/${raw.id}`);
@@ -101,9 +110,9 @@ async function gettingStarted() {
 }
 
 async function editing() {
-  const fuji = await find('fuji-xt5');
+  const main = await find('venice-dawn');
   // A film look, downloading the looks when they aren't in the browser yet.
-  await openEditor(fuji);
+  await openEditor(main);
   const profile = page.locator('aside.side .line:has(.lbl:text-is("Profile")) select');
   await profile.selectOption('fuji-classic-chrome');
   await page.waitForTimeout(800);
@@ -114,26 +123,26 @@ async function editing() {
   await settle(1500);
   await shot('editing', 'profile');
 
-  await openEditor(fuji);
+  await openEditor(main);
   const curve = await openPanel('Tone Curve');
   await curve.getByRole('button', { name: 'RGB', exact: true }).click();
   await ed(() => globalThis.__editor.setCurvePoints('master', [[0, 0], [64, 46], [192, 212], [255, 255]], true));
   await settle();
   await shot('editing', 'tone-curve');
 
-  // The colour checker shows the colour bands best.
-  await openEditor(await find('nikon-z7'));
+  // The sunset: orange clouds in a blue sky.
+  await openEditor(await find('sky-on-fire'));
   const mixer = await openPanel('Color Mixer');
   await mixer.locator('.tabs button', { hasText: 'Saturation' }).first().click();
   await setIn(mixer, 'Orange', 40);
   await setIn(mixer, 'Blue', -40);
   await mixer.getByRole('button', { name: 'Targeted adjustment' }).click();
-  await page.mouse.move(...(await at(0.615, 0.72)));
+  await page.mouse.move(...(await at(0.6, 0.385)));
   await settle();
   await shot('editing', 'color-mixer', undefined, { keepMouse: true });
   await page.keyboard.press('Escape');
 
-  await openEditor(fuji);
+  await openEditor(main);
   await openPanel('Color Grading');
   await ed(() => {
     const e = globalThis.__editor;
@@ -143,17 +152,17 @@ async function editing() {
   await settle();
   await shot('editing', 'color-grading');
 
-  // Detail at 100 %, on the roof window.
-  await openEditor(fuji);
+  // Detail at 100 %, on a window box with flowers.
+  await openEditor(main);
   await ed(() => globalThis.__editor.applyPatch({ detail: { sharpenAmount: 70, nrLuminance: 20 } }, 'Detail'));
   await openPanel('Detail');
   await page.waitForFunction(() => globalThis.__editor.fullStatus === 'ready', null, { timeout: 180000 });
-  await page.mouse.dblclick(...(await at(0.678, 0.628)));
+  await page.mouse.dblclick(...(await at(0.42, 0.19)));
   await settle(1500);
   await shot('editing', 'detail');
 
-  // The Leica's DNG carries its own lens correction: the dark corners go.
-  await openEditor(await find('leica-q2'));
+  // Lensfun's profile of the Canon kit zoom: the dark corners and the distortion go.
+  await openEditor(await find('signal-hill'));
   await page.waitForFunction(() => !globalThis.__editor.lensInfo.searching, null, { timeout: 30000 });
   await ed(() => {
     const e = globalThis.__editor;
@@ -164,19 +173,19 @@ async function editing() {
   await settle();
   await shot('editing', 'lens');
 
-  await openEditor(fuji);
-  await ed(() => globalThis.__editor.applyPatch({ transform: { vertical: -25 } }, 'Transform'));
+  await openEditor(main);
+  await ed(() => globalThis.__editor.applyPatch({ transform: { vertical: -12 } }, 'Transform'));
   await openPanel('Transform');
   await settle();
   await shot('editing', 'transform');
 
-  await openEditor(fuji);
+  await openEditor(main);
   await ed(() => globalThis.__editor.applyPatch({ effects: { vignetteAmount: -45, grainAmount: 35 } }, 'Effects'));
   await openPanel('Effects');
   await settle();
   await shot('editing', 'effects');
 
-  await openEditor(fuji);
+  await openEditor(main);
   await page.keyboard.press('r');
   await ed(() => globalThis.__editor.setAspect('1:1'));
   await page.locator('input[aria-label="Angle"]').fill('3');
@@ -185,39 +194,34 @@ async function editing() {
   await page.keyboard.press('Enter');
 }
 
-/** A polygon mask (in the masks guide): the solar panels on the roof, clicked corner by corner. */
+/** A polygon mask (in the masks guide): the passage under the arch, clicked corner by corner. */
 async function polygon() {
-  await openEditor(await find('fuji-xt5'));
+  await openEditor(await find('venice-dawn'));
   await page.keyboard.press('Shift+W');
   await page.waitForTimeout(300);
   await page.keyboard.press('Shift+K');
-  for (const p of [[0.566, 0.311], [0.999, 0.299], [0.999, 0.79], [0.829, 0.751], [0.68, 0.707], [0.52, 0.726]]) {
+  for (const p of [[0.588, 0.575], [0.588, 0.37], [0.615, 0.305], [0.668, 0.272], [0.722, 0.305], [0.75, 0.37], [0.75, 0.575]]) {
     await page.mouse.click(...(await at(...p)));
     await page.waitForTimeout(100);
   }
   await page.keyboard.press('Enter');
-  await setSlider('Exposure', -0.5);
-  await setSlider('Dehaze', 30);
+  await setSlider('Exposure', 0.8);
+  await setSlider('Shadows', 40);
   await blur();
   await page.keyboard.press('o');
   await settle();
   await shot('masks', 'polygon');
 }
 
-/** Guided Upright (in the editing guide): guides along the house's downpipe and gable. */
+/** Guided Upright (in the editing guide): guides along the house's left corner and the arch's pillar. */
 async function upright() {
-  await openEditor(await find('fuji-xt5'));
-  // Edges that are vertical with the Transform screenshot's correction (Vertical -25), found
-  // there and kept in the mask frame, so the guides lie on them in the uncorrected photo.
-  await ed(() => globalThis.__editor.applyPatch({ transform: { vertical: -25 } }, 'Transform'));
+  await openEditor(await find('venice-dawn'));
   await settle();
   const guides = await ed(() => {
     const e = globalThis.__editor;
-    const seg = (x, y0, y1) => [...e.viewToMask(x, y0), ...e.viewToMask(x, y1)];
-    return [seg(0.7565, 0.78, 0.965), seg(0.2585, 0.41, 0.58)];
+    const seg = (x0, y0, x1, y1) => [...e.viewToMask(x0, y0), ...e.viewToMask(x1, y1)];
+    return [seg(0.193, 0.13, 0.195, 0.56), seg(0.771, 0.3, 0.768, 0.56)];
   });
-  await ed(() => globalThis.__editor.applyPatch({ transform: { vertical: 0 } }, 'Transform'));
-  await settle();
   await openPanel('Transform');
   await page.keyboard.press('Shift+T');
   await ed((gs) => {
@@ -229,17 +233,17 @@ async function upright() {
 }
 
 async function masks() {
-  const fuji = await find('fuji-xt5');
-  await openEditor(fuji);
+  const main = await find('venice-dawn');
+  await openEditor(main);
   await page.keyboard.press('Shift+W');
   await page.waitForTimeout(300);
   // A function: the browser restarts now and then (openEditor), and with it the page.
   const masking = () => page.locator('aside.side section', { has: page.locator('.toggle', { hasText: 'Masking' }) });
   const maskSettings = () => masking().locator('[role="group"][aria-label="Mask settings"]');
 
-  // A linear gradient over the sky, darker and cooler; O shows the overlay again after the sliders.
+  // A linear gradient over the square, darker and cooler; O shows the overlay again after the sliders.
   await page.keyboard.press('m');
-  await drag([0.5, 0.05], [0.5, 0.42]);
+  await drag([0.5, 0.98], [0.5, 0.62]);
   await setSlider('Exposure', -0.6);
   await setSlider('Temp', -12);
   await blur();
@@ -248,7 +252,8 @@ async function masks() {
   await shot('masks', 'linear');
 
   await page.keyboard.press('Shift+M');
-  await drag([0.42, 0.42], [0.56, 0.62]);
+  // A radial gradient around the arch.
+  await drag([0.668, 0.42], [0.79, 0.62]);
   await setSlider('Exposure', 0.5);
   await blur();
   await page.keyboard.press('o');
@@ -265,7 +270,7 @@ async function masks() {
   await page.keyboard.press('k');
   await ed(() => globalThis.__editor.masking.setBrush({ size: 40, feather: 60, flow: 100, density: 100 }));
   const path = [];
-  for (let i = 0; i <= 30; i++) path.push(await at(0.36 + 0.3 * (i / 30), 0.8 - 0.06 * Math.sin((i / 30) * Math.PI)));
+  for (let i = 0; i <= 30; i++) path.push(await at(0.25 + 0.3 * (i / 30), 0.5 - 0.04 * Math.sin((i / 30) * Math.PI)));
   await page.mouse.move(...path[0]);
   await page.mouse.down();
   for (const p of path) await page.mouse.move(...p);
@@ -276,14 +281,14 @@ async function masks() {
   await settle();
   await shot('masks', 'brush');
 
-  // A colour range: a click on the red roof tiles.
+  // A colour range: a click on the orange wall.
   await masking().locator('.create button', { hasText: /^Color$/ }).click();
-  await page.mouse.click(...(await at(0.45, 0.53)));
+  await page.mouse.click(...(await at(0.3, 0.25)));
   await settle();
   await shot('masks', 'color-range');
 
-  // AI masks on the Leica's river scene.
-  await openEditor(await find('leica-q2'));
+  // AI masks on the lighthouse: sky, sea and the tower.
+  await openEditor(await find('lighthouse'));
   await page.keyboard.press('Shift+W');
   await page.waitForTimeout(300);
   const ai = (label) => masking().locator('.create.ai button', { hasText: label });
@@ -299,7 +304,7 @@ async function masks() {
   await shot('masks', 'ai-landscape');
 
   await ai('Objects').click();
-  await drag([0.29, 0.41], [0.76, 0.69]);
+  await drag([0.29, 0.07], [0.47, 0.66]);
   await aiDone();
   await shot('masks', 'ai-objects');
 
@@ -310,9 +315,8 @@ async function masks() {
 
 /** The waveform and the vectorscope (in the workflow guide). */
 async function scopes() {
-  // The colour checker shows them best: its patches are flat bars in the waveform and points of
-  // their own hue in the vectorscope.
-  await openEditor(await find('nikon-z7'));
+  // The sunset: the sky's gradient in the waveform, its orange and blue in the vectorscope.
+  await openEditor(await find('sky-on-fire'));
   await page.getByRole('button', { name: 'Auto', exact: true }).click();
   await setSlider('Vibrance', 30);
   await blur();
@@ -329,7 +333,7 @@ async function scopes() {
 
 /** Virtual copies (in the workflow guide): a black-and-white copy and the menu. */
 async function copies() {
-  await openEditor(await find('fuji-xt5'), { reset: false });
+  await openEditor(await find('venice-dawn'), { reset: false });
   // A copy for the picture, deleted again afterwards.
   await ed(() => globalThis.__editor.newVirtualCopy());
   await page.waitForFunction(() => !!globalThis.__editor.copyId);
@@ -345,10 +349,10 @@ async function copies() {
 }
 
 async function workflow() {
-  const fuji = await find('fuji-xt5');
+  const main = await find('venice-dawn');
   const samples = await sampleAlbum();
   // A clean start: no snapshots stored on the RAW (e2e/reset.mjs leaves them), no presets in the browser.
-  const cleared = await ctx.request.delete(`${BASE}/api/assets/${fuji.id}/metadata/raw-editor.history`);
+  const cleared = await ctx.request.delete(`${BASE}/api/assets/${main.id}/metadata/raw-editor.history`);
   if (!cleared.ok() && cleared.status() !== 404) console.log(`snapshots not cleared: ${cleared.status()}`);
   await newPage();
   await page.goto(`${BASE}/api/server/ping`);
@@ -356,7 +360,7 @@ async function workflow() {
     const r = indexedDB.deleteDatabase('raw-editor');
     r.onsuccess = r.onerror = r.onblocked = () => done();
   }));
-  await openEditor(fuji, { context: `album:${samples}` });
+  await openEditor(main, { context: `album:${samples}` });
   await page.getByRole('button', { name: 'Auto', exact: true }).click();
   await setSlider('Vibrance', 25);
   await setSlider('Clarity', 15);
@@ -366,7 +370,7 @@ async function workflow() {
   await shot('workflow', 'before-after');
   await page.keyboard.press('Backslash');
 
-  await setSlider('Exposure', 1.6);
+  await setSlider('Exposure', 1.0);
   await blur();
   await page.keyboard.press('j');
   await settle();
@@ -402,9 +406,9 @@ async function workflow() {
 }
 
 async function exporting() {
-  const fuji = await find('fuji-xt5');
+  const main = await find('venice-dawn');
   const samples = await sampleAlbum();
-  await openEditor(fuji, { context: `album:${samples}`, reset: false });
+  await openEditor(main, { context: `album:${samples}`, reset: false });
   await shot('export', 'panel', await openLeft('Export'));
 
   await page.getByRole('button', { name: 'Export settings' }).click();
@@ -451,8 +455,8 @@ async function exporting() {
 }
 
 async function upscale() {
-  await openEditor(await find('fuji-xt5'), { reset: false });
-  await upscalePreview(0.678, 0.628);
+  await openEditor(await find('venice-dawn'), { reset: false });
+  await upscalePreview(0.42, 0.19);
   await shot('upscale', 'preview');
   const panel = page.locator('aside.left section', { has: page.locator('.toggle', { hasText: 'AI Upscale' }) });
   await panel.scrollIntoViewIfNeeded();
@@ -461,7 +465,7 @@ async function upscale() {
 }
 
 async function dng() {
-  await openEditor(await find('fuji-xt5'), { reset: false });
+  await openEditor(await find('venice-dawn'), { reset: false });
   await page.getByRole('button', { name: 'Convert to DNG…' }).click();
   await page.locator('input[name="dng-mode"]').first().check();
   await page.getByRole('button', { name: 'Create DNG' }).click();
@@ -481,36 +485,6 @@ async function stacking() {
   const albumId = await albumOf('immich-raw bursts', bursts.map((a) => a.id));
   const first = bursts.find((a) => a.originalFileName === 'burst_a0.dng');
   await undoCullerRuns(); // in case an earlier run stopped half-way
-
-  // Immich: every burst selected, then the cull view with Auto cull.
-  await newPage();
-  await page.goto(`${BASE}/albums/${albumId}`);
-  const thumbs = page.locator('[data-thumbnail-focus-container]');
-  await thumbs.nth(3).waitFor({ timeout: 60000 });
-  await thumbs.first().hover();
-  await thumbs.first().locator('[role="checkbox"]').click();
-  await page.keyboard.press('Control+a');
-  const cull = page.locator('[data-immich-plugin="immich-raw:review"]');
-  await cull.waitFor({ timeout: 15000 });
-  await page.waitForTimeout(1000);
-  const [cullPage] = await Promise.all([ctx.waitForEvent('page'), cull.click({ modifiers: ['Shift'] })]);
-  // The cull view: Auto cull, then a stack open in its column (the second shot, ↓).
-  const autoCull = cullPage.getByRole('button', { name: '✦ Auto cull' });
-  await autoCull.click({ timeout: 60000 });
-  await cullPage.waitForFunction(() => /Auto cull:/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 300000 });
-  await cullPage.locator('.cell.pile').first().click();
-  await cullPage.keyboard.press('ArrowDown');
-  await cullPage.waitForTimeout(2000);
-  await cullPage.screenshot({ path: imagePath('stacking', 'cull-view'), type: 'jpeg', quality: 85 });
-  console.log(`wrote ${imagePath('stacking', 'cull-view')}`);
-  // Back as it was, for the editor's Auto-stack… below.
-  const undo = cullPage.getByRole('button', { name: 'Undo', exact: true });
-  if (await undo.count()) {
-    await undo.click();
-    await cullPage.waitForFunction(() => /Undone/.test(document.querySelector('.notice')?.textContent ?? ''), null, { timeout: 120000 });
-  }
-  await cullPage.close();
-
   // The editor: Auto-stack… on the album, then the stacks in the filmstrip.
   await openEditor(first, { context: `album:${albumId}`, reset: false });
   await page.getByRole('button', { name: 'Auto-stack…' }).click();
@@ -547,6 +521,153 @@ async function stacking() {
   await undoCullerRuns();
 }
 
+async function cull() {
+  const health = await ctx.request.get(`${BASE}/immich-raw/culler/api/v1/health`).catch(() => null);
+  const bursts = ((await api('POST', '/search/metadata', { originalFileName: 'burst_', size: 50 }))?.assets?.items ?? []).filter((a) => !a.isTrashed);
+  if (!health?.ok() || bursts.length < 12) {
+    console.log('skipped: needs the culler and the demo bursts (deploy/demo with --profile culler)');
+    return;
+  }
+  // The bursts and the demo's photos: stacks and single photos.
+  const samples = [];
+  for (const part of DEMO_PHOTOS) samples.push(await find(part));
+  const albumId = await albumOf('immich-raw cull', [...bursts, ...samples].map((a) => a.id));
+  await undoCullerRuns(); // the photos as uploaded
+
+  // Immich: the album's photos selected, the cull button outlined.
+  await newPage();
+  await page.goto(`${BASE}/albums/${albumId}`);
+  const thumbs = page.locator('[data-thumbnail-focus-container]');
+  await thumbs.nth(3).waitFor({ timeout: 60000 });
+  await thumbs.first().hover();
+  await thumbs.first().locator('[role="checkbox"]').click();
+  await page.keyboard.press('Control+a');
+  const button = '[data-immich-plugin="immich-raw:review"]';
+  await page.locator(button).waitFor({ timeout: 15000 });
+  // Down to the bursts' day, a row of photos under the selection bar.
+  await page.mouse.move(800, 500);
+  for (let k = 0; k < 12; k++) {
+    await page.mouse.wheel(0, 4000);
+    await page.waitForTimeout(400);
+  }
+  await page.waitForTimeout(2500);
+  await page.addStyleTag({ content: `${button}{outline:4px solid #ff3b30 !important;outline-offset:2px;border-radius:9999px}` });
+  await shot('cull', 'immich-select', undefined, { clip: { x: 0, y: 0, width: 1600, height: 700 } });
+  const immich = page;
+  const [cullPage] = await Promise.all([ctx.waitForEvent('page'), page.locator(button).click({ modifiers: ['Shift'] })]);
+  page = cullPage;
+  page.on('pageerror', (e) => errors.push(e.message));
+  await immich.close();
+  await page.setViewportSize({ width: 1800, height: 1000 }); // the header on one line
+
+  // From scratch: no stacks or verdicts of earlier runs, nothing measured.
+  await page.locator('.cell img').first().waitFor({ timeout: 60000 });
+  for (const name of ['Remove AI stacks', 'Remove Auto cull data']) {
+    const remove = page.getByRole('button', { name });
+    if (!(await remove.count())) continue;
+    await remove.click();
+    await page.locator('[role="alertdialog"]').getByRole('button', { name }).click();
+    await page.locator('[role="alertdialog"]').waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
+    await page.waitForFunction(() => !document.querySelector('.bar .progress'), null, { timeout: 300000 });
+    console.log(`reset: ${await page.locator('.notice').textContent().catch(() => '')}`);
+  }
+  // The page keeps showing the removed stacks until it loads again.
+  await page.reload();
+  await page.locator('.cell img').first().waitFor({ timeout: 60000 });
+
+  await page.waitForTimeout(3000);
+
+  // Auto cull's options.
+  await page.getByRole('button', { name: 'Auto cull options' }).click();
+  const options = page.locator('.options[role="dialog"]');
+  await options.waitFor();
+  const box = await options.boundingBox();
+  const x = Math.max(0, box.x - 340);
+  await shot('cull', 'options', undefined, { clip: { x, y: 0, width: Math.min(1800 - x, box.width + 680), height: box.y + box.height + 16 } });
+  // Shots taken out of a stack on earlier runs of this instance are stacked again.
+  await options.getByLabel('Also restack shots taken out of a stack').check();
+  await page.getByRole('button', { name: 'Auto cull options' }).click();
+
+  // Auto cull, then its preview.
+  await page.getByRole('button', { name: '✦ Auto cull' }).click();
+  await page.locator('[aria-label="Auto cull preview"]').waitFor({ timeout: 900000 });
+  await page.waitForTimeout(3000);
+  await shot('cull', 'preview');
+
+  // A stack in the loupe: its column on the left, its second shot on show, the histogram.
+  await page.keyboard.press('Home');
+  await page.locator('.cell.pile').first().click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press(' ');
+  await page.locator('.histo').waitFor({ timeout: 30000 });
+  await page.waitForTimeout(2500);
+  await shot('cull', 'loupe');
+
+  // The shot set aside for its lighting, with J's clipping.
+  const lighting = page.locator('.stackcol .shot', { hasText: '☀' });
+  if (await lighting.count()) {
+    await lighting.first().click();
+    await page.keyboard.press('j');
+    await page.waitForTimeout(2500);
+    await shot('cull', 'clipping');
+    await page.keyboard.press('j');
+    await page.keyboard.press('ArrowUp');
+  }
+
+  // Compare: the best on the left, a shot set aside on the right, with the analysis of both.
+  await page.keyboard.press('c');
+  await page.locator('.analysis').nth(1).waitFor({ timeout: 30000 });
+  for (let k = 0; k < 6 && !(await page.locator('.pane .analysis dd.bad').count()); k++) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(300);
+  }
+  await page.waitForTimeout(2500);
+  await shot('cull', 'compare');
+
+  // Zoomed in on both, at the same spot.
+  await page.locator('.pane .frame').first().click({ position: { x: 300, y: 200 } });
+  await page.waitForTimeout(4000);
+  await shot('cull', 'zoom', undefined, { keepMouse: true });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('g');
+
+  // Open stacks: every shot in the grid.
+  await page.keyboard.press('s');
+  await page.waitForTimeout(2500);
+  await shot('cull', 'open-stacks');
+  await page.keyboard.press('s');
+
+  // Marked for deletion, when Auto cull marked any.
+  const marked = page.locator('nav.filters button', { hasText: 'Marked for deletion' });
+  if (await marked.isEnabled()) {
+    await marked.click();
+    await page.waitForTimeout(2500);
+    await shot('cull', 'marked');
+  } else console.log('nothing marked for deletion: cull/marked not written');
+  const setAside = page.locator('nav.filters button', { hasText: 'Set aside by AI' });
+  if (await setAside.isEnabled()) {
+    await setAside.click();
+    await page.waitForTimeout(2500);
+    await shot('cull', 'set-aside');
+  }
+  await page.locator('nav.filters button', { hasText: 'All' }).first().click();
+
+  // Stacking by hand: two single photos chosen.
+  const singles = page.locator('.cell:not(.stacked)');
+  if ((await singles.count()) >= 2) {
+    await singles.nth(0).click();
+    await singles.nth(1).click({ modifiers: ['Control'] });
+    await page.waitForTimeout(1500);
+    await shot('cull', 'chosen');
+    await page.keyboard.press('Escape');
+  }
+
+  // Nothing goes to Immich: the preview is discarded.
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.waitForTimeout(2000);
+}
+
 /** Undoes every applied culler run, newest first (the culler only allows that order). */
 async function undoCullerRuns() {
   const culler = `${BASE}/immich-raw/culler/api/v1`;
@@ -565,9 +686,71 @@ async function undoCullerRuns() {
   }
 }
 
+/**
+ * The README's pictures (docs/images/readme): each on another photo, cropped to the photo and the
+ * panel on the right, so that they look different side by side.
+ */
+async function readme() {
+  const TILE = { x: 232, y: 48, width: 1368, height: 852 };
+  // The first picture: the whole editor.
+  await openEditor(await find('signal-hill'));
+  await page.getByRole('button', { name: 'Auto', exact: true }).click();
+  await setSlider('Vibrance', 25);
+  await setSlider('Clarity', 15);
+  await setSlider('Dehaze', 10);
+  await settle(1500);
+  await shot('readme', 'editor');
+
+  // A film look on the Fujifilm's foggy sunrise.
+  await openEditor(await find('fog-sunrise'));
+  await page.getByRole('button', { name: 'Auto', exact: true }).click();
+  const profile = page.locator('aside.side .line:has(.lbl:text-is("Profile")) select');
+  await profile.selectOption('fuji-classic-chrome');
+  await page.waitForTimeout(800);
+  const ask = page.getByRole('alertdialog');
+  if (await ask.count()) await ask.getByRole('button', { name: 'Download', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('option[value="fuji-classic-chrome"]')?.textContent?.includes('download'), null, { timeout: 180000 });
+  if ((await profile.inputValue()) !== 'fuji-classic-chrome') await profile.selectOption('fuji-classic-chrome');
+  await setSlider('Vibrance', 20);
+  await blur();
+  await settle(1500);
+  await shot('readme', 'film-look', page, { clip: TILE });
+
+  // The AI sky mask on the lighthouse, darker and bluer.
+  await openEditor(await find('lighthouse'));
+  await page.keyboard.press('Shift+W');
+  await page.waitForTimeout(300);
+  const masking = page.locator('aside.side section', { has: page.locator('.toggle', { hasText: 'Masking' }) });
+  await masking.locator('.create.ai button', { hasText: 'Sky' }).click();
+  await aiDone();
+  await setSlider('Exposure', -0.7);
+  await setSlider('Temp', -15);
+  await blur();
+  await settle(1200);
+  await shot('readme', 'sky-mask', page, { clip: TILE });
+
+  // The night piazza: brighter, shadows up, the lamps' highlights down.
+  await openEditor(await find('night-piazza'));
+  await setSlider('Exposure', 0.8);
+  await setSlider('Highlights', -70);
+  await setSlider('Shadows', 60);
+  await setSlider('Vibrance', 25);
+  await blur();
+  await settle(1500);
+  await shot('readme', 'night', page, { clip: TILE });
+
+  // AI Upscale on the kitten's eye and the fur below it.
+  await openEditor(await find('kitten'));
+  await page.getByRole('button', { name: 'Auto', exact: true }).click();
+  await blur();
+  await upscalePreview(0.45, 0.7);
+  await shot('readme', 'upscale', page, { clip: TILE });
+  await page.getByRole('button', { name: 'Hide preview' }).click();
+}
+
 async function mobile() {
-  const fuji = await find('fuji-xt5');
-  const browser = await chromium.launch({ channel: 'msedge', headless: HEADLESS, args: ARGS });
+  const main = await find('venice-dawn');
+  const browser = await chromium.launch({ channel: CHANNEL, headless: HEADLESS, args: ARGS });
   const devices = [
     { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 },
     { name: 'tablet', viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1 },
@@ -578,7 +761,7 @@ async function mobile() {
     await context.request.post(`${BASE}/api/auth/login`, { data: LOGIN });
     const p = await context.newPage();
     p.on('pageerror', (e) => errors.push(e.message));
-    await p.goto(`${BASE}/immich-raw/?asset=${fuji.id}`);
+    await p.goto(`${BASE}/immich-raw/?asset=${main.id}`);
     await p.locator('.frame:not(.hidden) canvas').waitFor({ timeout: 120000 });
     await p.waitForTimeout(2500);
     console.log(`${d.name}: coarse pointer ${await p.evaluate(() => matchMedia('(pointer: coarse)').matches)}`);
@@ -612,7 +795,7 @@ async function api(method, path, data) {
 /** The seeded RAW whose file name contains `part`. */
 async function find(part) {
   const found = await api('POST', '/search/metadata', { originalFileName: part, size: 50 });
-  const raw = (found?.assets?.items ?? []).find((a) => /\.(arw|nef|cr3|raf|dng)$/i.test(a.originalFileName) && !a.isTrashed);
+  const raw = (found?.assets?.items ?? []).find((a) => /\.(arw|nef|cr2|cr3|raf|dng)$/i.test(a.originalFileName) && !a.isTrashed);
   if (!raw) throw new Error(`no seeded RAW matching "${part}": use the demo (deploy/demo) or node e2e/seed.mjs <samples>`);
   return raw;
 }
@@ -629,7 +812,7 @@ async function albumOf(name, ids) {
 
 async function sampleAlbum() {
   const ids = [];
-  for (const part of ['canon-r5', 'fuji-xt5', 'leica-q2', 'nikon-z7', 'sony-a7rv']) ids.push((await find(part)).id);
+  for (const part of DEMO_PHOTOS) ids.push((await find(part)).id);
   return albumOf('immich-raw samples', ids);
 }
 
@@ -642,6 +825,8 @@ async function newPage() {
 
 async function ready() {
   await page.locator('.frame:not(.hidden) canvas').waitFor({ timeout: 120000 });
+  // The full-size decode keeps the page busy for a while: clicks before it is done time out.
+  await page.waitForFunction(() => !globalThis.__editor || globalThis.__editor.fullStatus === 'ready', null, { timeout: 180000 }).catch(() => console.log('full-size photo not ready after 3 min'));
   await page.waitForTimeout(1500);
 }
 

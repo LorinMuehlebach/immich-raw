@@ -30,15 +30,23 @@ The filmstrip groups each stack's RAWs, best first, with a coloured line under t
 
 **Auto-stack…** in the filmstrip runs the culler on the album the editor was opened from, or else
 on the day of the photo. **Preview** shows what it would do (a dry run), **Apply** does it, **Undo
-last run** takes it back. Its checkboxes choose what the run takes into account; the browser
+last run** takes it back. Its choices set what the run takes into account; the browser
 remembers them.
+- **Stack shots alike from** (a slider, 0.80–0.98, default 0.92): how alike two shots must look to
+  go in one stack. Higher stacks only near-identical shots; lower also the same scene from another
+  angle.
 - **People's exposure counts most:** the faces, or else the people, before the rest of the photo.
+- **Faster: RAW exposure from Immich's preview:** the RAW files aren't downloaded (about 1.5 s less
+  per RAW). Less exact: a darker or brighter shot can look normal, RAW brackets aren't found
+  ([what changes](culler.md#faster-without-the-raw-files)).
 - **Find people without a visible face.**
 - **Prefer the most smiles.**
 - **Set aside closed eyes** (also half-blinks).
 - **Keep exposure brackets together:** a stack of their own, none of them set aside.
 - **One stack per moment:** a new pose after a pause gets a stack of its own; a re-take of the same
   pose stays.
+- **Aesthetic score (TOPIQ) helps pick the best:** off is faster on a small server (about 1.7 s a
+  photo the first time); the best is then picked on exposure, sharpness, eyes and smiles alone.
 
 **Your picks** at the bottom of the panel shows up once you chose another best than the culler (★ on
 another photo, or a shot put in front in Immich). It says how often, and suggests settings that would

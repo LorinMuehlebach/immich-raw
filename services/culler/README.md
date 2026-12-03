@@ -17,13 +17,25 @@ uv run ruff check src tests && uv run ruff format src tests
 CULLER_MODELS_DIR=<dir> uv run python -m culler fetch-models   # CLIP, YuNet, MediaPipe (~370 MB)
 ```
 
+TOPIQ's aesthetic model (`topiq_iaa.onnx`) isn't downloaded by `fetch-models`: the Docker build
+exports it from pyiqa's weights with PyTorch. To have it outside Docker, in an environment with
+`torch`, `pyiqa==0.1.16` and `onnxscript`:
+
+```sh
+python scripts/export_topiq.py cfanet_iaa_ava_res50-3cd62bb3.pth <models dir>/topiq_iaa.onnx
+```
+
+The weights are at
+`https://huggingface.co/chaofengc/IQA-PyTorch-Weights/resolve/main/cfanet_iaa_ava_res50-3cd62bb3.pth`.
+Without the file the culler runs as before, without the aesthetic score.
+
 To run it against the test Immich, see [e2e/README.md](../../e2e/README.md#the-culler).
 
 Layout of `src/culler/`:
 
 - **Measuring:** `features/` — exposure (on the RAW file for RAWs; photo, faces and people apart),
   sharpness (eyes, animal or photo), faces with eyes and smiles, people and animals (`people.py`), CLIP
-  embedding.
+  embedding, and TOPIQ's aesthetic score (`aesthetic.py`, only for the shots that pass every check).
 - **Deciding (pure, tested on their own):**
   - `frames.py`: captures;
   - `brackets.py`: exposure brackets;
@@ -36,6 +48,7 @@ Layout of `src/culler/`:
   - `executor.py` applies the changes;
   - `runner.py` runs everything in order;
   - `store.py` is the SQLite state in `/data`.
+  - `timing.py`: how long each step took (`culler run --time`, `CULLER_TIMING`).
 - **Serving:**
   - `api.py`, `auth.py`: the HTTP API, behind the proxy at `/immich-raw/culler/`;
   - `watcher.py`: new uploads;

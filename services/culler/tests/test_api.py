@@ -45,6 +45,7 @@ def client(tmp_path):
     auth = Authenticator("http://immich", lambda: service.owner_id, transport=httpx.MockTransport(immich_users))
     with TestClient(create_app(service, auth)) as c:
         c.immich = immich
+        c.service = service
         yield c
     service.stop()
 
@@ -163,6 +164,51 @@ def test_ungroup_takes_a_stack_apart_for_good(client):
     assert client.immich.stack_id_of("a0") is not None
 
 
+def test_release_takes_every_stack_apart_and_a_later_run_may_stack_again(client):
+    day = {"kind": "day", "date": "2024-05-01"}
+
+    def start(body: dict) -> dict:
+        return wait(client, client.post(f"{BASE}/runs", json=body, cookies=OWNER, headers=WRITE).json()["runId"])
+
+    start({"scope": day, "dryRun": False})
+    assert client.immich.stacks and any(t.startswith("Culling/") for t in client.immich.tags_of("a2"))
+    # The photos of one stack are enough: the culler takes in the rest of its stacks too.
+    released = start({"scope": {"kind": "assets", "ids": list(SPECS)}, "dryRun": False, "release": True})
+    assert released["status"] == "done"
+    assert not client.immich.stacks
+    assert not any(t.startswith("Culling/") for a in SPECS for t in client.immich.tags_of(a))
+    assert client.post(f"{BASE}/assets/lookup", json={"ids": list(SPECS)}, cookies=OWNER).json()["items"] == {}
+    # Not "for good": the next run stacks them again.
+    start({"scope": day, "dryRun": False})
+    assert client.immich.stack_id_of("a0") is not None and client.immich.stack_id_of("b0") is not None
+    bad = client.post(
+        f"{BASE}/runs",
+        json={"scope": day, "dryRun": False, "release": True, "force": True},
+        cookies=OWNER,
+        headers=WRITE,
+    )
+    assert bad.status_code == 400
+
+
+def test_release_can_be_undone(client):
+    day = {"kind": "day", "date": "2024-05-01"}
+    first = wait(
+        client,
+        client.post(f"{BASE}/runs", json={"scope": day, "dryRun": False}, cookies=OWNER, headers=WRITE).json()["runId"],
+    )
+    before = {a: client.immich.stack_id_of(a) is not None for a in SPECS}
+    rel = wait(
+        client,
+        client.post(
+            f"{BASE}/runs", json={"scope": day, "dryRun": False, "release": True}, cookies=OWNER, headers=WRITE
+        ).json()["runId"],
+    )
+    assert not client.immich.stacks
+    wait(client, client.post(f"{BASE}/runs/{rel['id']}/undo", cookies=OWNER, headers=WRITE).json()["runId"])
+    assert {a: client.immich.stack_id_of(a) is not None for a in SPECS} == before
+    assert first["status"] == "done"
+
+
 def test_a_forced_preview_is_applied_with_force(client):
     day = {"kind": "day", "date": "2024-05-01"}
 
@@ -202,3 +248,42 @@ def test_webhook_needs_the_secret(client):
     assert client.post(f"{BASE}/hooks/immich", json={}, headers={"X-Culler-Secret": "nope"}).status_code == 404
     payload = {"trigger": "AssetCreate", "data": {"asset": {"id": "x", "ownerId": "owner"}}}
     assert client.post(f"{BASE}/hooks/immich", json=payload, headers={"X-Culler-Secret": "s3cret"}).status_code == 204
+
+
+def test_a_run_lists_the_photos_measured_so_far(client):
+    rid = client.post(
+        f"{BASE}/runs",
+        json={"scope": {"kind": "day", "date": "2024-05-01"}, "dryRun": True},
+        cookies=OWNER,
+        headers=WRITE,
+    ).json()["runId"]
+    done = wait(client, rid)
+    assert "partial" not in done
+    # Once done, nothing is kept: the report has the final word.
+    assert client.get(f"{BASE}/runs/{rid}?since=0", cookies=OWNER).json()["partial"] == {"items": [], "next": 0}
+    # While running: the items after `since`, and where to go on from.
+    client.service._partials[rid] = [{"frameId": "a"}, {"frameId": "b"}, {"frameId": "c"}]
+    r = client.get(f"{BASE}/runs/{rid}?since=1", cookies=OWNER).json()["partial"]
+    assert r == {"items": [{"frameId": "b"}, {"frameId": "c"}], "next": 3}
+
+
+def test_removing_the_auto_cull_data_also_forgets_the_measurements(client):
+    day = {"kind": "day", "date": "2024-05-01"}
+
+    def post(body: dict):
+        return client.post(f"{BASE}/runs", json=body, cookies=OWNER, headers=WRITE)
+
+    wait(client, post({"scope": day, "dryRun": False}).json()["runId"])
+    store = client.service.store
+    assert store._q("SELECT COUNT(*) AS n FROM features")[0]["n"] == len(SPECS)
+    assets = {"kind": "assets", "ids": list(SPECS)}
+    assert post({"scope": assets, "dryRun": True, "forget": True}).status_code == 400  # only with release
+    assert post({"scope": assets, "dryRun": False, "forget": True}).status_code == 400
+
+    done = wait(client, post({"scope": assets, "dryRun": False, "release": True, "forget": True}).json()["runId"])
+    assert done["status"] == "done" and done["report"]["forgotten"] == len(SPECS)
+    assert not client.immich.stacks
+    assert store._q("SELECT COUNT(*) AS n FROM features")[0]["n"] == 0
+    # The next run measures them from scratch and stacks them as before.
+    again = wait(client, post({"scope": day, "dryRun": True}).json()["runId"])
+    assert again["summary"]["groups"] == 2

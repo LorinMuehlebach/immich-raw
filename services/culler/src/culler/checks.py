@@ -67,6 +67,7 @@ class Candidate:
         """`basis`: the group's (`Basis.of` all its shots); without it, this shot's own."""
         # Eye state comes from the cached measurements, so a run's own thresholds apply.
         for face in features.faces:
+            face.laughing = False  # set for the whole group by mark_laughs
             if face.blink and face.ear:
                 m = EyeMeasure(face.blink, face.ear, face.yaw, face.pitch)
                 face.state = classify_eyes(m, cfg.eyes)
@@ -121,16 +122,37 @@ class BlurCheck:
         return {x.frame_id for x in cands if x.sharpness < cfg.blur.min_ratio * top}
 
 
+def mark_laughs(cands: list[Candidate], cfg: Config) -> None:
+    """Marks the faces whose eyes are closed while they laugh (FaceInfo.laughing): smiling at least
+    `laugh_smile`, while no other shot of the group has a face with open eyes smiling within
+    `laugh_margin` of it. One photo can't tell a laugh from a blink in the middle of a smile (their
+    blink scores overlap); the moment can: a blink has the same smile with open eyes in the shot
+    before or after it, a laugh doesn't. Every shot of the group is looked at, also those another
+    check rejects: a soft shot with the smile and open eyes still shows the smile wasn't a laugh."""
+    e = cfg.eyes
+    if not (e.enabled and e.laughs) or len(cands) < 2:
+        return
+    open_smiles = [[g.smile for g in c.features.faces if g.state == "open" and g.smile is not None] for c in cands]
+    for i, c in enumerate(cands):
+        rival = max((s for j, ss in enumerate(open_smiles) if j != i for s in ss), default=None)
+        for face in c.features.faces:
+            if face.state != "closed" or face.smile is None or face.smile < e.laugh_smile:
+                continue
+            face.laughing = rival is None or rival < face.smile - e.laugh_margin
+
+
 def least_open(c: Candidate) -> float | None:
-    """The least open eyes in the shot (0-1), of the faces that could be judged."""
-    values = c.features.eyes_openness()
+    """The least open eyes in the shot (0-1), of the faces that could be judged and aren't
+    laughing (see mark_laughs)."""
+    values = c.features.eyes_openness(laughing=False)
     return min(values) if values else None
 
 
 class EyesCheck:
     """Rejects frames with more closed-eye faces than the best survivor, and frames whose least
     open eyes are clearly less open than in the best survivor (half-blinks). Frames where no face
-    could be judged are left alone (they rank lower in the tie-break instead)."""
+    could be judged are left alone (they rank lower in the tie-break instead), and so are eyes
+    closed while laughing (mark_laughs)."""
 
     name: Reason = "eyes"
 

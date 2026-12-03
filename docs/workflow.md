@@ -20,7 +20,7 @@ Tools around the edit: seeing it, going back, reusing it and moving between phot
 
 ![Clipping warnings (J): blown highlights in red](images/workflow/clipping.jpg)
 
-![The waveform of a colour checker: each row of patches is a flat bar](images/workflow/waveform.jpg)
+![The waveform of a sunset: the bright horizon and the dark sea below it](images/workflow/waveform.jpg)
 
 ![The vectorscope of the same photo](images/workflow/vectorscope.jpg)
 

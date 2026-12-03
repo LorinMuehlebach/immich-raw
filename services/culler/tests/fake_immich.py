@@ -126,6 +126,7 @@ class FakeImmich:
         return self.images[asset_id]
 
     def original(self, asset_id: str, dest) -> None:
+        self.calls.append(("original", asset_id))
         if asset_id in self.originals:
             dest.write_bytes(self.originals[asset_id])
         elif asset_id in self.images:

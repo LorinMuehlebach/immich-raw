@@ -46,3 +46,22 @@ convert presets too.
 `version` is left out of the recipe hash (`renderRelevant`), so bumping it alone does not mark
 existing renders as stale. A recipe from a newer immich-raw (`isNewerRecipe`) cannot be migrated
 down; it is loaded as well as this version understands it.
+
+## Manuals: update them before merging into main
+
+Before merging anything into `main` (or opening a pull request into it), bring the manuals up to
+date with what the change does. The editor and the cull view link to them on GitHub (? in their
+headers, [apps/editor/src/lib/manual.ts](apps/editor/src/lib/manual.ts)), so `main` must describe
+what users get.
+
+- [README.md](README.md): the feature list and anything it summarises (a new feature, a renamed
+  button, changed requirements).
+- The guide in [docs/](docs/) for each feature the change touches (for example
+  [docs/cull.md](docs/cull.md) for the cull view, [docs/culler.md](docs/culler.md) for the culler),
+  with its keys, buttons, settings and limits as they are now.
+- Screenshots in `docs/images/` that no longer match the UI: retake them with
+  `node e2e/screenshots.mjs <section>` (see the comment at its top), don't edit them by hand.
+- Other READMEs next to what changed (`deploy/`, `deploy/demo/`, `e2e/`, `services/culler/`).
+
+Write in the manuals' style: short sentences, what the user sees and does, the exact labels from the
+UI. A change with nothing user-facing needs no manual update; say so in the pull request.
