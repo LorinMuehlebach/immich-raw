@@ -141,7 +141,8 @@ uninstalling.
 ## Development
 
 `npm install`, `npm run build`, then a throwaway Immich in Docker to test against:
-[Development](docs/development.md) has the commands, the tests and the project layout.
+[Development](docs/development.md) has the commands, the tests and the project layout. What comes
+next: the [roadmap](docs/roadmap.md).
 
 ## Licence
 
