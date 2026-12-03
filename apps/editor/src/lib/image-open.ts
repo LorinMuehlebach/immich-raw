@@ -19,6 +19,50 @@ export interface OpenedImage {
   heicFailure?: HeicFailure;
 }
 
+/** A photo an export rendered from Immich's JPEG of it, not from the original (openImageSession). */
+export interface PreviewFallback {
+  fileName: string;
+  /** The JPEG's size. */
+  width: number;
+  height: number;
+  heicFailure?: HeicFailure;
+}
+
+/** Why the original couldn't be used, for export messages: "this device can't decode HEIC", ... */
+function fallbackReason(f: Pick<PreviewFallback, 'fileName' | 'heicFailure'>): string {
+  switch (f.heicFailure) {
+    case 'no-hevc':
+      return "this device can't decode HEIC";
+    case 'download':
+      return 'the HEIC decoder could not be downloaded';
+    case 'hdr':
+      return "HDR HEIC photos can't be decoded yet";
+    case 'off':
+      return 'HEIC decoding is turned off on this server';
+    default:
+      return `this browser can't read ${formatName(f.fileName)} files`;
+  }
+}
+
+/** The warning for one photo saved or exported from Immich's JPEG: "IMG_1.HEIC was rendered from ...". */
+export function fallbackWarning(f: PreviewFallback): string {
+  return `${f.fileName} was rendered from Immich's ${f.width} × ${f.height} JPEG of it, not the original: ${fallbackReason(f)}.`;
+}
+
+/** The notes for a batch: one per reason, naming the first few photos. */
+export function fallbackNotes(list: readonly PreviewFallback[]): string[] {
+  const byReason = new Map<string, string[]>();
+  for (const f of list) {
+    const reason = fallbackReason(f);
+    byReason.set(reason, [...(byReason.get(reason) ?? []), f.fileName]);
+  }
+  return [...byReason].map(([reason, names]) => {
+    if (names.length === 1) return `${names[0]} was rendered from Immich's smaller JPEG of it, not the original: ${reason}.`;
+    const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+    return `${names.length} photos were rendered from Immich's smaller JPEGs, not the originals (${shown}): ${reason}.`;
+  });
+}
+
 /** The file format for messages: "JPEG", "HEIC", "PNG", ... ("Photo" without an extension). */
 export function formatName(fileName: string | null | undefined): string {
   const name = fileName ?? '';

@@ -206,7 +206,8 @@ What's different from a RAW:
   editor works on Immich's full-size JPEG of the photo; without full-size previews turned on in
   Immich's settings, that's the 1440 px preview. It warns every time and says why: **This device
   can't decode HEIC.** (with where the original opens), the decoder couldn't be downloaded, an HDR
-  photo, or HEIC decoding turned off on the server.
+  photo, or HEIC decoding turned off on the server. Export album and saving drafts of other photos
+  say so too, naming the photos that came out smaller.
 - Wide-gamut colours in other formats (a Display P3 JPEG, for example) are reduced to sRGB.
 
 Saving works as for a RAW: the edit is stored with the photo, and the JPEG of your edit is stacked

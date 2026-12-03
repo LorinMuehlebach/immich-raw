@@ -14,7 +14,7 @@ import { fujiLooks } from '../fuji-looks.svelte.ts';
 import { creativeLuts } from '../luts.svelte.ts';
 import { photoDefaults } from '../photo-defaults.ts';
 import { downloadOriginal } from '../immich/download.ts';
-import { openImageSession } from '../image-open.ts';
+import { openImageSession, type PreviewFallback } from '../image-open.ts';
 import { dngLensFor, lensQueryFor, loadLensDb, pickLensProfile } from '../lens-profile.ts';
 import { oneAtATime } from './parallel.ts';
 
@@ -31,6 +31,8 @@ export class RawRenderer {
    * when the film looks are in this browser); a function makes the recipe from those. Rendered in
    * the colour space and bit depth `out`.
    * `onDecoder`: the decoder that read it, as a save records it in the recipe.
+   * `onFallback`: called when a photo that isn't a RAW was rendered from Immich's JPEG of it, because
+   * the original couldn't be decoded here (a HEIC on a device without HEVC, a TIFF, ...).
    */
   async render(
     asset: AssetResponseDto,
@@ -38,13 +40,20 @@ export class RawRenderer {
     onStep: (step: RawStep, fraction?: number) => void,
     out: OutputColor = SRGB8,
     onDecoder?: (decoder: { name: string; version: string; demosaic: string }) => void,
+    onFallback?: (fallback: PreviewFallback) => void,
   ): Promise<Pixels> {
     onStep('download', 0);
     const bytes = await downloadOriginal({ id: asset.id, checksum: asset.checksum }, (f) => onStep('download', f));
     onStep('decode');
     const isRaw = isRawFilename(asset.originalFileName);
     const sim = isRaw ? readFujiFilmSim(bytes) : null;
-    const session: PhotoSession = isRaw ? await RawSession.open(bytes) : (await openImageSession(asset, bytes)).session;
+    let session: PhotoSession;
+    if (isRaw) session = await RawSession.open(bytes);
+    else {
+      const opened = await openImageSession(asset, bytes);
+      session = opened.session;
+      if (opened.fromPreview) onFallback?.({ fileName: asset.originalFileName, width: session.meta.width, height: session.meta.height, ...(opened.heicFailure ? { heicFailure: opened.heicFailure } : {}) });
+    }
     onDecoder?.({ name: session.decoder.name, version: session.decoder.version, demosaic: session.decoder.demosaic });
     const camera = cameraInfo(session.meta);
     // Never asks: the kept looks, or a download only if the user agreed to one before.
