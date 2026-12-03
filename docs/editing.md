@@ -176,7 +176,8 @@ spot: the editor takes pixels from a place nearby that looks alike and shows it 
 - **New source** (/) takes the pixels from another place (not for Remove (AI) and Red Eye). **Remove spot** (Delete) and **Clear
   all** take spots off.
 
-Spots stay on the photo when you crop, straighten or turn it. Before/after (\) shows the photo
+Dragging the photo when zoomed in pans it and adds no spot; on phones and tablets **Heal** is a
+tab ([Phones and tablets](mobile.md)). Spots stay on the photo when you crop, straighten or turn it. Before/after (\) shows the photo
 without them. Remove (AI) works on the half-size photo, so a large removed area is a little
 softer than the rest at full size. Lightroom's spots and red eye aren't imported yet ([Lightroom import](lightroom.md)).
 

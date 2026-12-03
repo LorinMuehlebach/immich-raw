@@ -28,6 +28,8 @@ export interface SpotFill {
 
 /** A spot in pixels of the image it is applied to. */
 export interface PixelSpot {
+  /** The recipe spot's id: tells a moved spot from a new one (dirtyRegions). */
+  id?: string;
   /** Remove: the pixels come from `fill` (heal's edge matching on top), not from another place. */
   mode: 'heal' | 'clone' | 'remove' | 'redeye';
   fill?: SpotFill;
@@ -404,7 +406,7 @@ export function pickSource(img: SourceImage, cx: number, cy: number, r: number, 
 }
 
 /** A box in pixels. */
-interface Box {
+export interface Box {
   x: number;
   y: number;
   w: number;
@@ -431,6 +433,79 @@ export function spotsFor(spots: readonly PixelSpot[], region: Box | null): Pixel
     if (s.mode === 'heal') needed.push({ x: s.cx - pad(s), y: s.cy - pad(s), w: 2 * pad(s), h: 2 * pad(s) });
   }
   return spots.filter((_, i) => keep[i]);
+}
+
+const sameList = (a: readonly number[] | undefined, b: readonly number[] | undefined) => a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
+
+/** Whether two spots change the image the same way (a fill counts by identity). */
+function sameSpot(a: PixelSpot, b: PixelSpot): boolean {
+  return (
+    a.mode === b.mode &&
+    a.cx === b.cx &&
+    a.cy === b.cy &&
+    a.r === b.r &&
+    a.sx === b.sx &&
+    a.sy === b.sy &&
+    a.feather === b.feather &&
+    a.opacity === b.opacity &&
+    a.pupil === b.pupil &&
+    a.darken === b.darken &&
+    a.fill === b.fill &&
+    sameList(a.toWork, b.toWork)
+  );
+}
+
+/** The pixels a spot writes (applySpot's box, a pixel more). */
+const writeBox = (s: PixelSpot): Box => {
+  const x = Math.floor(s.cx - s.r) - 1;
+  const y = Math.floor(s.cy - s.r) - 1;
+  return { x, y, w: Math.ceil(s.cx + s.r) + 2 - x, h: Math.ceil(s.cy + s.r) + 2 - y };
+};
+
+const meets = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Where the image healed by `next` differs from the one healed by `prev` (both in pixels of the
+ * same image, with ids): the spots that changed, came or went, and every later spot that reads
+ * from there (its source, or for heal its edge). Boxes clipped to the image; null when nearly all
+ * of it changed, or the spots can't be matched (heal it all again then).
+ */
+export function dirtyRegions(prev: readonly PixelSpot[], next: readonly PixelSpot[], width: number, height: number): Box[] | null {
+  if (prev.some((s) => !s.id) || next.some((s) => !s.id)) return null;
+  const before = new Map(prev.map((s) => [s.id!, s]));
+  const after = new Map(next.map((s) => [s.id!, s]));
+  // The spots both lists keep must keep their order: each reads what the earlier ones wrote.
+  const kept = (list: readonly PixelSpot[], other: Map<string, PixelSpot>) => list.filter((s) => other.has(s.id!)).map((s) => s.id);
+  if (kept(prev, after).join() !== kept(next, before).join()) return null;
+  const dirty: Box[] = [];
+  for (const s of prev) {
+    const n = after.get(s.id!);
+    if (!n || !sameSpot(s, n)) dirty.push(writeBox(s));
+  }
+  for (const s of next) {
+    const o = before.get(s.id!);
+    if (!o || !sameSpot(s, o)) dirty.push(writeBox(s));
+  }
+  // Later spots that read changed pixels change too (in order: a spot reads what came before it).
+  const pad = (s: PixelSpot) => s.r + 4;
+  for (const s of next) {
+    const reads: Box[] = [{ x: s.sx - pad(s), y: s.sy - pad(s), w: 2 * pad(s), h: 2 * pad(s) }];
+    if (s.mode !== 'clone') reads.push({ x: s.cx - pad(s), y: s.cy - pad(s), w: 2 * pad(s), h: 2 * pad(s) });
+    const w = writeBox(s);
+    if (!dirty.some((d) => d.x <= w.x && d.y <= w.y && d.x + d.w >= w.x + w.w && d.y + d.h >= w.y + w.h) && reads.some((r) => dirty.some((d) => meets(r, d)))) dirty.push(w);
+  }
+  const out: Box[] = [];
+  let area = 0;
+  for (const d of dirty) {
+    const x0 = Math.max(0, d.x);
+    const y0 = Math.max(0, d.y);
+    const x1 = Math.min(width, d.x + d.w);
+    const y1 = Math.min(height, d.y + d.h);
+    if (x1 <= x0 || y1 <= y0) continue;
+    out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    area += (x1 - x0) * (y1 - y0);
+  }
+  return area > width * height * 0.35 ? null : out;
 }
 
 /** What Remove (AI) hands the inpainting model for one spot, and how to read its answer back. */

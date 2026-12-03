@@ -4,7 +4,8 @@
 // Then Remove (AI) on the same dot, with the real inpainting model (MI-GAN, 28 MB): downloaded
 // from Hugging Face, or read from MIGAN_ONNX=<path to migan_pipeline_v2.onnx> to run offline.
 // Last, Red Eye: its panel, and that it leaves the grey dot alone.
-// Usage: node e2e/probe-heal.mjs [screenshot.png]   (needs `npx playwright-core install chromium` once)
+// On a phone (390 x 844, touch): the Heal tab, a tap, a pinch.
+// Usage: node e2e/probe-heal.mjs [screenshot.png [phone.png]]   (needs `npx playwright-core install chromium` once)
 import { readFileSync } from 'node:fs';
 import { checker, launch, mockImmich, openEditor, startEditor, syntheticDng } from './offline.mjs';
 
@@ -96,6 +97,31 @@ try {
   }
   const moved = await ed(() => ({ ...globalThis.__editor.recipe.spots[0] }));
   check('dragging the dashed circle moves the source only', src && moved.sy > s.sy + 0.01 && moved.x === s.x && moved.y === s.y, JSON.stringify({ src, moved }));
+  // The preview after the drag healed only what changed; it must match healing it all again.
+  const proxyDiff = await ed(() => {
+    const r = globalThis.__editor.renderer;
+    const gl = r.gl;
+    const read = () => {
+      const t = r.proxy;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+      const out = new Float32Array(t.width * t.height * 4);
+      gl.readPixels(0, 0, t.width, t.height, gl.RGBA, gl.FLOAT, out);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return { out, w: t.width };
+    };
+    const a = read();
+    const recipe = JSON.parse(JSON.stringify(globalThis.__editor.recipe));
+    r.buildProxy(r.cpuSource, recipe);
+    const b = read();
+    let max = 0;
+    let at = null;
+    for (let i = 0; i < a.out.length; i++) {
+      const d = Math.abs(a.out[i] - b.out[i]);
+      if (d > max) (max = d), (at = [Math.floor(i / 4) % a.w, Math.floor(i / 4 / a.w)]);
+    }
+    return { max, at };
+  });
+  check('a dragged spot previews as if healed from scratch', proxyDiff.max < 1e-6, JSON.stringify(proxyDiff));
   await ed(() => globalThis.__editor.undo());
   const undone = await ed(() => ({ ...globalThis.__editor.recipe.spots[0] }));
   check('undo puts the source back', undone.sy === s.sy, JSON.stringify(undone));
@@ -175,8 +201,54 @@ try {
   check('Red Eye leaves a dot that is not red alone', Math.abs(greyAfter.dot - greyBefore.dot) < 1, JSON.stringify({ greyBefore, greyAfter }));
   await ed(() => globalThis.__editor.setSpotSetting({ darken: 80 }, true));
   check('Darken is saved on the spot', (await ed(() => globalThis.__editor.recipe.spots[0].darken)) === 80);
+  // A drag on the zoomed photo pans it and adds no spot.
+  await ed(() => globalThis.__editor.clearSpots());
+  await ed(() => globalThis.__editor.toggleZoom(0.3, 0.3));
+  await settle(800);
+  await page.mouse.move(px - 100, py);
+  await page.mouse.down();
+  await page.mouse.move(px + 50, py + 30, { steps: 8 });
+  await page.mouse.up();
+  await settle();
+  check('a drag on the zoomed photo adds no spot', (await ed(() => globalThis.__editor.spots.length)) === 0);
+  await ed(() => globalThis.__editor.setZoom(false));
   await page.keyboard.press('Escape');
   await settle();
+
+  // A phone: Heal is a tab; a tap adds a spot; a pinch doesn't.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const pp = await phone.newPage();
+  pp.on('pageerror', (e) => console.error('page error (phone):', e.message));
+  await mockImmich(pp, raw);
+  await openEditor(pp, editor.base);
+  await pp.waitForTimeout(1500);
+  const healTab = pp.locator('nav.tabs button', { hasText: 'Heal' });
+  check('phones have a Heal tab', (await healTab.count()) === 1);
+  await healTab.tap();
+  await pp.waitForTimeout(500);
+  check('the Heal tab opens Spot Removal', (await pp.evaluate(() => globalThis.__editor.tool)) === 'heal' && (await pp.getByRole('radio', { name: 'Red Eye' }).isVisible()));
+  const pc = await pp.locator('.frame:not(.hidden) > canvas').first().boundingBox();
+  await pp.touchscreen.tap(pc.x + pc.width / 2, pc.y + pc.height / 2);
+  await pp.waitForTimeout(800);
+  check('a tap adds a spot', (await pp.evaluate(() => globalThis.__editor.spots.length)) === 1);
+  check('the tab counts it', (await healTab.textContent()).includes('(1)'));
+  // Two fingers down and apart (CDP touch events: Playwright's touchscreen has no pinch).
+  const cdp = await phone.newCDPSession(pp);
+  const mx = pc.x + pc.width * 0.3;
+  const my = pc.y + pc.height / 2;
+  const pts = (d) => [{ x: mx - d, y: my, id: 1 }, { x: mx + d, y: my, id: 2 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pts(20)[0]] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(20) });
+  for (const d of [30, 45, 60]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(d) });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await pp.waitForTimeout(800);
+  const afterPinch = await pp.evaluate(() => ({ n: globalThis.__editor.spots.length, zoom: globalThis.__editor.zoom.on }));
+  check('a pinch zooms and adds no spot', afterPinch.n === 1 && afterPinch.zoom, JSON.stringify(afterPinch));
+  await pp.evaluate(() => globalThis.__editor.setZoom(false));
+  await pp.waitForTimeout(500);
+  if (process.argv[3]) await pp.screenshot({ path: process.argv[3] });
+  await phone.close();
+
   if (process.argv[2]) {
     await page.keyboard.press('q');
     await settle();

@@ -121,16 +121,17 @@
   const shortQuery = new MediaQuery('(max-height: 499px)');
 
   // Split and stacked layouts: the panel's tabs. Presets holds what the desktop's left column has.
-  type Tab = 'edit' | 'crop' | 'mask' | 'presets';
+  type Tab = 'edit' | 'crop' | 'heal' | 'mask' | 'presets';
   const TABS: { id: Tab; label: string; edits?: boolean }[] = [
     { id: 'edit', label: 'Edit' },
     { id: 'crop', label: 'Crop', edits: true },
+    { id: 'heal', label: 'Heal', edits: true },
     { id: 'mask', label: 'Masks', edits: true },
     { id: 'presets', label: 'Presets' },
   ];
   let presetsTab = $state(false);
-  // Crop and masking (also from the keyboard) show their own panel.
-  const tab = $derived<Tab>(editor.tool === 'crop' ? 'crop' : editor.tool === 'mask' ? 'mask' : presetsTab ? 'presets' : 'edit');
+  // Crop, spot removal and masking (also from the keyboard) show their own panel.
+  const tab = $derived<Tab>(editor.tool === 'crop' || editor.tool === 'heal' || editor.tool === 'mask' ? editor.tool : presetsTab ? 'presets' : 'edit');
   // Stacked layout: the panel folds away to give the photo the screen.
   let panelFolded = $state(false);
   let menuOpen = $state(false);
@@ -138,7 +139,7 @@
   function selectTab(t: Tab) {
     panelFolded = false;
     presetsTab = t === 'presets';
-    const tool = t === 'crop' ? 'crop' : t === 'mask' ? 'mask' : 'edit';
+    const tool = t === 'crop' || t === 'heal' || t === 'mask' ? t : 'edit';
     // The white balance picker and the targeted adjustment are part of Edit.
     if (tool === 'edit' ? editor.tool === 'crop' || editor.tool === 'mask' || editor.tool === 'upright' || editor.tool === 'heal' : editor.tool !== tool) editor.setTool(tool);
   }
@@ -604,6 +605,15 @@
       editor.pickWhiteBalance(x, y);
       return;
     }
+    // Spot removal: a tap (or click) adds a spot. Only on the way up, so that a pan or a pinch, which
+    // also starts with a finger down, adds none; and no double-tap zoom, which would follow two spots.
+    if (editor.tool === 'heal') {
+      if (!editor.before) {
+        const p = editor.viewToMask(x, y);
+        if (p) editor.addSpot(p[0], p[1]);
+      }
+      return;
+    }
     // Double-click / double-tap toggles 100 % zoom at that point.
     const now = performance.now();
     if (now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
@@ -945,7 +955,7 @@
       <nav class="tabs" aria-label="Panels">
         {#each TABS as t (t.id)}
           <button class:active={tab === t.id} aria-pressed={tab === t.id} disabled={editor.status !== 'ready' || (t.edits && editor.readOnly)} onclick={() => selectTab(t.id)}>
-            {t.label}{t.id === 'mask' && editor.recipe.masks.length ? ` (${editor.recipe.masks.length})` : ''}
+            {t.label}{t.id === 'mask' && editor.recipe.masks.length ? ` (${editor.recipe.masks.length})` : t.id === 'heal' && editor.spots.length ? ` (${editor.spots.length})` : ''}
           </button>
         {/each}
         {#if layout === 'stacked'}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SourceImage } from './renderer.ts';
-import { applySpot, applySpots, fillFromResult, fillRequest, pickSource, restorePatches, spotsFor, type PixelSpot } from './retouch.ts';
+import { applySpot, applySpots, dirtyRegions, fillFromResult, fillRequest, pickSource, restorePatches, spotsFor, type PixelSpot } from './retouch.ts';
 
 const W = 200;
 const H = 120;
@@ -226,5 +226,56 @@ describe('Red eye', () => {
     applySpot(swapped, red({ toWork: [0, 1, 0, 1, 0, 0, 0, 0, 1] }));
     expect(at(swapped, 101, 61, 1)).toBeLessThan(6000);
     expect(Math.abs(at(swapped, 101, 61, 0) - at(swapped, 101, 61, 1))).toBeLessThan(50);
+  });
+});
+
+describe('dirtyRegions', () => {
+  const photo = () => image((x, y, c) => 20000 + texture(x, y) + x * 40 + c * 500 - (Math.hypot(x - 60, y - 60) < 5 ? 9000 : 0));
+  /** The photo healed by `spots`, all of it. */
+  const healed = (spots: PixelSpot[]) => {
+    const img = photo();
+    applySpots(img, spots);
+    return img;
+  };
+  /** The photo healed by `prev`, then only the dirty boxes healed again for `next` (as the renderer does). */
+  const patched = (prev: PixelSpot[], next: PixelSpot[]) => {
+    const out = healed(prev);
+    const boxes = dirtyRegions(prev, next, W, H);
+    expect(boxes).not.toBeNull();
+    for (const b of boxes!) {
+      const img = photo();
+      applySpots(img, spotsFor(next, b));
+      for (let y = b.y; y < b.y + b.h; y++) out.data.set(img.data.subarray((y * W + b.x) * 3, (y * W + b.x + b.w) * 3), (y * W + b.x) * 3);
+    }
+    return { out, boxes: boxes! };
+  };
+  const a = spot({ id: 'a', cx: 60, cy: 60, r: 8, sx: 80, sy: 60 });
+  // b takes its pixels from where a is: moving a changes b too.
+  const b = spot({ id: 'b', cx: 140, cy: 80, r: 8, sx: 62, sy: 62, mode: 'clone' });
+  const c = spot({ id: 'c', cx: 160, cy: 30, r: 6, sx: 175, sy: 30 });
+
+  it('moving a spot heals the same as healing it all again, in a small part of the photo', () => {
+    const prev = [a, b, c];
+    const next = [{ ...a, cx: 64, sx: 84 }, b, c];
+    const { out, boxes } = patched(prev, next);
+    expect(out.data).toEqual(healed(next).data);
+    // a's old and new place, and b, which reads from there; not c.
+    expect(boxes.some((x) => x.x <= 140 && x.x + x.w >= 140 && x.y <= 80 && x.y + x.h >= 80)).toBe(true);
+    expect(boxes.some((x) => x.x <= 160 && x.x + x.w >= 160 && x.y <= 30 && x.y + x.h >= 30)).toBe(false);
+  });
+
+  it('adding and removing spots too; nothing changed, nothing to do', () => {
+    for (const [prev, next] of [
+      [[a, c], [a, b, c]],
+      [[a, b, c], [b, c]],
+      [[a, b], [{ ...a, opacity: 0.5 }, b]],
+    ] as PixelSpot[][][]) expect(patched(prev!, next!).out.data).toEqual(healed(next!).data);
+    expect(dirtyRegions([a, b, c], [{ ...a }, { ...b }, { ...c }], W, H)).toEqual([]);
+  });
+
+  it('heals it all again when the order changed or most of the photo did', () => {
+    expect(dirtyRegions([a, c], [c, a], W, H)).toBeNull();
+    expect(dirtyRegions([a], [{ ...a, r: 80 }], W, H)).toBeNull();
+    expect(dirtyRegions([{ ...a, id: undefined }], [a], W, H)).toBeNull();
   });
 });

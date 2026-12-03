@@ -15,7 +15,7 @@ import type { ShadingGrid } from '@immich-raw/lens';
 import { NO_LENS, defringeUniforms, lensModel, lensSourcePoint, lensUniforms, type LensData, type LensModel } from './lens.ts';
 import { MaskRefiner } from './mask-refine.ts';
 import { colorFeature, maskFrameScale, maskUniforms, type MaskResources } from './masks.ts';
-import { applySpots, fillRequest, pickSource, restorePatches, spotsFor, type FillRequest, type PixelSpot, type SpotFill } from './retouch.ts';
+import { applySpots, dirtyRegions, fillRequest, pickSource, restorePatches, spotsFor, type FillRequest, type PixelSpot, type SpotFill } from './retouch.ts';
 import { histogramOf, type Histogram, type ScopeImage } from './scopes.ts';
 import { PolygonRasterizer, polygonKey } from './polygon.ts';
 import * as S from './shaders.ts';
@@ -263,6 +263,12 @@ export class Renderer {
     this.buildProxy(img);
   }
 
+  /**
+   * With spots: the decode as uploaded, healed, and the spots it was healed with. Kept so that a
+   * moved spot only heals and uploads the boxes it changed (dragging stays quick with many spots).
+   */
+  private healedSrc: { tex: WebGLTexture; spots: PixelSpot[] } | null = null;
+
   /** The preview proxy from a decoded image, healed by the recipe's spots when given. */
   private buildProxy(img: SourceImage, recipe?: Recipe): void {
     const gl = this.gl;
@@ -270,16 +276,61 @@ export class Renderer {
     const pw = Math.max(1, Math.round(img.width / scale));
     const ph = Math.max(1, Math.round(img.height / scale));
     const src = recipe ? this.withSpots(img, recipe, null, () => this.uploadRgb16(img, 0, 0, img.width, img.height)) : this.uploadRgb16(img, 0, 0, img.width, img.height);
+    this.dropHealedSrc();
     this.ctx.deleteTarget(this.proxy);
     this.proxy = this.ctx.target(pw, ph, gl.RGBA16F, { mipmaps: true });
-    this.ctx.draw(this.p.prepare, this.proxy, { uSrc: src }, { uScale: [img.width / pw, img.height / ph] });
-    gl.bindTexture(gl.TEXTURE_2D, this.proxy.tex);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.deleteTexture(src);
+    this.drawProxy(src, img);
+    if (recipe?.spots?.length) this.healedSrc = { tex: src, spots: this.pixelSpots(recipe, img) };
+    else gl.deleteTexture(src);
     this.proxyWidth = pw;
     this.proxyHeight = ph;
+  }
+
+  /** The proxy from the uploaded decode (scaled down, with mipmaps). */
+  private drawProxy(src: WebGLTexture, img: SourceImage): void {
+    const gl = this.gl;
+    const proxy = this.proxy!;
+    this.ctx.draw(this.p.prepare, proxy, { uSrc: src }, { uScale: [img.width / proxy.width, img.height / proxy.height] });
+    gl.bindTexture(gl.TEXTURE_2D, proxy.tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
     this.analysisCache = null;
     this.anchorCache = null;
+  }
+
+  private dropHealedSrc(): void {
+    if (this.healedSrc) this.gl.deleteTexture(this.healedSrc.tex);
+    this.healedSrc = null;
+  }
+
+  /**
+   * Heals again only where the spots changed (dirtyRegions), into the kept upload, and redraws the
+   * proxy from it. False when that can't be done (then build it all again).
+   */
+  private patchProxy(img: SourceImage, recipe: Recipe): boolean {
+    const kept = this.healedSrc;
+    if (!kept || !recipe.spots?.length || !this.proxy) return false;
+    const next = this.pixelSpots(recipe, img);
+    const boxes = dirtyRegions(kept.spots, next, img.width, img.height);
+    if (!boxes) return false;
+    for (const b of boxes) this.withSpots(img, recipe, b, () => this.uploadRgb16At(img, b, kept.tex));
+    kept.spots = next;
+    this.drawProxy(kept.tex, img);
+    return true;
+  }
+
+  /** Uploads a box of the image into the same box of a texture of the image's size. */
+  private uploadRgb16At(img: SourceImage, b: Rect, tex: WebGLTexture): void {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, img.width);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, b.x);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, b.y);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, b.x, b.y, b.w, b.h, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, img.data);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   }
 
   private uploadRgb16(img: SourceImage, x: number, y: number, w: number, h: number, into?: WebGLTexture): WebGLTexture {
@@ -769,7 +820,7 @@ export class Renderer {
       const [ex, ey] = px(s.x + s.r, s.y);
       const [sx, sy] = spotHasSource(s.mode) ? px(s.sx, s.sy) : [cx, cy];
       const fill = s.mode === 'remove' ? this.spotFills.get(this.spotFillKey(s, recipe)) : undefined;
-      const spot: PixelSpot = { mode: s.mode, fill, cx, cy, r: Math.hypot(ex - cx, ey - cy), sx, sy, feather: s.feather / 100, opacity: s.opacity / 100 };
+      const spot: PixelSpot = { id: s.id, mode: s.mode, fill, cx, cy, r: Math.hypot(ex - cx, ey - cy), sx, sy, feather: s.feather / 100, opacity: s.opacity / 100 };
       // Red eye judges red in the camera's colours as shot (the decode is white balanced as shot), so
       // White Balance and Calibration don't change which pixels it takes.
       if (s.mode === 'redeye') Object.assign(spot, { pupil: (s.pupil ?? 50) / 100, darken: (s.darken ?? 50) / 100, toWork: this.camera?.camToWork.flat() });
@@ -800,7 +851,7 @@ export class Renderer {
     const key = recipe.spots?.length ? canonicalJson([recipe.spots, this.lensFor(recipe), filled]) : '';
     if (key === this.proxySpots || !this.cpuSource) return;
     this.proxySpots = key;
-    this.buildProxy(this.cpuSource, recipe);
+    if (!this.patchProxy(this.cpuSource, recipe)) this.buildProxy(this.cpuSource, recipe);
     if (this.zoomSrc) {
       this.gl.deleteTexture(this.zoomSrc.int);
       this.ctx.deleteTarget(this.zoomSrc.target);
@@ -1526,6 +1577,7 @@ export class Renderer {
     this.ctx.setShared('uPartRefined', null);
     this.ctx.setShared('uMaskRefined', null);
     this.releaseZoom();
+    this.dropHealedSrc();
     this.ctx.deleteTarget(this.proxy);
     this.t = {};
     this.proxy = null;

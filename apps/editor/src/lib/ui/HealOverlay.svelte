@@ -1,6 +1,7 @@
 <script lang="ts">
   // Spot removal (Q): click a spot to heal it; the editor picks a place nearby to take the pixels
-  // from (the dashed circle). Drag a spot or its source to move it, drag the handle on a selected
+  // from (the dashed circle). The click itself is the view's (App.svelte), so that a pan or a pinch
+  // adds no spot. Drag a spot or its source to move it, drag the handle on a selected
   // spot's edge to resize it. Delete removes the selected spot. Positions are in the mask frame, so
   // the spots stay on the photo when it is zoomed, cropped or turned.
   import { spotHasSource, type Spot } from '@immich-raw/recipe';
@@ -13,6 +14,8 @@
   type P = [number, number];
   const coarse = new MediaQuery('(pointer: coarse)');
   const hr = $derived(coarse.current ? 10 : 5);
+  /** Touch: a spot smaller than this (CSS px) is grabbed this far out. */
+  const GRAB = 22;
 
   /** Mask frame -> CSS pixels on the canvas. */
   function toPx(p: P): P {
@@ -76,7 +79,8 @@
     const f = d.from;
     if (d.part === 'spot') editor.updateSpot(d.id, { x: f.x + dx, y: f.y + dy }, false, 'Spot Removal: Move Spot');
     else if (d.part === 'source') editor.updateSpot(d.id, { sx: f.sx + dx, sy: f.sy + dy }, false, 'Spot Removal: Move Source');
-    else editor.updateSpot(d.id, { r: Math.hypot(p[0] - f.x, p[1] - f.y) }, false, 'Spot Removal: Size');
+    // By how much further from the centre the handle went: on touch it sits outside a small spot.
+    else editor.updateSpot(d.id, { r: f.r + Math.hypot(p[0] - f.x, p[1] - f.y) - Math.hypot(d.start[0] - f.x, d.start[1] - f.y) }, false, 'Spot Removal: Size');
   }
 
   function onUp() {
@@ -88,13 +92,8 @@
     if (d?.moved) editor.commit();
   }
 
-  function onBackgroundDown(e: PointerEvent) {
-    if (e.button > 0 || editor.readOnly) return;
-    const p = pxToMask(eventPx(e));
-    if (!p) return;
-    editor.addSpot(p[0], p[1]);
-  }
-
+  /** The size handle's distance from the centre: the edge, or on touch the grab ring of a small spot. */
+  const handleAt = (g: Shown) => Math.max(g.r, coarse.current ? GRAB : 0);
   const finite = (g: Shown) => [g.c[0], g.c[1], g.s[0], g.s[1], g.r].every(Number.isFinite);
   const hasSource = (g: Shown) => spotHasSource(g.spot.mode);
   /** Where the line from source to spot leaves the source circle and meets the spot's edge. */
@@ -112,7 +111,7 @@
   }
 </script>
 
-<svg bind:this={svg} {width} {height} class="heal" role="presentation" onpointerdown={onBackgroundDown}>
+<svg bind:this={svg} {width} {height} class="heal" role="presentation">
   {#each shown as g (g.spot.id)}
     {#if finite(g)}
       {@const l = link(g)}
@@ -122,8 +121,15 @@
             <line x1={l[0][0]} y1={l[0][1]} x2={l[1][0]} y2={l[1][1]} class="under" />
             <line x1={l[0][0]} y1={l[0][1]} x2={l[1][0]} y2={l[1][1]} class="link" />
           {/if}
+          {#if coarse.current && g.r < GRAB}
+            <circle cx={g.s[0]} cy={g.s[1]} r={GRAB} class="grab" role="presentation" onpointerdown={(e) => begin(e, g.spot, 'source')} />
+          {/if}
           <circle cx={g.s[0]} cy={g.s[1]} r={g.r} class="under" />
           <circle cx={g.s[0]} cy={g.s[1]} r={g.r} class="source" role="presentation" onpointerdown={(e) => begin(e, g.spot, 'source')} />
+        {/if}
+        {#if coarse.current && g.r < GRAB}
+          <!-- A finger-sized grab area round a small spot. -->
+          <circle cx={g.c[0]} cy={g.c[1]} r={GRAB} class="grab" role="presentation" onpointerdown={(e) => begin(e, g.spot, 'spot')} />
         {/if}
         <circle cx={g.c[0]} cy={g.c[1]} r={g.r} class="under" />
         <circle cx={g.c[0]} cy={g.c[1]} r={g.r} class="target" role="presentation" onpointerdown={(e) => begin(e, g.spot, 'spot')} />
@@ -131,7 +137,7 @@
           <circle cx={g.c[0]} cy={g.c[1]} r={g.r * (1 - g.spot.feather / 100)} class="feather" />
         {/if}
         {#if g.selected}
-          <circle cx={g.c[0] + g.r} cy={g.c[1]} r={hr} class="size" role="presentation" onpointerdown={(e) => begin(e, g.spot, 'size')} />
+          <circle cx={g.c[0] + handleAt(g)} cy={g.c[1]} r={hr} class="size" role="presentation" onpointerdown={(e) => begin(e, g.spot, 'size')} />
         {/if}
       </g>
     {/if}
@@ -193,6 +199,11 @@
     to {
       stroke-dashoffset: -6;
     }
+  }
+  .grab {
+    fill: rgba(255, 255, 255, 0.001);
+    stroke: none;
+    pointer-events: all;
   }
   .feather {
     stroke: rgba(255, 255, 255, 0.6);
