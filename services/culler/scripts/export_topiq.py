@@ -26,9 +26,11 @@ import numpy as np
 import torch
 
 SIDES = ((384, 576), (576, 384), (384, 512), (384, 672), (384, 384))
-# How far the quantized model may be from the float32 one (it measured 0.007 at most here, 0.005
-# on photos; scores are shown and cached to 0.01, and the tie-break spans 0.5).
-QUANTIZED_TOLERANCE = 0.02
+# How far the quantized model may be from the float32 one, on the random images below. It measured
+# 0.007 at most on CPUs with VNNI and 0.021 on GitHub's runners (onnxruntime's int8 kernels differ
+# by CPU), 0.005 on photos. Scores are shown and cached to 0.01 and the tie-break spans 0.5, so this
+# only has to catch a quantization gone wrong.
+QUANTIZED_TOLERANCE = 0.05
 
 
 class Scorer(torch.nn.Module):
