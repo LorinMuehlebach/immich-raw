@@ -177,6 +177,9 @@ import {
   type OpenTimes,
 } from './open-times.ts';
 
+/** Opened by the MCP server for an agent (?agent): see the end of this file. */
+const AGENT_PAGE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('agent');
+
 export type Status = 'loading' | 'auth' | 'error' | 'ready';
 /**
  * 'tat': Lightroom's targeted adjustment tool (drag on the photo to change the Color Mixer).
@@ -1139,6 +1142,8 @@ export class Editor {
    * done: two decodes at once would slow it down and need more memory).
    */
   prefetch(ids: string[], decode: boolean): void {
+    // An agent's page (?agent) works on one photo: downloading its neighbours only costs time.
+    if (AGENT_PAGE) return;
     this.prefetchWanted = ids.filter((id) => id !== this.asset?.id).slice(0, 4);
     if (decode) this.prefetchMayDecode = true;
     if (!canPrefetch()) return;
@@ -1941,6 +1946,11 @@ export class Editor {
     Object.assign(this.recipe, editable(fresh));
     this.cropAuto = true;
     this.changed(true, 'Reset');
+  }
+
+  /** The photo's starting settings (Reset goes back to these): what "unedited" means for it. */
+  startingRecipe(): Recipe {
+    return cloneRecipe(this.defaults.recipe);
   }
 
   /** Applies a preset / pasted settings / Lightroom import as one history step. */
@@ -2830,6 +2840,14 @@ export class Editor {
     this.error = `${what} failed: ${e instanceof Error ? e.message : String(e)}`;
   }
 
+  /**
+   * The current edit (saved or not) as a file of an export preset, for the agent bridge
+   * (agent/bridge.svelte.ts), which hands the bytes to the MCP server instead of downloading them.
+   */
+  async exportForAgent(id: ExportPresetId): Promise<{ file: ExportFile; name: string; notes: string[] } | null> {
+    return this.exportFile(id, `Exporting ${PRESET_LABELS[id].name}`);
+  }
+
   /** Downloads the current edit (saved or not) with one of the export presets. */
   async exportPhoto(id: ExportPresetId): Promise<boolean> {
     try {
@@ -3520,6 +3538,10 @@ export class Editor {
 }
 
 export const editor = new Editor();
+
+// `?agent`: the page the MCP server (services/editor-mcp) drives headless. It exposes a small
+// typed bridge, globalThis.__rawAgent, over this editor.
+if (AGENT_PAGE) void import('../agent/bridge.svelte.ts').then((m) => m.installAgentBridge(editor));
 
 // `?debug` exposes the editor for inspection from the console and tests.
 if (new URLSearchParams(location.search).has('debug')) {
