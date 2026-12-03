@@ -12,7 +12,11 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY --from=build /src /app
-RUN npx playwright-core install --with-deps chromium && rm -rf /var/lib/apt/lists/*
+# Mesa's Vulkan and GL drivers: --gpu with the host's /dev/dri (see the README). Without them, or
+# without --gpu, Chromium renders on the CPU (SwiftShader).
+RUN npx playwright-core install --with-deps chromium \
+ && apt-get update && apt-get install -y --no-install-recommends mesa-vulkan-drivers libgl1-mesa-dri libegl1 \
+ && rm -rf /var/lib/apt/lists/*
 # Where Immich and the optional culler are: the container names from Immich's docker-compose.yml
 # and deploy/compose.example.yml. Chromium's shared memory goes to /tmp (Docker's /dev/shm is 64 MB).
 ENV IMMICH_URL=http://immich-server:2283 \

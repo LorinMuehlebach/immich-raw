@@ -5,7 +5,7 @@
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import type { AgentBridge } from '../../../apps/editor/src/lib/agent/protocol.ts';
 import { keyId } from './auth.ts';
-import type { Config } from './config.ts';
+import { chromiumGpuArgs, type Config } from './config.ts';
 import type { Caller } from './immich.ts';
 
 type Bridge = AgentBridge;
@@ -88,9 +88,8 @@ export class Browsers {
     const env = { ...process.env };
     delete env.DISPLAY;
     delete env.WAYLAND_DISPLAY;
-    const software = ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'];
     const extra = (process.env.RAW_MCP_CHROMIUM_ARGS ?? '').split(/\s+/).filter(Boolean);
-    this.browser ??= chromium.launch({ headless: true, env, args: [...(this.cfg.gpu ? ['--ignore-gpu-blocklist'] : software), '--ozone-platform=headless', ...extra] }).then((b) => {
+    this.browser ??= chromium.launch({ headless: true, env, args: [...chromiumGpuArgs(this.cfg.gpu), '--ozone-platform=headless', ...extra] }).then((b) => {
       b.on('disconnected', () => {
         this.browser = null;
         this.workspaces.clear();
@@ -190,6 +189,32 @@ export class Browsers {
 
   async openPhotos(caller: Caller): Promise<Photo[]> {
     return [...(await this.workspace(caller)).photos.values()];
+  }
+
+  private rendererInfo: Promise<string> | null = null;
+
+  /** Runs `f` on a page of a throwaway context of this browser (no key, nothing kept). */
+  async scratchPage<T>(f: (page: Page) => Promise<T>): Promise<T> {
+    const context = await (await this.launch()).newContext();
+    try {
+      return await f(await context.newPage());
+    } finally {
+      await context.close();
+    }
+  }
+
+  /** What WebGL renders with in this browser, e.g. "ANGLE (AMD, Vulkan 1.4 (AMD Radeon 780M Graphics (RADV PHOENIX)), radv)". */
+  renderer(): Promise<string> {
+    this.rendererInfo ??= this.scratchPage((page) =>
+      page.evaluate(() => {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        if (!gl) return 'no WebGL2';
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        return String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+      }),
+    );
+    this.rendererInfo.catch(() => (this.rendererInfo = null));
+    return this.rendererInfo;
   }
 
   /** Saves and exports render at full size (GBs of memory): one at a time across all callers. */

@@ -6,6 +6,24 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(here, '../../..');
 
+export type GpuBackend = 'egl' | 'vulkan';
+
+/** Chromium's flags for each way of rendering WebGL. */
+export function chromiumGpuArgs(gpu: GpuBackend | null): string[] {
+  if (gpu === 'egl') return ['--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=gl-egl'];
+  if (gpu === 'vulkan') return ['--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=vulkan', '--enable-features=Vulkan'];
+  return ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'];
+}
+
+/** --gpu's value: nothing / true / vulkan -> vulkan, egl -> egl; unset or false -> null. */
+export function parseGpu(value: string | undefined): GpuBackend | null {
+  const v = (value ?? '').trim().toLowerCase();
+  if (['', '0', 'false', 'no', 'off'].includes(v)) return null;
+  if (['1', 'true', 'yes', 'on', 'vulkan'].includes(v)) return 'vulkan';
+  if (v === 'egl') return 'egl';
+  throw new Error(`--gpu: vulkan or egl, not "${value}"`);
+}
+
 export interface Config {
   /** 'stdio': one agent, the key from IMMICH_API_KEY. 'http': many, each with its own key. */
   transport: 'stdio' | 'http';
@@ -25,8 +43,13 @@ export interface Config {
   path: string;
   /** Development tools: screenshots of the editor, evaluate in its page, run the checks. stdio only. */
   dev: boolean;
-  /** Use the machine's GPU instead of SwiftShader (software rendering). */
-  gpu: boolean;
+  /**
+   * Render on the machine's GPU instead of SwiftShader (software, on the CPU): through ANGLE on
+   * Vulkan ('vulkan', the default) or on EGL/OpenGL ES ('egl', for drivers without Vulkan).
+   */
+  gpu: GpuBackend | null;
+  /** Skip the check that the GPU renders the version fixtures like their goldens (gpu-check.ts). */
+  gpuUnchecked: boolean;
   /** Photos kept open per API key (each holds a decoded RAW: up to ~2.4 GB at 61 MP). */
   maxPhotos: number;
   /** Minutes without a call after which an API key's browser context is closed. */
@@ -61,7 +84,10 @@ export const USAGE = `immich-raw MCP server: agents edit and cull photos in Immi
   --host H --port N        http: where to listen (default 127.0.0.1:8790)
   --path P                 http: MCP endpoint path (default /mcp)
   --dev                    development tools (stdio only)
-  --gpu                    render on the GPU instead of SwiftShader
+  --gpu [vulkan|egl]       render on the GPU instead of SwiftShader (vulkan if no value). At start
+                           the server checks that it renders the edit-version fixtures like their
+                           goldens, and stops if it doesn't or if Chromium can't use the GPU
+  --gpu-unchecked          with --gpu: skip that check
   --max-photos N           photos open at once per key (default 3)
   --idle-minutes N         close an idle key's browser context (default 30)
   --open-timeout S         seconds to open a photo (default 600)
@@ -97,7 +123,8 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Con
     port: num('port', 'RAW_MCP_PORT', 8790),
     path: get('path', 'RAW_MCP_PATH') ?? '/mcp',
     dev,
-    gpu: flag('gpu', 'RAW_MCP_GPU'),
+    gpu: parseGpu(get('gpu', 'RAW_MCP_GPU')),
+    gpuUnchecked: flag('gpu-unchecked', 'RAW_MCP_GPU_UNCHECKED'),
     maxPhotos: num('max-photos', 'RAW_MCP_MAX_PHOTOS', 3),
     idleMinutes: num('idle-minutes', 'RAW_MCP_IDLE_MINUTES', 30),
     openTimeout: num('open-timeout', 'RAW_MCP_OPEN_TIMEOUT', 600),

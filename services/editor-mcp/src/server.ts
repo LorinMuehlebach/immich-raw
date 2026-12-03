@@ -98,6 +98,7 @@ export function buildServer({ cfg, caller, browsers }: ServerContext): McpServer
     text({
       user: { id: caller.userId, name: caller.userName, email: caller.email },
       immich: cfg.immichUrl,
+      renderer: await browsers.renderer(),
       permissions: caller.permissions ?? 'not reported (all tools offered; Immich refuses what the key may not do)',
       canSave: can.save,
       canCullDecide: can.flag,
@@ -438,7 +439,7 @@ export function buildServer({ cfg, caller, browsers }: ServerContext): McpServer
     'cull_preview',
     {
       description:
-        'Auto cull as a preview (nothing changes in Immich): stacks bursts and re-takes, ranks each stack (best, runner-up, set aside with the reason: lighting, blur, eyes, uninteresting) with the measurements behind it, and marks photos to delete (too dark, too bright, unsharp). cull_save then saves exactly this. Needs the culler.',
+        'Auto cull as a preview (nothing changes in Immich): stacks bursts and re-takes, ranks each stack (best, runner-up, set aside with the reason: lighting, blur, eyes, uninteresting) with the measurements behind it, and marks photos to delete (too dark, too bright, unsharp). cull_save then saves exactly this. Its groupIds are provisional: saving makes the stacks anew (cull_save and cull_lookup give the saved ones). Needs the culler.',
       inputSchema: {
         scope,
         similarity: z.number().min(0.5).max(0.99).optional().describe('How alike two shots must be to share a stack (cull view default 0.92)'),
@@ -534,8 +535,16 @@ export function buildServer({ cfg, caller, browsers }: ServerContext): McpServer
 
     server.registerTool(
       'cull_make_best',
-      { description: 'Puts this shot in front of its culler stack; the culler keeps the choice on later runs.', inputSchema: { groupId: z.string(), assetId, waitSeconds } },
-      async (a) => text(compactRun(await culler.wait(await culler.makeBest(a.groupId, a.assetId), (a.waitSeconds ?? 120) * 1000), 5)),
+      {
+        description: "Puts this shot in front of its culler stack (a saved one: preview stacks aren't in Immich yet); the culler keeps the choice on later runs.",
+        inputSchema: { assetId, waitSeconds },
+      },
+      async (a) => {
+        // By the shot alone: a preview's group ids are provisional (saving makes the stacks anew).
+        const info = (await culler.lookup([a.assetId])).items[a.assetId] as { groupId?: string | null } | undefined;
+        if (!info?.groupId) throw new Error("That photo is in none of the culler's stacks in Immich (cull_save a preview first; cull_lookup shows where a photo is).");
+        return text(compactRun(await culler.wait(await culler.makeBest(info.groupId, a.assetId), (a.waitSeconds ?? 120) * 1000), 5));
+      },
     );
   }
 

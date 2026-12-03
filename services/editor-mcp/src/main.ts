@@ -7,6 +7,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { Authenticator, keyFromHeaders } from './auth.ts';
 import { Browsers } from './browser.ts';
 import { USAGE, loadConfig, type Config } from './config.ts';
+import { TOLERANCE, checkRenderFidelity } from './gpu-check.ts';
 import { startHost } from './host.ts';
 import { ImmichError } from './immich.ts';
 import { buildServer } from './server.ts';
@@ -35,6 +36,33 @@ async function main(): Promise<void> {
   };
   process.on('SIGINT', () => void stop());
   process.on('SIGTERM', () => void stop());
+  // Chromium falls back to SwiftShader without a word when it can't use the GPU: say which it got,
+  // and with --gpu stop rather than run 10x slower than asked.
+  const renderer = await browsers.renderer();
+  log(`WebGL renders with ${renderer}`);
+  if (cfg.gpu && /swiftshader|no webgl/i.test(renderer)) {
+    console.error(
+      `--gpu ${cfg.gpu}: Chromium can't use the GPU (it got ${renderer}). It needs read/write access to /dev/dri/renderD* (the render or video group; in Docker: --device /dev/dri and --group-add with that group's id) and Mesa's drivers (or the vendor's). Try --gpu ${cfg.gpu === 'egl' ? 'vulkan' : 'egl'}, or leave out --gpu for software rendering.`,
+    );
+    await browsers.shutdown();
+    process.exit(2);
+  }
+  if (cfg.gpu && !cfg.gpuUnchecked) {
+    const started = Date.now();
+    const results = await browsers.scratchPage(checkRenderFidelity);
+    const off = results.filter((r) => !(r.diff <= TOLERANCE));
+    const worst = results.reduce((a, b) => (b.diff > a.diff ? b : a));
+    if (off.length) {
+      console.error(
+        `--gpu ${cfg.gpu}: this GPU doesn't render edits like the editor's reference (SwiftShader): ` +
+          off.map((r) => `v${r.version} ${r.name} off by ${r.diff.toFixed(2)}/255`).join(', ') +
+          ` (allowed: ${TOLERANCE}). ${cfg.gpu === 'egl' ? 'Try --gpu vulkan' : 'Try --gpu egl'}, leave out --gpu for software rendering, or --gpu-unchecked to use it anyway.`,
+      );
+      await browsers.shutdown();
+      process.exit(2);
+    }
+    log(`GPU check: ${results.length} edit-version fixtures render like their goldens (worst ${worst.diff.toFixed(2)}/255, ${Date.now() - started} ms)`);
+  }
 
   if (cfg.transport === 'stdio') {
     if (!cfg.apiKey) {
@@ -45,6 +73,9 @@ async function main(): Promise<void> {
     log(`stdio, as ${caller.email} on ${cfg.immichUrl}; editor ${editorUrl}${cfg.dev ? '; dev tools on' : ''}`);
     const server = buildServer({ cfg, caller, browsers });
     await server.connect(new StdioServerTransport());
+    // The client is gone (it exited or crashed): stop, with Chromium, rather than run on orphaned.
+    process.stdin.on('end', () => void stop());
+    process.stdin.on('close', () => void stop());
     return;
   }
 
