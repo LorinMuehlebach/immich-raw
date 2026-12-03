@@ -197,10 +197,17 @@ What's different from a RAW:
   photo, higher ones cool it.
 - Clipped highlights can't be recovered: the detail isn't in the file.
 - Convert to DNG isn't offered: there is no sensor data to keep.
-- Chrome, Edge and Firefox can't read HEIC (iPhone) or TIFF files. For those the editor works on
-  Immich's full-size JPEG of the photo and says so every time; without full-size previews turned
-  on in Immich's settings, that's the 1440 px preview. Safari reads HEIC itself.
-- Wide-gamut colours (Display P3 on phones) are reduced to sRGB.
+- HEIC photos (iPhones and many Android phones) open at full size with their wide-gamut colours
+  (Display P3) kept, and 10-bit HEICs keep their 10 bits, where the device can decode HEVC itself:
+  Safari, and Chrome and Edge on most computers and phones from the last years. Firefox can't. Your
+  administrator can also allow a downloaded decoder for browsers without one, or turn HEIC
+  decoding off ([deploy/README.md](../deploy/README.md#heic-photos-and-hevc-patents)).
+- Where the HEIC can't be decoded that way, and for HDR HEICs (PQ or HLG) and TIFF files, the
+  editor works on Immich's full-size JPEG of the photo; without full-size previews turned on in
+  Immich's settings, that's the 1440 px preview. It warns every time and says why: **This device
+  can't decode HEIC.** (with where the original opens), the decoder couldn't be downloaded, an HDR
+  photo, or HEIC decoding turned off on the server.
+- Wide-gamut colours in other formats (a Display P3 JPEG, for example) are reduced to sRGB.
 
 Saving works as for a RAW: the edit is stored with the photo, and the JPEG of your edit is stacked
 on top of it.

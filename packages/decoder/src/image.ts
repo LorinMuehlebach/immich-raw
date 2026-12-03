@@ -3,6 +3,7 @@
 // records sRGB: identity camera matrix, neutral multipliers, nothing to reconstruct. With the
 // starting settings for these photos (no profile curve, no sharpening), it shows as it is.
 import { XYZ_TO_SRGB } from './color.ts';
+import { HEIF_DECODER, HEIF_DEVICE_DECODER, UnsupportedHeifError, decodeHeicInWorker, heicDecoders, type HeifImage } from './heif.ts';
 import { halve } from './libraw.ts';
 import type { DecoderInfo, LinearImage, PhotoSession, RawMeta } from './types.ts';
 
@@ -84,17 +85,76 @@ export function imageMeta(width: number, height: number, exif?: ImageExif | null
 /** Rows read from the canvas at a time: keeps the 8-bit copy small next to the 16-bit image. */
 const BAND_ROWS = 256;
 
+/**
+ * The metadata of a developed photo whose linear values are in other primaries than sRGB (a
+ * Display P3 HEIC): `toSrgb` takes them to linear sRGB, as rgb_cam does for a RAW, and cam_xyz
+ * follows from it, so white balance reads the same (D65 stays neutral).
+ */
+export function imageMetaInSpace(width: number, height: number, toSrgb: readonly (readonly number[])[], exif?: ImageExif | null): RawMeta {
+  const meta = imageMeta(width, height, exif);
+  const m = toSrgb.slice(0, 3).map((r) => r.slice(0, 3));
+  meta.rgbCam = m.map((r) => [...r, 0]);
+  // cam_xyz = (sRGB->XYZ · toSrgb)^-1 = toSrgb^-1 · XYZ->sRGB
+  const inv = invert3(m);
+  if (inv) meta.camXyz = [...mul(inv, XYZ_TO_SRGB), [0, 0, 0]];
+  return meta;
+}
+
+function mul(a: number[][], b: number[][]): number[][] {
+  return a.map((r) => [0, 1, 2].map((j) => r[0]! * b[0]![j]! + r[1]! * b[1]![j]! + r[2]! * b[2]![j]!));
+}
+
+function invert3(m: number[][]): number[][] | null {
+  const [[a, b, c], [d, e, f], [g, h, i]] = m as [[number, number, number], [number, number, number], [number, number, number]];
+  const A = e * i - f * h;
+  const B = f * g - d * i;
+  const C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  return [
+    [A / det, (c * h - b * i) / det, (b * f - c * e) / det],
+    [B / det, (a * i - c * g) / det, (c * d - a * f) / det],
+    [C / det, (b * g - a * h) / det, (a * e - b * d) / det],
+  ];
+}
+
 export class ImageSession implements PhotoSession {
   readonly meta: RawMeta;
   readonly half: LinearImage;
-  readonly decoder = IMAGE_DECODER;
+  readonly decoder: DecoderInfo;
   readonly fullStarted = true;
   private readonly image: LinearImage;
 
-  private constructor(meta: RawMeta, full: LinearImage) {
+  private constructor(meta: RawMeta, full: LinearImage, decoder: DecoderInfo = IMAGE_DECODER) {
     this.meta = meta;
     this.image = full;
     this.half = halve(full);
+    this.decoder = decoder;
+  }
+
+  /** From a decoded HEIC (heif.ts): full size, its own primaries. */
+  static fromHeif(img: HeifImage, exif?: ImageExif | null, decoder: DecoderInfo = HEIF_DECODER): ImageSession {
+    const meta = imageMetaInSpace(img.width, img.height, img.toSrgb, exif);
+    return new ImageSession(meta, { width: img.width, height: img.height, data: img.data, halfSize: false }, decoder);
+  }
+
+  /**
+   * Decodes a HEIC file in a worker with the decoders the deployment allows (heicDecoders: the
+   * device's HEVC decoder, then libheif if enabled). Throws UnsupportedHeifError when none can,
+   * other errors for a broken file.
+   */
+  static async openHeic(bytes: Uint8Array, exif?: ImageExif | null, signal?: AbortSignal): Promise<ImageSession> {
+    let last: unknown = new UnsupportedHeifError('HEIC decoding is turned off.', 'off');
+    for (const decoder of heicDecoders()) {
+      try {
+        return ImageSession.fromHeif(await decodeHeicInWorker(decoder, bytes, signal), exif, decoder === 'device' ? HEIF_DEVICE_DECODER : HEIF_DECODER);
+      } catch (e) {
+        signal?.throwIfAborted();
+        console.warn(`HEIC: ${decoder === 'device' ? 'the device’s HEVC decoder' : 'libheif'} can’t read this photo`, e);
+        last = e;
+      }
+    }
+    throw last;
   }
 
   /** From decoded pixels (linear RGB16, upright); open() reads a file into these. */

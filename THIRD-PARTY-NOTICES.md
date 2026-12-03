@@ -57,6 +57,21 @@ needed (after asking) and keep them in the browser. They are not part of immich-
 | Real-ESRGAN general x4v3 (SRVGGNetCompact) | AI Upscale, Sharp | BSD-3-Clause | https://huggingface.co/jonathanst29/tinier-upscale-models (ONNX export of https://github.com/xinntao/Real-ESRGAN) |
 | RealPLKSR 2x and 4x, MSSIM pretrain | AI Upscale, Natural | MIT (weights); ONNX packaging GPL-3.0-or-later | https://huggingface.co/darktable-org/upscale-realplksr-onnx (weights from https://github.com/dslisleedh/PLKSR) |
 
+## HEIC decoder (downloaded at run time, not shipped; only where enabled)
+
+immich-raw contains no HEVC decoder. HEIC photos are decoded by the device's own HEVC decoder,
+through the browser (WebCodecs). Only where the deployment sets `HEIC_DECODER=libheif`
+([deploy/README.md](deploy/README.md)), browsers without one download libheif-js from `LIBHEIF_URL`
+(default: jsDelivr) the first time they need it, and run it only if its SHA-256 matches. HEVC is
+covered by patents in many countries; whoever enables this decides whether that is allowed where
+they are.
+
+| Component | Version | Licence | Source |
+|---|---|---|---|
+| libheif-js (libheif and libde265 built for WebAssembly) | 1.23.5 | LGPL-3.0 | https://github.com/catdad-experiments/libheif-js, built by https://github.com/catdad-experiments/libheif-emscripten/releases/tag/v1.23.5 |
+| libheif | 1.23.5 | LGPL-3.0 | https://github.com/strukturag/libheif/tree/v1.23.5 |
+| libde265 (HEVC decoder) | 1.0.15 | LGPL-3.0 | https://github.com/strukturag/libde265/tree/v1.0.15 |
+
 ## Fujifilm film looks (downloaded at run time, not shipped)
 
 The Fujifilm film looks in the profile list (Provia, Velvia, Astia, Classic Chrome, Reala Ace,

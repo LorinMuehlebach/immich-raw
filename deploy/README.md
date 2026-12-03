@@ -13,6 +13,8 @@ behind it:
 - **[nginx.conf.template](nginx.conf.template):** nginx inside the container. Its routes:
   - `/immich-raw/`: the editor;
   - `/immich-raw/culler/`: the culler (`CULLER_URL`, default `http://immich-culler:8080`);
+  - `/immich-raw/config.json`: the editor's settings (`HEIC_DECODER`, `LIBHEIF_URL`, see
+    [HEIC photos](#heic-photos-and-hevc-patents));
   - everything else: Immich (`IMMICH_URL`, default `http://immich-server:2283`), with the button
     script added to Immich's pages.
 - **[compose.example.yml](compose.example.yml):** the services to add to Immich's compose file.
@@ -37,6 +39,32 @@ What it does for Immich traffic:
 - keeps the `X-Forwarded-*` headers an outer HTTPS proxy sets;
 - asks Immich for its HTML pages uncompressed so it can add the script tag, then compresses them
   again for the browser.
+
+## HEIC photos and HEVC patents
+
+HEIC photos (iPhones and many Android phones) are coded with HEVC. HEVC is covered by patents in
+many countries (among them the US, Japan, Korea, China and much of Europe), held by patent pools
+and companies; the main ones run into the early 2030s. immich-raw contains no HEVC decoder.
+`HEIC_DECODER` sets how the editor decodes HEIC photos:
+
+- **`device`** (the default): the device's own HEVC decoder, which comes with its licence. Safari
+  has one; Chrome and Edge have one where the hardware or the operating system decodes HEVC. Where
+  there is none, the editor uses Immich's JPEG of the photo, as for any file the browser can't read.
+- **`libheif`**: as `device`, then [libheif](https://github.com/strukturag/libheif) with libde265,
+  a software HEVC decoder, for browsers without one (Firefox, older hardware). It isn't part of
+  immich-raw: each browser downloads it from `LIBHEIF_URL` the first time it needs it (empty, the
+  default: libheif-js 1.23.5 on jsDelivr, about 2 MB) and runs it only if it is exactly that file
+  (SHA-256 `095194187be00d3e36335b8ad7f5552d70655e5e2159486d7d36cd4daa47bba9`). For a network without
+  internet access, serve that file yourself and set `LIBHEIF_URL` to it (it must allow cross-origin
+  requests). Turn this on only if decoding HEVC in software is allowed where you and your users
+  are: you decide that, immich-raw can't. This is not legal advice.
+- **`off`**: no HEIC decoding of immich-raw's own: Safari decodes HEIC itself, other browsers get
+  Immich's JPEG.
+
+Immich itself decodes HEIC on the server with libheif and libde265 to make its thumbnails.
+
+The setting lives in nginx (`/immich-raw/config.json`). In the advanced setup below, where your
+proxy sends `/immich-raw/` to the container, it works the same.
 
 ## Advanced setup: your own reverse proxy
 

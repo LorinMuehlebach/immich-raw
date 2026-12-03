@@ -16,6 +16,8 @@ services:
     # environment:
     #   IMMICH_URL: http://immich-server:2283     # where Immich is (this is the default)
     #   CULLER_URL: http://immich-culler:8080     # where the optional culler is (the default)
+    #   HEIC_DECODER: device                      # HEIC photos: device (default), libheif or off (deploy/README.md)
+    #   LIBHEIF_URL: ''                           # with libheif: where browsers download it (empty: jsDelivr)
     depends_on:
       - immich-server
     restart: always

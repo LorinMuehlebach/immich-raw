@@ -15,7 +15,7 @@ import {
   type AssetResponseDto,
   type UserAdminResponseDto,
 } from '@immich/sdk';
-import { RawSession, prewarmDecoder, readFujiCamera, readFujiFilmSim, setLibRawUrl, startMeasure, type FujiFilmSim, type FujiSetting, type FujiTagValue, type LinearImage, type PhotoSession, type RawMeta } from '@immich-raw/decoder';
+import { RawSession, prewarmDecoder, readFujiCamera, readFujiFilmSim, setLibRawUrl, startMeasure, type HeicFailure, type FujiFilmSim, type FujiSetting, type FujiTagValue, type LinearImage, type PhotoSession, type RawMeta } from '@immich-raw/decoder';
 import { isRawFilename } from '@immich-raw/inject/raw';
 import { estimateLateralCA, findCamera, lensDisplayName, searchLenses, type LensCorrection, type LensQuery, type LensfunDb } from '@immich-raw/lens';
 import { dngLensFor, lensQueryFor, loadLensDb, pickLensProfile } from '../lens-profile.ts';
@@ -983,12 +983,14 @@ export class Editor {
         let session: PhotoSession;
         let decodeMs: number | undefined;
         let fromPreview = false;
+        let heicFailure: HeicFailure | undefined;
         if (!isRaw) {
           beginStep(this.openSteps, 'decode', now(), { label: OPEN_LABELS.decodeImage, estimateMs: imageDecodeMs(bytes.length) });
           const opened = await openImageSession(asset, bytes, stop.signal);
           live();
           session = opened.session;
           fromPreview = opened.fromPreview;
+          heicFailure = opened.heicFailure;
         } else if (cached) {
           beginStep(this.openSteps, 'decode', now(), { label: OPEN_LABELS.decodeCached, estimateMs: estimateCachedMs(times, camera, bytes.length) });
           session = RawSession.restore(bytes, cached.meta, cached.half);
@@ -1058,7 +1060,7 @@ export class Editor {
         endStep(this.openSteps, 'show', now());
         this.learnOpen(original, { camera, bytes: bytes.length, decodeMs, cachedMs, showMs: now() - showStarted });
         if (!cached && session instanceof RawSession) this.keepDecoded(asset.checksum, session);
-        if (!isRaw) this.showNotRawNote(asset, session, fromPreview);
+        if (!isRaw) this.showNotRawNote(asset, session, fromPreview, heicFailure);
       } catch (e) {
         if (renderer && this.renderer !== renderer) renderer.dispose();
         throw e;
@@ -1115,12 +1117,13 @@ export class Editor {
    * The warning for a photo that isn't a RAW: the first time in this browser, and every time it
    * opens from Immich's JPEG (the browser can't read the original), which is worth knowing per photo.
    */
-  private showNotRawNote(asset: AssetResponseDto, session: PhotoSession, fromPreview: boolean): void {
+  private showNotRawNote(asset: AssetResponseDto, session: PhotoSession, fromPreview: boolean, heicFailure?: HeicFailure): void {
     const seen = storageGet<boolean>(NOT_RAW_SEEN_KEY) === true;
     if (seen && !fromPreview) return;
     const text = [notRawExplanation(asset.originalFileName)];
-    if (fromPreview) text.unshift(previewExplanation(asset.originalFileName, session.meta, { width: asset.width, height: asset.height }));
-    this.notRawNote = { title: fromPreview ? 'Not the original file.' : 'Not a RAW file.', text: text.join(' ') };
+    if (fromPreview) text.unshift(previewExplanation(asset.originalFileName, session.meta, { width: asset.width, height: asset.height }, heicFailure));
+    const title = heicFailure === 'no-hevc' ? 'This device can’t decode HEIC.' : fromPreview ? 'Not the original file.' : 'Not a RAW file.';
+    this.notRawNote = { title, text: text.join(' ') };
   }
 
   dismissNotRawNote(): void {

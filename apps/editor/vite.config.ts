@@ -128,6 +128,12 @@ function staticRuntimeFiles(): Plugin {
           res.end(manifest());
           return;
         }
+        if (url === `${BASE}config.json`) {
+          // In the container nginx writes this from the same variables (deploy/nginx.conf.template).
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ heicDecoder: process.env.HEIC_DECODER ?? 'device', libheifUrl: process.env.LIBHEIF_URL ?? '' }));
+          return;
+        }
         if (url === `${BASE}licenses.txt`) {
           res.setHeader('Content-Type', 'text/plain; charset=utf-8');
           for (const [k, v] of Object.entries(isolation)) res.setHeader(k, v);
