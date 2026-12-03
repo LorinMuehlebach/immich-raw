@@ -10,7 +10,8 @@ real deployment:
 Photos and the database live in Docker volumes, not in this folder. Don't put real photos in here.
 
 The try-it demo ([deploy/demo/](../deploy/demo/README.md)) is the same instance made from the
-published images, with the samples and the culler's bursts already uploaded. It has the same address
+published images, with its own eight photos ([deploy/demo/fetch-photos.mjs](../deploy/demo/fetch-photos.mjs))
+and the culler's bursts already uploaded. It has the same address
 and login, so the scripts here run against it too.
 
 ## Start and seed
@@ -167,17 +168,21 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
 ## Screenshots
 
 `node e2e/screenshots.mjs [section ...]` takes the pictures of the guides in `docs/`, into
-`docs/images/<section>/`. The sections are getting-started, editing, masks, workflow, export,
-upscale, dng, stacking and mobile; without any, it takes them all.
+`docs/images/<section>/`. The sections are getting-started, editing, upright, masks, polygon, workflow,
+scopes, copies, export, upscale, dng, stacking, cull, mobile and readme (the README's pictures,
+each on another photo); without any, it takes them all.
 
-- **Where:** the try-it demo with `--profile culler` is the easiest target. It has the samples,
-  the bursts and the culler. Built from a checkout:
+- **Where:** the try-it demo with `--profile culler`. The screenshots are of its photos, so it
+  needs them (the test Immich here gets them with `node deploy/demo/fetch-photos.mjs <dir>` and
+  `node e2e/seed.mjs <dir>`), and the bursts and the culler. Built from a checkout:
   `DEMO_PORT=8091 docker compose -f deploy/demo/compose.yml -f deploy/demo/compose.build.yml -p immich-raw-demo-test --profile culler up -d --build`,
-  then `IMMICH_URL=http://127.0.0.1:8091 node e2e/screenshots.mjs`. The test Immich here works too,
-  but without the bursts the stacking section is skipped.
+  then `IMMICH_URL=http://127.0.0.1:8091 node e2e/screenshots.mjs`. Without the bursts the
+  stacking and cull sections are skipped.
+- **GPU:** the browser uses the GPU through Direct3D on Windows and Vulkan on Linux. Rendered in
+  software instead, the editor is too slow for the script's timeouts.
 - **Downloads:** the AI mask and upscale models and the Fujifilm looks download once, into the
   browser profile in `e2e/out/screenshots-profile`.
-- **What it changes:** it resets `fuji-xt5` and saves an edit of it, makes the albums
+- **What it changes:** it resets `venice-dawn` and saves an edit of it, makes the albums
   "immich-raw samples" and "immich-raw bursts" if missing, and stacks the bursts, then takes the
   stacks apart again.
 - **When a section fails:** the page it stopped on is saved as

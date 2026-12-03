@@ -46,7 +46,7 @@ cull view loads its other shots too.
 
 ![Z zooms both photos in at the same spot: the shot on the right is clearly softer](images/cull/zoom.jpg)
 
-![J shows the clipped parts: the shot set aside for its lighting has blown grass and roof](images/cull/clipping.jpg)
+![J shows the clipped parts: the leaves blown in a shot set aside for its lighting](images/cull/clipping.jpg)
 
 ## Keys
 

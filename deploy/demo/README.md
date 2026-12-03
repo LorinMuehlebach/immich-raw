@@ -1,8 +1,7 @@
 # Try it: a demo Immich with immich-raw
 
-A throwaway Immich with immich-raw in front of it and five sample RAW files (Sony, Nikon, Canon,
-Fujifilm, Leica; CC0, from [raw.pixls.us](https://raw.pixls.us)). Nothing else is needed but
-Docker. It doesn't touch an Immich you already run.
+A throwaway Immich with immich-raw in front of it and eight RAW photos (Sony, Nikon, Canon,
+Fujifilm and DNG; see [The photos](#the-photos)). Nothing else is needed but Docker. It doesn't touch an Immich you already run.
 
 ## Start it
 
@@ -112,7 +111,7 @@ demo itself.
 - Immich 3.4.0 with its database, without machine learning: smart search and face recognition
   don't work, the editor and the culler don't need them.
 - `immich-raw` in front of Immich, as in the README's quick setup.
-- `seed`, which runs once per start: makes the account, uploads the samples into an album and
+- `seed`, which runs once per start: makes the account, uploads the photos into an album and
   creates the culler's API key. Starting again skips what is already there.
 - With `--profile culler`: `seed-bursts` and the culler.
 
@@ -131,9 +130,30 @@ The e2e scripts run against it with `IMMICH_URL=http://127.0.0.1:8090`; on Linux
 `BROWSER_CHANNEL=chromium` (they use Edge by default) and run
 `node_modules/.bin/playwright-core install chromium` once.
 
-- [Dockerfile](Dockerfile) builds the seed image: the samples come from
-  `spikes/decode-bench/fetch-samples.mjs`, and [make-bursts.mjs](make-bursts.mjs) makes the bursts
-  with the culler's `make_burst.py`, as `e2e/cull.mjs` does.
+- [Dockerfile](Dockerfile) builds the seed image: the photos come from
+  [fetch-photos.mjs](fetch-photos.mjs), and [make-bursts.mjs](make-bursts.mjs) makes the bursts
+  from four of them with the culler's `make_burst.py`, as `e2e/cull.mjs` does.
 - [seed.mjs](seed.mjs) uploads them, using `e2e/seed.mjs`.
 - CI publishes the images and this compose file on every push to main and on version tags
   ([.github/workflows/images.yml](../../.github/workflows/images.yml)).
+
+## The photos
+
+The demo's RAWs, and the manuals' screenshots, are photos their authors share under free licences.
+Thank you!
+
+| File | Photo | Camera | Author | Licence |
+|---|---|---|---|---|
+| `venice-dawn.ARW` | [Venice Dawn 1](https://polyhaven.com/a/venice_dawn_1) | Sony ILCE-7R | Greg Zaal, Rico Cilliers (Poly Haven) | [CC0](https://polyhaven.com/license) |
+| `night-piazza.ARW` | [Vignaioli Night](https://polyhaven.com/a/vignaioli_night) | Sony ILCE-7R | Greg Zaal, Rico Cilliers (Poly Haven) | [CC0](https://polyhaven.com/license) |
+| `signal-hill.DNG` | [Signal Hill Sunrise](https://polyhaven.com/a/signal_hill_sunrise) | Canon EOS 70D | Greg Zaal, Rico Cilliers (Poly Haven) | [CC0](https://polyhaven.com/license) |
+| `sky-on-fire.DNG` | [The Sky is on Fire](https://polyhaven.com/a/the_sky_is_on_fire) | Canon EOS 70D | Greg Zaal, Rico Cilliers (Poly Haven) | [CC0](https://polyhaven.com/license) |
+| `lighthouse.NEF` | [Skagen Lighthouse](https://discuss.pixls.us/t/46318) | Nikon Z6 II | wrjfoto | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `kitten.CR2` | [A picture of a kitten](https://discuss.pixls.us/t/42104) | Canon EOS 700D | dqpcoxeas | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `cat.ARW` | [Big kitty in the brush](https://discuss.pixls.us/t/52989) | Sony ILCE-7M3 | Yannic (mino) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `fog-sunrise.RAF` | [Foggy morning in the Duvenstedter Brook](https://discuss.pixls.us/t/54213) | Fujifilm X-T2 | Benjamin (piratenpanda) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+
+The CC BY-SA photos are from the [Play Raw](https://discuss.pixls.us/c/processing/playraw/) threads
+on discuss.pixls.us. The files are unchanged, renamed only; the bursts are made from them (cropped,
+darkened, brightened, blurred and moved), and the screenshots show them edited. Those burst files and
+screenshots are under CC BY-SA 4.0 as well.
