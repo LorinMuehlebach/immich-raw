@@ -39,7 +39,8 @@ AI finds the part of the photo for you:
 - **Depth Range:** what is near, far or in between. The AI judges depth from the picture (0 is the
   nearest part of the photo, 100 the farthest); **Near** and **Far** choose the range and
   **Smoothness** how softly it fades out beyond it. Its model is 27 MB. Lightroom's Depth Range
-  masks (from iPhone portrait photos) are not imported.
+  masks (from iPhone portrait photos) are imported with their range; the AI's depth can differ a
+  little from the phone's.
 
 The first use of each kind takes a while, because its model has to be downloaded first (see
 [below](#how-ai-masks-work)). After that a mask takes about 5 to 20 seconds per photo depending on

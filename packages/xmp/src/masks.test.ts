@@ -1,4 +1,4 @@
-import { applyPatch, defaultRecipe, type BrushComponent, type ColorComponent, type LinearComponent, type LuminanceComponent, type Mask, type RadialComponent } from '@immich-raw/recipe';
+import { applyPatch, defaultRecipe, type AiComponent, type BrushComponent, type ColorComponent, type LinearComponent, type LuminanceComponent, type Mask, type RadialComponent } from '@immich-raw/recipe';
 import { describe, expect, it } from 'vitest';
 // Test-only cross-check against the renderer's mask maths.
 import { componentWeight, maskWeight } from '../../pipeline/src/masks.ts';
@@ -11,6 +11,7 @@ import {
   colorLi,
   correction,
   aiLi,
+  depthLi,
   linearLi,
   orientedSidecar,
   withCorrections,
@@ -457,5 +458,40 @@ describe('importMasks: AI selections', () => {
     const { masks, warnings } = masksOf(withCorrections(many));
     expect(masks).toHaveLength(4);
     expect(warnings).toContain('Mask "AI 5" skipped: more than 8 AI selections in total');
+  });
+});
+
+describe('importMasks: Depth Range', () => {
+  const NOTE = 'Depth Range uses the depth the AI sees in the photo, not the phone\'s depth map';
+
+  it('imports a Depth Range on its own, needing no photo size', () => {
+    const { masks, warnings } = masksOf(withCorrections([correction('Near', [depthLi('crs:DepthMin="0.000000" crs:DepthMax="0.300000" crs:DepthFeather="0.250000"')])]));
+    expect(masks).toHaveLength(1);
+    expect(masks[0]!.components[0]).toMatchObject({ kind: 'ai', target: 'depth', mode: 'add', range: [0, 30], smooth: 25 });
+    expect(warnings).toEqual([`Mask "Near": ${NOTE}`]);
+  });
+
+  it('intersects a shape with a Depth Range (stored as a subtracted, inverted range)', () => {
+    const xmp = withCorrections([correction('Far sky', [linearLi(), depthLi('crs:DepthMin="0.6" crs:DepthMax="1" crs:DepthFeather="0.4"', 1, true)])]);
+    const { masks, warnings } = masksOf(xmp, LANDSCAPE);
+    const [lin, depth] = masks[0]!.components as [LinearComponent, AiComponent];
+    expect(lin.kind).toBe('linear');
+    expect(depth).toMatchObject({ kind: 'ai', target: 'depth', mode: 'intersect', invert: false, range: [60, 100], smooth: 40 });
+    expect(warnings).not.toContainEqual(expect.stringContaining("can't be imported"));
+  });
+
+  it('orders the range and keeps the default Smoothness when none is stored', () => {
+    const { masks } = masksOf(withCorrections([correction('Mid', [depthLi('crs:DepthMin="0.7" crs:DepthMax="0.2"')])]));
+    expect(masks[0]!.components[0]).toMatchObject({ range: [20, 70], smooth: 25 });
+  });
+
+  it('imports a Lightroom 10 correction-wide Depth Range as an intersection', () => {
+    const xmp = `${withCorrections([correction('Old', [linearLi()])])}`.replace(
+      '<crs:CorrectionMasks>',
+      '<crs:CorrectionRangeMask><rdf:Description crs:Version="2" crs:Type="3" crs:DepthMin="0.1" crs:DepthMax="0.5" crs:DepthFeather="0.2"/></crs:CorrectionRangeMask>\n      <crs:CorrectionMasks>',
+    );
+    const { masks } = masksOf(xmp, LANDSCAPE);
+    expect(masks[0]!.components.map((c) => c.kind)).toEqual(['linear', 'ai']);
+    expect(masks[0]!.components[1]).toMatchObject({ target: 'depth', mode: 'intersect', range: [10, 50], smooth: 20 });
   });
 });
