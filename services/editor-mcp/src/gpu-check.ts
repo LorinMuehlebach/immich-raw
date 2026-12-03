@@ -5,6 +5,7 @@
 // came out up to 11/255 off, while Vulkan on the same GPU matched. An agent's save must look like
 // the editor's, so a GPU that doesn't match isn't used.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { REPO_ROOT } from './config.ts';
@@ -38,7 +39,8 @@ export async function checkRenderFidelity(page: Page): Promise<FixtureResult[]> 
   const fixtures = join(REPO_ROOT, 'packages/recipe/src/fixtures/versions');
   if (!existsSync(harness)) throw new Error(`The render check needs the repository's e2e/versions-harness (not found under ${REPO_ROOT}).`);
   const { createServer } = await import('vite');
-  const server = await createServer({ root: harness, configFile: false, logLevel: 'error', server: { port: 0, host: '127.0.0.1' } });
+  // Vite's cache in the temp folder: the repository may be read-only (the Docker image runs as node).
+  const server = await createServer({ root: harness, configFile: false, logLevel: 'error', cacheDir: join(tmpdir(), 'immich-raw-mcp-vite'), server: { port: 0, host: '127.0.0.1' } });
   await server.listen();
   try {
     await page.goto(server.resolvedUrls!.local[0]!);
