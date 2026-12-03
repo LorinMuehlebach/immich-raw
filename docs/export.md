@@ -108,4 +108,4 @@ computer and 2 on a phone or tablet, or what you pick, from 1 to 16. On an 8-cor
 was 2.7 to 3.9 times faster than one at a time, and 8 up to 3.5 times faster for 40 to 65 MP files.
 Measurements, and what HTTPS adds: [Export speed](export-speed.md).
 
-Content Credentials are a [feature request](feature-requests.md).
+Content Credentials are on the [roadmap](roadmap.md#7-export-content-credentials-and-wide-gamut-avif-and-jpeg-xl).
