@@ -153,8 +153,8 @@ R opens the crop tool: aspect presets (X swaps the orientation), the angle, and 
 
 ## Spot removal
 
-**Heal** in the header (or Q) removes dust, blemishes and small distractions. Click a spot: the
-editor takes pixels from a place nearby that looks alike and shows it as a dashed circle.
+**Heal** in the header (or Q) removes dust, blemishes, small distractions and red eye. Click a
+spot: the editor takes pixels from a place nearby that looks alike and shows it as a dashed circle.
 
 - **Heal** makes those pixels take on the light and colour around the spot, so the edge doesn't
   show. **Clone** copies them as they are, for straight lines and patterns.
@@ -164,16 +164,21 @@ editor takes pixels from a place nearby that looks alike and shows it as a dashe
   then takes a few seconds, shown by a moving outline and "Removing…" in the panel. The photo is
   not uploaded anywhere. Moving or resizing the spot runs the model again; Feather and Opacity
   don't.
+- **Red Eye** has no source either. Choose it, then click the middle of an eye and size the circle
+  to cover the eye. The red pupil inside turns dark grey; the iris, the white catchlight and the
+  skin stay. **Pupil Size** decides how pale a red still counts as pupil (raise it when red is left
+  at the pupil's edge, lower it when the skin around goes grey). **Darken** decides how dark the
+  pupil turns. Red eye is judged in the colours as shot, so White Balance doesn't change it.
 - Drag the spot or its dashed source to move it. Drag the handle on a selected spot's edge, or
   press [ and ], to change its size.
 - **Size**, **Feather** (how much of the edge fades out) and **Opacity** change the selected spot;
   with none selected, they set the next one.
-- **New source** (/) takes the pixels from another place (not for Remove (AI)). **Remove spot** (Delete) and **Clear
+- **New source** (/) takes the pixels from another place (not for Remove (AI) and Red Eye). **Remove spot** (Delete) and **Clear
   all** take spots off.
 
 Spots stay on the photo when you crop, straighten or turn it. Before/after (\) shows the photo
 without them. Remove (AI) works on the half-size photo, so a large removed area is a little
-softer than the rest at full size. Lightroom's spots aren't imported yet ([Lightroom import](lightroom.md)).
+softer than the rest at full size. Lightroom's spots and red eye aren't imported yet ([Lightroom import](lightroom.md)).
 
 ## JPEGs and other photos that aren't RAWs
 

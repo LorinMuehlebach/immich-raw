@@ -72,6 +72,7 @@ import {
   MAX_UPRIGHT_GUIDES,
   MAX_SPOTS,
   SPOT_MODE_LABELS,
+  spotHasSource,
   SPOT_DEFAULTS,
   newSpot,
   normalizeSpot,
@@ -2441,7 +2442,7 @@ export class Editor {
   /** The spot selected in the Heal tool (its id). */
   spotSel = $state<string | null>(null);
   /** What a new spot gets: the Heal panel's settings while no spot is selected. */
-  spotDefaults = $state({ mode: SPOT_DEFAULTS.mode, r: SPOT_DEFAULTS.r, feather: SPOT_DEFAULTS.feather, opacity: SPOT_DEFAULTS.opacity });
+  spotDefaults = $state({ mode: SPOT_DEFAULTS.mode, r: SPOT_DEFAULTS.r, feather: SPOT_DEFAULTS.feather, opacity: SPOT_DEFAULTS.opacity, pupil: SPOT_DEFAULTS.pupil, darken: SPOT_DEFAULTS.darken });
 
   get spots(): Spot[] {
     return this.recipe.spots ?? [];
@@ -2465,7 +2466,7 @@ export class Editor {
       return;
     }
     const d = this.spotDefaults;
-    const [sx, sy] = this.renderer.suggestSpotSource(x, y, d.r, $state.snapshot(this.recipe) as Recipe);
+    const [sx, sy] = spotHasSource(d.mode) ? this.renderer.suggestSpotSource(x, y, d.r, $state.snapshot(this.recipe) as Recipe) : [x, y];
     const s = newSpot(x, y, sx, sy, d);
     this.setSpots([...this.spots, s], true, `${SPOT_MODE_LABELS[d.mode]}: Add Spot`);
     this.spotSel = s.id;
@@ -2476,17 +2477,18 @@ export class Editor {
     if (this.readOnlyGuard()) return;
     const spots = this.spots.map((s) => {
       if (s.id !== id) return s;
-      // From Remove to Heal or Clone: the spot needs a source now.
-      const from = s.mode === 'remove' && patch.mode && patch.mode !== 'remove' && this.renderer ? this.renderer.suggestSpotSource(s.x, s.y, s.r, $state.snapshot(this.recipe) as Recipe) : null;
+      // From Remove or Red Eye to Heal or Clone: the spot needs a source now.
+      const from = !spotHasSource(s.mode) && patch.mode && spotHasSource(patch.mode) && this.renderer ? this.renderer.suggestSpotSource(s.x, s.y, s.r, $state.snapshot(this.recipe) as Recipe) : null;
       return normalizeSpot({ ...s, ...(from ? { sx: from[0], sy: from[1] } : {}), ...patch }) ?? s;
     });
     this.setSpots(spots, commit, label);
     const s = spots.find((x) => x.id === id);
-    if (s && (patch.mode !== undefined || patch.r !== undefined || patch.feather !== undefined || patch.opacity !== undefined)) this.spotDefaults = { mode: s.mode, r: s.r, feather: s.feather, opacity: s.opacity };
+    if (s && (['mode', 'r', 'feather', 'opacity', 'pupil', 'darken'] as const).some((k) => patch[k] !== undefined))
+      this.spotDefaults = { mode: s.mode, r: s.r, feather: s.feather, opacity: s.opacity, pupil: s.pupil ?? this.spotDefaults.pupil, darken: s.darken ?? this.spotDefaults.darken };
   }
 
   /** The Heal panel's settings: on the selected spot, else for the next new one. */
-  setSpotSetting(patch: Partial<Pick<Spot, 'mode' | 'r' | 'feather' | 'opacity'>>, commit: boolean): void {
+  setSpotSetting(patch: Partial<Pick<Spot, 'mode' | 'r' | 'feather' | 'opacity' | 'pupil' | 'darken'>>, commit: boolean): void {
     const sel = this.selectedSpot;
     if (sel) this.updateSpot(sel.id, patch, commit, patch.mode ? `Spot Removal: ${SPOT_MODE_LABELS[patch.mode]}` : 'Spot Removal: Change Spot');
     else this.spotDefaults = { ...this.spotDefaults, ...patch };
@@ -2495,7 +2497,7 @@ export class Editor {
   /** Picks a new source for the selected spot (the next best place around it). */
   newSpotSource(): void {
     const s = this.selectedSpot;
-    if (!s || s.mode === 'remove' || !this.renderer || this.readOnlyGuard()) return;
+    if (!s || !spotHasSource(s.mode) || !this.renderer || this.readOnlyGuard()) return;
     // The photo as decoded decides (spots are healed only on the way to the screen); not the same place again.
     const [sx, sy] = this.renderer.suggestSpotSource(s.x, s.y, s.r, $state.snapshot(this.recipe) as Recipe, [s.sx, s.sy]);
     this.updateSpot(s.id, { sx, sy }, true, 'Spot Removal: New Source');

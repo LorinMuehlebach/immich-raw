@@ -3,6 +3,7 @@
 // source can be dragged; Delete and undo work; taking the spot off leaves the photo as decoded.
 // Then Remove (AI) on the same dot, with the real inpainting model (MI-GAN, 28 MB): downloaded
 // from Hugging Face, or read from MIGAN_ONNX=<path to migan_pipeline_v2.onnx> to run offline.
+// Last, Red Eye: its panel, and that it leaves the grey dot alone.
 // Usage: node e2e/probe-heal.mjs [screenshot.png]   (needs `npx playwright-core install chromium` once)
 import { readFileSync } from 'node:fs';
 import { checker, launch, mockImmich, openEditor, startEditor, syntheticDng } from './offline.mjs';
@@ -158,6 +159,22 @@ try {
   await ed(() => globalThis.__editor.setSpotSetting({ mode: 'heal' }, true));
   const healedNow = await ed(() => ({ ...globalThis.__editor.recipe.spots[0] }));
   check('switching to Heal gives the spot a source', healedNow.mode === 'heal' && Math.hypot(healedNow.sx - healedNow.x, healedNow.sy - healedNow.y) >= 2 * healedNow.r, JSON.stringify(healedNow));
+  // Red Eye: a spot without a source, with Pupil Size and Darken; it leaves a grey dot alone (not red).
+  await ed(() => globalThis.__editor.clearSpots());
+  await ed(() => (globalThis.__editor.spotSel = null));
+  await settle();
+  await page.getByRole('radio', { name: 'Red Eye' }).click();
+  check('Red Eye shows Pupil Size and Darken', (await page.getByText('Pupil Size').count()) > 0 && (await page.getByText('Darken').count()) > 0);
+  const greyBefore = await dotAndRing();
+  await page.mouse.click(px, py);
+  await settle(800);
+  const es = await ed(() => JSON.parse(JSON.stringify(globalThis.__editor.recipe.spots ?? [])));
+  check('Red Eye adds a spot without a source', es.length === 1 && es[0].mode === 'redeye' && es[0].sx === es[0].x && es[0].pupil === 50 && es[0].darken === 50, JSON.stringify(es));
+  check('a Red Eye spot shows no source circle', (await page.locator('svg.heal circle.source').count()) === 0);
+  const greyAfter = await dotAndRing();
+  check('Red Eye leaves a dot that is not red alone', Math.abs(greyAfter.dot - greyBefore.dot) < 1, JSON.stringify({ greyBefore, greyAfter }));
+  await ed(() => globalThis.__editor.setSpotSetting({ darken: 80 }, true));
+  check('Darken is saved on the spot', (await ed(() => globalThis.__editor.recipe.spots[0].darken)) === 80);
   await page.keyboard.press('Escape');
   await settle();
   if (process.argv[2]) {

@@ -6,6 +6,8 @@
 // It runs on the CPU, before the image goes to the GPU, so the preview, the zoomed view and every
 // export tile read the same healed pixels, wherever a source lies. Each spot keeps the pixels it
 // replaced (a patch), so the image can be put back and healed again when the spots change.
+//
+// Red eye stays where it is: the red pixels in the circle turn dark grey.
 import type { SourceImage } from './renderer.ts';
 
 /**
@@ -27,8 +29,16 @@ export interface SpotFill {
 /** A spot in pixels of the image it is applied to. */
 export interface PixelSpot {
   /** Remove: the pixels come from `fill` (heal's edge matching on top), not from another place. */
-  mode: 'heal' | 'clone' | 'remove';
+  mode: 'heal' | 'clone' | 'remove' | 'redeye';
   fill?: SpotFill;
+  /** Red eye, 0..1: how much of the red counts as pupil, and how dark it turns. */
+  pupil?: number;
+  darken?: number;
+  /**
+   * Red eye: decoded RGB -> linear working RGB (row-major 3x3), where red is judged and grey is
+   * grey. Without it the decoded values are taken as they are.
+   */
+  toWork?: readonly number[];
   /** Centre and radius of the area replaced. */
   cx: number;
   cy: number;
@@ -201,6 +211,93 @@ function gridAt(g: Float32Array, n: number, h: number, r: number, x: number, y: 
   return (g[k]! * (1 - tx) + g[k + 1]! * tx) * (1 - ty) + (g[k + n]! * (1 - tx) + g[k + n + 1]! * tx) * ty;
 }
 
+const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+function inverse3(m: readonly number[]): number[] | null {
+  const [a, b, c, d, e, f, g, h, i] = m as [number, number, number, number, number, number, number, number, number];
+  const A = e * i - f * h;
+  const B = -(d * i - f * g);
+  const C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
+  return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det, B / det, (a * i - c * g) / det, -(a * f - c * d) / det, C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
+}
+
+/**
+ * How red a pixel is, 0..1, in linear working RGB: how far red rises above the larger of green and
+ * blue, against red. Skin is about 0.3 to 0.5; a pupil lit red by the flash is 0.6 and
+ * more.
+ */
+export function redness(r: number, g: number, b: number): number {
+  return r > 0 ? Math.max(0, (r - Math.max(g, b)) / r) : 0;
+}
+
+/**
+ * Red eye: in the disc, the pixels that are clearly red become a neutral grey, as bright as their
+ * green and blue were, darkened by `darken`. Pupil decides how red counts (at 100, paler red too).
+ * The catchlight (white) and the iris (not red) stay. Writes into the image, inside the box x0, y0, w, h.
+ */
+function applyRedEye(img: SourceImage, s: PixelSpot, x0: number, y0: number, w: number, h: number): void {
+  const M = s.toWork ?? IDENTITY;
+  const inv = inverse3(M) ?? IDENTITY;
+  // The decoded RGB of working grey [1, 1, 1].
+  const grey = [0, 1, 2].map((r) => inv[r * 3]! + inv[r * 3 + 1]! + inv[r * 3 + 2]!);
+  const pupil = Math.min(1, Math.max(0, s.pupil ?? 0.5));
+  const darken = Math.min(1, Math.max(0, s.darken ?? 0.5));
+  // Pupil 0: only strong red (redness above 0.6) counts; 100: from 0.25 on.
+  const lo = 0.6 - 0.35 * pupil;
+  const hi = lo + 0.15;
+  const d = img.data;
+  // How much each pixel is pupil, and the brightness it keeps (working space).
+  const weight = new Float32Array(w * h);
+  const lum = new Float32Array(w * h);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const o = ((y0 + j) * img.width + x0 + i) * 3;
+      const c0 = d[o]!;
+      const c1 = d[o + 1]!;
+      const c2 = d[o + 2]!;
+      const r = M[0]! * c0 + M[1]! * c1 + M[2]! * c2;
+      const g = M[3]! * c0 + M[4]! * c1 + M[5]! * c2;
+      const b = M[6]! * c0 + M[7]! * c1 + M[8]! * c2;
+      weight[j * w + i] = smoothstep(lo, hi, redness(r, g, b));
+      lum[j * w + i] = Math.max(0, (g + b) / 2);
+    }
+  // Smooth the weights a little, so single pixels don't flicker in and out at the pupil's edge.
+  const rad = Math.max(1, Math.round(s.r / 24));
+  const soft = new Float32Array(w * h);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      let sum = 0;
+      let n = 0;
+      for (let dj = -rad; dj <= rad; dj++)
+        for (let di = -rad; di <= rad; di++) {
+          const ii = i + di;
+          const jj = j + dj;
+          if (ii < 0 || jj < 0 || ii >= w || jj >= h) continue;
+          sum += weight[jj * w + ii]!;
+          n++;
+        }
+      // A pixel keeps at least its own weight: the blur only widens the pupil's edge.
+      soft[j * w + i] = Math.max(weight[j * w + i]!, sum / n);
+    }
+  const inner = 1 - Math.min(1, Math.max(0, s.feather));
+  const keep = 1 - 0.85 * darken;
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const dist = Math.hypot(x0 + i - s.cx, y0 + j - s.cy) / s.r;
+      if (dist >= 1) continue;
+      const a = (inner >= 1 ? 1 : 1 - smoothstep(inner, 1, dist)) * s.opacity * soft[j * w + i]!;
+      if (a <= 0) continue;
+      const L = lum[j * w + i]! * keep;
+      const o = ((y0 + j) * img.width + x0 + i) * 3;
+      for (let c = 0; c < 3; c++) {
+        const t = d[o + c]!;
+        d[o + c] = Math.round(Math.min(65535, Math.max(0, t + a * (grey[c]! * L - t))));
+      }
+    }
+}
+
 /**
  * Applies one spot to the image, in place. Returns the pixels it replaced (null when the spot is
  * off the image or too small to change a pixel).
@@ -214,6 +311,11 @@ export function applySpot(img: SourceImage, s: PixelSpot): Patch | null {
   if (x1 <= x0 || y1 <= y0) return null;
   const w = x1 - x0;
   const h = y1 - y0;
+  if (s.mode === 'redeye') {
+    const patch = savePatch(img, x0, y0, w, h);
+    applyRedEye(img, s, x0, y0, w, h);
+    return patch;
+  }
   const from = sourceOf(img, s);
   if (!from) return null;
   // Remove matches its edge like heal: the model works in 8 bits and its own colours.

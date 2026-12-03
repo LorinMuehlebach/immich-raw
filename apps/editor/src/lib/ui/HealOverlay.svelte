@@ -3,7 +3,7 @@
   // from (the dashed circle). Drag a spot or its source to move it, drag the handle on a selected
   // spot's edge to resize it. Delete removes the selected spot. Positions are in the mask frame, so
   // the spots stay on the photo when it is zoomed, cropped or turned.
-  import type { Spot } from '@immich-raw/recipe';
+  import { spotHasSource, type Spot } from '@immich-raw/recipe';
   import { MediaQuery } from 'svelte/reactivity';
   import { editor } from '../state/editor.svelte.ts';
 
@@ -96,7 +96,7 @@
   }
 
   const finite = (g: Shown) => [g.c[0], g.c[1], g.s[0], g.s[1], g.r].every(Number.isFinite);
-  const hasSource = (g: Shown) => g.spot.mode !== 'remove';
+  const hasSource = (g: Shown) => spotHasSource(g.spot.mode);
   /** Where the line from source to spot leaves the source circle and meets the spot's edge. */
   function link(g: Shown): [P, P] | null {
     const vx = g.c[0] - g.s[0];
@@ -116,7 +116,7 @@
   {#each shown as g (g.spot.id)}
     {#if finite(g)}
       {@const l = link(g)}
-      <g class="spot" class:selected={g.selected} class:working={editor.fills.status[g.spot.id]?.state === 'working'}>
+      <g class="spot" class:selected={g.selected} class:redeye={g.spot.mode === 'redeye'} class:working={editor.fills.status[g.spot.id]?.state === 'working'}>
         {#if (g.selected || drag) && hasSource(g)}
           {#if l}
             <line x1={l[0][0]} y1={l[0][1]} x2={l[1][0]} y2={l[1][1]} class="under" />
@@ -178,6 +178,12 @@
     stroke: #ffd84a;
     stroke-width: 1.2;
     pointer-events: none;
+  }
+  .spot.redeye .target {
+    stroke: rgba(255, 140, 140, 0.85);
+  }
+  .spot.redeye.selected .target {
+    stroke: #ff9a9a;
   }
   .spot.working .target {
     stroke-dasharray: 3 3;

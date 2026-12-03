@@ -31,6 +31,14 @@ describe('spots', () => {
     expect(normalizeRecipe({ ...defaultRecipe(), spots: [s] }).spots).toEqual([s]);
   });
 
+  it('red eye has no source, and Pupil Size and Darken only it keeps', () => {
+    const s = normalizeSpot({ id: 'e', mode: 'redeye', x: 0.3, y: 0.2, sx: 0.9, sy: 0.9, pupil: 140, darken: 20.4 })!;
+    expect(s).toMatchObject({ mode: 'redeye', sx: 0.3, sy: 0.2, pupil: 100, darken: 20 });
+    expect(normalizeSpot({ id: 'e', mode: 'redeye', x: 0.3, y: 0.2 })).toMatchObject({ pupil: 50, darken: 50 });
+    const h = normalizeSpot({ id: 'h', mode: 'heal', x: 0.3, y: 0.2, sx: 0.4, sy: 0.2, pupil: 30, darken: 30 })!;
+    expect('pupil' in h || 'darken' in h).toBe(false);
+  });
+
   it('remove (AI) has no source: it is the spot itself', () => {
     const s = normalizeSpot({ id: 'r', mode: 'remove', x: 0.3, y: 0.2, sx: 0.9, sy: 0.9 })!;
     expect(s).toMatchObject({ mode: 'remove', sx: 0.3, sy: 0.2 });

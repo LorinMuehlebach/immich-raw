@@ -173,3 +173,58 @@ describe('Remove (AI) fills', () => {
     expect(at(img, 100, 60)).toBe(before);
   });
 });
+
+describe('Red eye', () => {
+  // An eye on skin: a red pupil (radius 6) with a white catchlight, a blue-grey iris round it.
+  const eye = (x: number, y: number, c: number) => {
+    const d = Math.hypot(x - 100, y - 60);
+    if (Math.hypot(x - 98, y - 58) < 1.5) return 60000; // catchlight
+    if (d < 6) return [30000, 6000, 5000][c]!; // red pupil
+    if (d < 10) return [9000, 11000, 13000][c]!; // iris
+    return [26000, 17000, 13000][c]!; // skin
+  };
+  const red = (o: Partial<PixelSpot> = {}): PixelSpot => ({ mode: 'redeye', cx: 100, cy: 60, r: 14, sx: 100, sy: 60, feather: 0, opacity: 1, pupil: 0.5, darken: 0.5, ...o });
+
+  it('turns the red pupil dark grey and leaves the iris, the catchlight and the skin', () => {
+    const img = image(eye);
+    const patch = applySpot(img, red());
+    expect(patch).not.toBeNull();
+    const [r, g, b] = [0, 1, 2].map((c) => at(img, 101, 61, c));
+    expect(Math.abs(r! - g!)).toBeLessThan(50);
+    expect(Math.abs(g! - b!)).toBeLessThan(50);
+    // As bright as green and blue were, darkened.
+    expect(g).toBeLessThan(5500);
+    expect(g).toBeGreaterThan(1000);
+    for (let c = 0; c < 3; c++) {
+      expect(at(img, 98, 58, c)).toBe(60000);
+      expect(at(img, 108, 60, c)).toBe(eye(108, 60, c));
+      expect(at(img, 112, 60, c)).toBe(eye(112, 60, c));
+    }
+    restorePatches(img, [patch!]);
+    expect(at(img, 101, 61, 0)).toBe(30000);
+  });
+
+  it('Darken decides how dark; Pupil Size takes in paler red', () => {
+    const light = image(eye);
+    const dark = image(eye);
+    applySpot(light, red({ darken: 0 }));
+    applySpot(dark, red({ darken: 1 }));
+    expect(at(light, 101, 61)).toBeGreaterThan(at(dark, 101, 61) * 3);
+    // A pale red (redness 0.4): left alone at Pupil Size 0, taken at 100.
+    const pale = () => image((x, y, c) => (Math.hypot(x - 100, y - 60) < 6 ? [20000, 12000, 11000][c]! : 12000));
+    const small = pale();
+    const big = pale();
+    applySpot(small, red({ pupil: 0 }));
+    applySpot(big, red({ pupil: 1 }));
+    expect(at(small, 100, 60, 0)).toBe(20000);
+    expect(at(big, 100, 60, 0)).toBeLessThan(13000);
+  });
+
+  it('judges red in the working colours it is given', () => {
+    // Decoded values whose red only shows after the matrix (red and green swapped).
+    const swapped = image((x, y, c) => eye(x, y, [1, 0, 2][c]!));
+    applySpot(swapped, red({ toWork: [0, 1, 0, 1, 0, 0, 0, 0, 1] }));
+    expect(at(swapped, 101, 61, 1)).toBeLessThan(6000);
+    expect(Math.abs(at(swapped, 101, 61, 0) - at(swapped, 101, 61, 1))).toBeLessThan(50);
+  });
+});

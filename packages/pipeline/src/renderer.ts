@@ -1,7 +1,7 @@
 // WebGL2 renderer: fitted preview from a <= 2560 px proxy, 1:1 zoom regions and
 // full-resolution tiled export. All three run the same pass chain (see shaders.ts),
 // and share one cached analysis per recipe/frame, so they match.
-import { canonicalJson, defaultRecipe, isMaskRefined, isPartRefined, type BrushComponent, type PolygonComponent, type Recipe, type Spot } from '@immich-raw/recipe';
+import { canonicalJson, defaultRecipe, isMaskRefined, isPartRefined, type BrushComponent, type PolygonComponent, type Recipe, spotHasSource, type Spot } from '@immich-raw/recipe';
 import { BrushRasterizer, packBrushAtlas, packMaskAtlas, type MaskMap } from './brush.ts';
 import { cubeTexels, hueSatTexels, type CubeLut, profileExposureEv, profileUniforms, profileWhitePoint, resolveProfile, toGlMat3, type ProfileLook, type ProfileLooks, type ProfileRender } from './color/index.ts';
 import { OUTPUT_SPACE_INFO, SRGB8, type OutputColor } from './color/output-spaces.ts';
@@ -767,9 +767,13 @@ export class Renderer {
     return (recipe.spots ?? []).map((s) => {
       const [cx, cy] = px(s.x, s.y);
       const [ex, ey] = px(s.x + s.r, s.y);
-      const [sx, sy] = s.mode === 'remove' ? [cx, cy] : px(s.sx, s.sy);
+      const [sx, sy] = spotHasSource(s.mode) ? px(s.sx, s.sy) : [cx, cy];
       const fill = s.mode === 'remove' ? this.spotFills.get(this.spotFillKey(s, recipe)) : undefined;
-      return { mode: s.mode, fill, cx, cy, r: Math.hypot(ex - cx, ey - cy), sx, sy, feather: s.feather / 100, opacity: s.opacity / 100 };
+      const spot: PixelSpot = { mode: s.mode, fill, cx, cy, r: Math.hypot(ex - cx, ey - cy), sx, sy, feather: s.feather / 100, opacity: s.opacity / 100 };
+      // Red eye judges red in the camera's colours as shot (the decode is white balanced as shot), so
+      // White Balance and Calibration don't change which pixels it takes.
+      if (s.mode === 'redeye') Object.assign(spot, { pupil: (s.pupil ?? 50) / 100, darken: (s.darken ?? 50) / 100, toWork: this.camera?.camToWork.flat() });
+      return spot;
     });
   }
 
