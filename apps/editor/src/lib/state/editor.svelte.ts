@@ -70,6 +70,11 @@ import {
   APP_ID,
   BANDS,
   MAX_UPRIGHT_GUIDES,
+  MAX_SPOTS,
+  SPOT_DEFAULTS,
+  newSpot,
+  normalizeSpot,
+  type Spot,
   BAND_LABELS,
   BW_PARAMS,
   DEFAULT_GROUPS,
@@ -129,7 +134,7 @@ import { HDR_KEY, saveHdr, type HdrSaveStep } from '../hdr/save.ts';
 import { shotSettings } from '../immich/context.ts';
 import { canEdit, errorMessage, readMetadata, saveRender, writeMetadata, type SaveStep } from '../immich/save.ts';
 import { copiesIn, copyInfo, copyKey, copyValue, historyKeyFor, newCopy, parseCopy, storedEdit, type CopyInfo, type CopyMeta } from '../immich/copies.ts';
-import { History, editable, editableJson, type HistoryStep } from './history.ts';
+import { EDITABLE_KEYS, History, editable, editableJson, type HistoryStep } from './history.ts';
 import {
   COPY_SHARE_PRESET,
   DEFAULT_EXPORT_SETTINGS,
@@ -183,7 +188,7 @@ export type Status = 'loading' | 'auth' | 'error' | 'ready';
  * 'mask': the Masking panel with its on-image handles.
  * 'upright': Guided Upright, guides drawn on the whole (uncropped) photo.
  */
-export type Tool = 'edit' | 'crop' | 'wb' | 'tat' | 'mask' | 'upscale' | 'upright';
+export type Tool = 'edit' | 'crop' | 'wb' | 'tat' | 'mask' | 'upscale' | 'upright' | 'heal';
 
 const BRUSH_KEY = 'raw-editor.brush';
 
@@ -775,6 +780,7 @@ export class Editor {
     this.histogram = null;
     this.scopeData = null;
     this.uprightSel = null;
+    this.spotSel = null;
     if (this.histogramTimer) clearTimeout(this.histogramTimer);
     this.histogramTimer = null;
     this.zoom = { on: false, cx: 0.5, cy: 0.5, scale: 1 };
@@ -1632,6 +1638,8 @@ export class Editor {
 
   private applyEditable(state: ReturnType<typeof editable> | null): void {
     if (!state) return;
+    // A step without an optional field (a LUT, Lens Blur, spots) had none: take it off.
+    for (const k of EDITABLE_KEYS) if (!(k in state)) delete (this.recipe as unknown as Record<string, unknown>)[k];
     Object.assign(this.recipe, structuredClone(state));
     this.syncHistory();
     this.requestRender();
@@ -2198,6 +2206,7 @@ export class Editor {
     this.masking.toolChanged(tool === 'mask');
     this.tool = tool;
     if (tool !== 'upright') this.uprightSel = null;
+    if (tool !== 'heal') this.spotSel = null;
     if (this.wholeView) {
       this.before = false;
       this.setZoom(false);
@@ -2420,6 +2429,78 @@ export class Editor {
   // ---- Guided Upright
 
   /** The selected guide (Delete removes it). */
+  // ---- Spot removal (Q) -----------------------------------------------------------------------
+
+  /** The spot selected in the Heal tool (its id). */
+  spotSel = $state<string | null>(null);
+  /** What a new spot gets: the Heal panel's settings while no spot is selected. */
+  spotDefaults = $state({ mode: SPOT_DEFAULTS.mode, r: SPOT_DEFAULTS.r, feather: SPOT_DEFAULTS.feather, opacity: SPOT_DEFAULTS.opacity });
+
+  get spots(): Spot[] {
+    return this.recipe.spots ?? [];
+  }
+
+  get selectedSpot(): Spot | null {
+    return this.spots.find((s) => s.id === this.spotSel) ?? null;
+  }
+
+  private setSpots(spots: Spot[], commit: boolean, label: string): void {
+    if (spots.length) this.recipe.spots = spots;
+    else delete this.recipe.spots;
+    this.changed(commit, label);
+  }
+
+  /** A new spot at (x, y) in the mask frame, its source picked from the photo nearby. */
+  addSpot(x: number, y: number): void {
+    if (this.readOnlyGuard() || !this.renderer) return;
+    if (this.spots.length >= MAX_SPOTS) {
+      this.notice = `Up to ${MAX_SPOTS} spots.`;
+      return;
+    }
+    const d = this.spotDefaults;
+    const [sx, sy] = this.renderer.suggestSpotSource(x, y, d.r, $state.snapshot(this.recipe) as Recipe);
+    const s = newSpot(x, y, sx, sy, d);
+    this.setSpots([...this.spots, s], true, d.mode === 'clone' ? 'Clone: Add Spot' : 'Heal: Add Spot');
+    this.spotSel = s.id;
+  }
+
+  /** Moves or changes a spot; live while dragging (commit when the drag ends). */
+  updateSpot(id: string, patch: Partial<Omit<Spot, 'id'>>, commit: boolean, label = 'Spot Removal: Change Spot'): void {
+    if (this.readOnlyGuard()) return;
+    const spots = this.spots.map((s) => (s.id === id ? (normalizeSpot({ ...s, ...patch }) ?? s) : s));
+    this.setSpots(spots, commit, label);
+    const s = spots.find((x) => x.id === id);
+    if (s && (patch.mode !== undefined || patch.r !== undefined || patch.feather !== undefined || patch.opacity !== undefined)) this.spotDefaults = { mode: s.mode, r: s.r, feather: s.feather, opacity: s.opacity };
+  }
+
+  /** The Heal panel's settings: on the selected spot, else for the next new one. */
+  setSpotSetting(patch: Partial<Pick<Spot, 'mode' | 'r' | 'feather' | 'opacity'>>, commit: boolean): void {
+    const sel = this.selectedSpot;
+    if (sel) this.updateSpot(sel.id, patch, commit, patch.mode ? `Spot Removal: ${patch.mode === 'clone' ? 'Clone' : 'Heal'}` : 'Spot Removal: Change Spot');
+    else this.spotDefaults = { ...this.spotDefaults, ...patch };
+  }
+
+  /** Picks a new source for the selected spot (the next best place around it). */
+  newSpotSource(): void {
+    const s = this.selectedSpot;
+    if (!s || !this.renderer || this.readOnlyGuard()) return;
+    // The photo as decoded decides (spots are healed only on the way to the screen); not the same place again.
+    const [sx, sy] = this.renderer.suggestSpotSource(s.x, s.y, s.r, $state.snapshot(this.recipe) as Recipe, [s.sx, s.sy]);
+    this.updateSpot(s.id, { sx, sy }, true, 'Spot Removal: New Source');
+  }
+
+  removeSpot(id: string): void {
+    if (this.readOnlyGuard() || !this.spots.some((s) => s.id === id)) return;
+    this.setSpots(this.spots.filter((s) => s.id !== id), true, 'Spot Removal: Remove Spot');
+    if (this.spotSel === id) this.spotSel = null;
+  }
+
+  clearSpots(): void {
+    if (this.readOnlyGuard() || !this.spots.length) return;
+    this.setSpots([], true, 'Spot Removal: Clear All');
+    this.spotSel = null;
+  }
+
   uprightSel = $state<number | null>(null);
 
   /** Guided Upright's guides, [x0, y0, x1, y1] in the mask frame. */

@@ -151,6 +151,23 @@ R opens the crop tool: aspect presets (X swaps the orientation), the angle, and 
 
 ![The crop tool with a square crop and a slight angle](images/editing/crop.jpg)
 
+## Spot removal
+
+**Heal** in the header (or Q) removes dust, blemishes and small distractions. Click a spot: the
+editor takes pixels from a place nearby that looks alike and shows it as a dashed circle.
+
+- **Heal** makes those pixels take on the light and colour around the spot, so the edge doesn't
+  show. **Clone** copies them as they are, for straight lines and patterns.
+- Drag the spot or its dashed source to move it. Drag the handle on a selected spot's edge, or
+  press [ and ], to change its size.
+- **Size**, **Feather** (how much of the edge fades out) and **Opacity** change the selected spot;
+  with none selected, they set the next one.
+- **New source** (/) takes the pixels from another place. **Remove spot** (Delete) and **Clear
+  all** take spots off.
+
+Spots stay on the photo when you crop, straighten or turn it. Before/after (\) shows the photo
+without them. Lightroom's spots aren't imported yet ([Lightroom import](lightroom.md)).
+
 ## JPEGs and other photos that aren't RAWs
 
 JPEG, PNG, WebP, HEIC and other photos without a RAW open in the editor too, but they won't edit as

@@ -47,7 +47,8 @@ Lightroom, the Lightroom settings stay.
   - Lightroom has no edge settings, so imported masks start without them ([Masks](masks.md)).
 
 Left out (the banner counts them as not supported):
-- spot removal, healing and red eye;
+- spot removal and red eye (the editor's own [Heal and Clone](editing.md#spot-removal) work on new
+  spots);
 - settings from Lightroom's process versions before 2012;
 - the crop of a mirrored photo;
 - any other setting the editor has no equivalent for. The notes name the panels they come from.

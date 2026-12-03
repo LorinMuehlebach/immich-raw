@@ -15,6 +15,7 @@ import type { ShadingGrid } from '@immich-raw/lens';
 import { NO_LENS, defringeUniforms, lensModel, lensSourcePoint, lensUniforms, type LensData, type LensModel } from './lens.ts';
 import { MaskRefiner } from './mask-refine.ts';
 import { colorFeature, maskFrameScale, maskUniforms, type MaskResources } from './masks.ts';
+import { applySpots, pickSource, restorePatches, spotsFor, type PixelSpot } from './retouch.ts';
 import { histogramOf, type Histogram, type ScopeImage } from './scopes.ts';
 import { PolygonRasterizer, polygonKey } from './polygon.ts';
 import * as S from './shaders.ts';
@@ -257,10 +258,17 @@ export class Renderer {
     this.aiMaps = new Map();
     this.aiKey = NO_KEY;
     this.refiner.reset();
+    this.proxySpots = '';
+    this.buildProxy(img);
+  }
+
+  /** The preview proxy from a decoded image, healed by the recipe's spots when given. */
+  private buildProxy(img: SourceImage, recipe?: Recipe): void {
+    const gl = this.gl;
     const scale = Math.max(1, Math.max(img.width, img.height) / PROXY_MAX);
     const pw = Math.max(1, Math.round(img.width / scale));
     const ph = Math.max(1, Math.round(img.height / scale));
-    const src = this.uploadRgb16(img, 0, 0, img.width, img.height);
+    const src = recipe ? this.withSpots(img, recipe, null, () => this.uploadRgb16(img, 0, 0, img.width, img.height)) : this.uploadRgb16(img, 0, 0, img.width, img.height);
     this.ctx.deleteTarget(this.proxy);
     this.proxy = this.ctx.target(pw, ph, gl.RGBA16F, { mipmaps: true });
     this.ctx.draw(this.p.prepare, this.proxy, { uSrc: src }, { uScale: [img.width / pw, img.height / ph] });
@@ -714,6 +722,71 @@ export class Renderer {
     return tex;
   }
 
+  /** The spots (and lens) the preview proxy was built with. */
+  private proxySpots = '';
+
+  /** The recipe's spots in pixels of `img` (a decode of any size), through the lens correction. */
+  private pixelSpots(recipe: Recipe, img: SourceImage): PixelSpot[] {
+    const px = (mx: number, my: number): [number, number] => {
+      const [u, v] = this.maskToSource(mx, my, recipe);
+      return [u * img.width - 0.5, v * img.height - 0.5];
+    };
+    return (recipe.spots ?? []).map((s) => {
+      const [cx, cy] = px(s.x, s.y);
+      const [ex, ey] = px(s.x + s.r, s.y);
+      const [sx, sy] = px(s.sx, s.sy);
+      return { mode: s.mode, cx, cy, r: Math.hypot(ex - cx, ey - cy), sx, sy, feather: s.feather / 100, opacity: s.opacity / 100 };
+    });
+  }
+
+  /**
+   * Runs `upload` with `img` healed by the recipe's spots, then puts the pixels back. Healing never
+   * outlives the call: the decode is also cached and used elsewhere (HDR, the decode cache), so it
+   * must stay as decoded. With `region` (pixels), only the spots that reach it are applied.
+   */
+  private withSpots<T>(img: SourceImage, recipe: Recipe, region: Rect | null, upload: () => T): T {
+    if (!recipe.spots?.length) return upload();
+    const spots = spotsFor(this.pixelSpots(recipe, img), region);
+    const patches = applySpots(img, spots);
+    try {
+      return upload();
+    } finally {
+      restorePatches(img, patches);
+    }
+  }
+
+  /** Builds the preview proxy again when the spots (or the lens, which moves them) changed. */
+  private syncSpots(recipe: Recipe): void {
+    const key = recipe.spots?.length ? canonicalJson([recipe.spots, this.lensFor(recipe)]) : '';
+    if (key === this.proxySpots || !this.cpuSource) return;
+    this.proxySpots = key;
+    this.buildProxy(this.cpuSource, recipe);
+    if (this.zoomSrc) {
+      this.gl.deleteTexture(this.zoomSrc.int);
+      this.ctx.deleteTarget(this.zoomSrc.target);
+      this.zoomSrc = null;
+    }
+  }
+
+  /**
+   * Where a new spot at (mx, my) with radius r (mask frame) should take its pixels from: a place
+   * nearby whose surroundings look alike, read from the photo as it is (mask frame).
+   */
+  suggestSpotSource(mx: number, my: number, r: number, recipe: Recipe, avoid?: [number, number]): [number, number] {
+    const img = this.cpuSource;
+    if (!img) return [mx + r * 2.5, my];
+    const [u, v] = this.maskToSource(mx, my, recipe);
+    const [eu, ev] = this.maskToSource(mx + r, my, recipe);
+    const cx = u * img.width;
+    const cy = v * img.height;
+    const rPx = Math.max(1, Math.hypot((eu - u) * img.width, (ev - v) * img.height));
+    // Back into the mask frame: the offset found in the decode, at this spot's scale.
+    const k = r / rPx;
+    const avoidPx: [number, number] | undefined = avoid ? [cx + (avoid[0] - mx) / k, cy + (avoid[1] - my) / k] : undefined;
+    const [sx, sy] = pickSource(img, cx, cy, rPx, avoidPx);
+    return [mx + (sx - cx) * k, my + (sy - cy) * k];
+  }
+
   /** Mask-frame point -> where it lies in the decoded image (normalised, green channel). */
   maskToSource(mx: number, my: number, recipe: Recipe): [number, number] {
     const f = this.maskFrame();
@@ -1014,6 +1087,7 @@ export class Renderer {
     if (this.isLost) throw new Error('Graphics context lost');
     const { camera, proxy } = this.requireSource();
     const r = opts.before ? beforeRecipe(recipe, this.photoDefaults ?? undefined) : recipe;
+    this.syncSpots(r);
     const frame = this.frameFor(r, opts.mode);
     const an = this.analyze(r, frame);
     const T = this.chainTargets('fit', frame.width, frame.height);
@@ -1038,6 +1112,7 @@ export class Renderer {
     if (this.isLost) throw new Error('Graphics context lost');
     const { camera, proxy } = this.requireSource();
     const r = opts.before ? beforeRecipe(recipe, this.photoDefaults ?? undefined) : recipe;
+    this.syncSpots(r);
     const an = this.analyze(r, this.frameFor(r, 'edit'));
     // Frame in screen pixels at this zoom: the full-resolution frame scaled by view.scale.
     const fullFrame = this.frameFor(r, 'edit', camera.fullWidth, camera.fullHeight);
@@ -1106,7 +1181,7 @@ export class Renderer {
       const max = this.maxTextureSize;
       const cw = Math.min(w, max);
       const ch = Math.min(h, max);
-      const int = this.uploadRgb16(source, x, y, cw, ch);
+      const int = this.withSpots(source, r, { x, y, w: cw, h: ch }, () => this.uploadRgb16(source, x, y, cw, ch));
       const target = this.ctx.target(cw, ch, gl.RGBA16F);
       this.ctx.draw(this.p.prepare, target, { uSrc: int }, { uScale: [1, 1] });
       this.zoomSrc = { image: source, x, y, w: cw, h: ch, target, int };
@@ -1319,6 +1394,7 @@ export class Renderer {
     out: OutputColor = SRGB8,
   ): Promise<void> {
     const gl = this.gl;
+    this.syncSpots(recipe);
     const an = this.analyze(recipe, this.frameFor(recipe, 'edit'));
     // Same frame as the 1:1 view (the decode can be a pixel larger than the camera size),
     // so grain and every other pixel land on the same output positions.
@@ -1359,7 +1435,7 @@ export class Renderer {
     try {
       for (let i = 0; i < tiles.length; i++) {
         const tl = tiles[i]!;
-        this.uploadRgb16(full, tl.sx, tl.sy, tl.sw, tl.sh, srcInt);
+        this.withSpots(full, recipe, { x: tl.sx, y: tl.sy, w: tl.sw, h: tl.sh }, () => this.uploadRgb16(full, tl.sx, tl.sy, tl.sw, tl.sh, srcInt));
         this.ctx.draw(this.p.prepare, srcF, { uSrc: srcInt }, { uScale: [1, 1] }, [0, 0, tl.sw, tl.sh]);
         this.chain(
           recipe,

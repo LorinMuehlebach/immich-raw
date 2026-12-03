@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { defaultRecipe, normalizeRecipe, recipeHash } from './recipe.ts';
+import { MAX_SPOTS, newSpot, normalizeSpots, SPOT_R_MAX } from './spots.ts';
+
+describe('spots', () => {
+  it('are absent from a recipe without them, so older edits hash as before', async () => {
+    const r = normalizeRecipe(defaultRecipe());
+    expect('spots' in r).toBe(false);
+    expect(normalizeRecipe({ ...defaultRecipe(), spots: [] }).spots).toBeUndefined();
+    expect(await recipeHash(normalizeRecipe({ ...defaultRecipe(), spots: [] }))).toBe(await recipeHash(r));
+  });
+
+  it('keep valid spots in order and clamp their values', () => {
+    const spots = normalizeSpots([
+      { id: 'a', mode: 'clone', x: 0.2, y: 0.3, r: 0.9, sx: 0.25, sy: 0.3, feather: 150, opacity: -5 },
+      { x: 'no' },
+      { id: 'b', x: 0.123456789, y: 0.1, sx: 0.2, sy: 0.1 },
+    ])!;
+    expect(spots.map((s) => s.id)).toEqual(['a', 'b']);
+    expect(spots[0]).toMatchObject({ mode: 'clone', r: SPOT_R_MAX, feather: 100, opacity: 0 });
+    expect(spots[1]).toMatchObject({ mode: 'heal', x: 0.12346, r: 0.015, feather: 20, opacity: 100 });
+  });
+
+  it('keep at most MAX_SPOTS', () => {
+    const many = Array.from({ length: MAX_SPOTS + 5 }, (_, i) => newSpot(i / 1000, 0.5, 0.5, 0.5));
+    expect(normalizeSpots(many)).toHaveLength(MAX_SPOTS);
+  });
+
+  it('go into a normalized recipe', () => {
+    const s = newSpot(0.4, 0.3, 0.45, 0.3, { mode: 'clone', r: 0.02 });
+    expect(normalizeRecipe({ ...defaultRecipe(), spots: [s] }).spots).toEqual([s]);
+  });
+});

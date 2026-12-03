@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import type { SourceImage } from './renderer.ts';
+import { applySpot, applySpots, pickSource, restorePatches, spotsFor, type PixelSpot } from './retouch.ts';
+
+const W = 200;
+const H = 120;
+
+/** An image from a function of the pixel position, per channel. */
+function image(f: (x: number, y: number, c: number) => number): SourceImage {
+  const data = new Uint16Array(W * H * 3);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) data[(y * W + x) * 3 + c] = Math.round(Math.min(65535, Math.max(0, f(x, y, c))));
+  return { width: W, height: H, data };
+}
+const at = (img: SourceImage, x: number, y: number, c = 1) => img.data[(y * W + x) * 3 + c]!;
+const spot = (o: Partial<PixelSpot> = {}): PixelSpot => ({ mode: 'heal', cx: 60, cy: 60, r: 12, sx: 120, sy: 60, feather: 0, opacity: 1, ...o });
+// A little texture, the same everywhere: a dust spot sits on top of it.
+const texture = (x: number, y: number) => 600 * Math.sin(x * 0.9) * Math.cos(y * 0.7);
+
+describe('applySpot', () => {
+  it('clone copies the source as it is', () => {
+    const img = image((x, y, c) => 1000 + x * 50 + y * 7 + c * 100);
+    applySpot(img, spot({ mode: 'clone' }));
+    for (const [x, y] of [[60, 60], [55, 64], [70, 58]] as const) for (let c = 0; c < 3; c++) expect(at(img, x, y, c)).toBe(1000 + (x + 60) * 50 + y * 7 + c * 100);
+    // Outside the disc nothing changes.
+    expect(at(img, 60, 80)).toBe(1000 + 60 * 50 + 80 * 7 + 100);
+  });
+
+  it('heal removes a dust spot', () => {
+    const clean = (x: number, y: number) => 20000 + texture(x, y);
+    const img = image((x, y) => clean(x, y) - (Math.hypot(x - 60, y - 60) < 6 ? 15000 : 0));
+    applySpot(img, spot());
+    // The texture comes from elsewhere, so not pixel for pixel: no dark spot left, the same level.
+    let min = Infinity;
+    let sum = 0;
+    let n = 0;
+    for (let y = 50; y <= 70; y++)
+      for (let x = 50; x <= 70; x++) {
+        min = Math.min(min, at(img, x, y));
+        sum += at(img, x, y);
+        n++;
+      }
+    expect(min).toBeGreaterThan(20000 - 600 - 300);
+    expect(Math.abs(sum / n - 20000)).toBeLessThan(150);
+  });
+
+  it('heal matches the brightness around the spot; clone does not', () => {
+    // The source is in a part twice as bright: heal brings it down, clone leaves a bright disc.
+    const f = (x: number, y: number) => (x < 90 ? 10000 : 20000) + texture(x, y) * (x < 90 ? 1 : 2);
+    const healed = image(f);
+    const cloned = image(f);
+    applySpot(healed, spot());
+    applySpot(cloned, spot({ mode: 'clone' }));
+    expect(Math.abs(at(healed, 60, 60) - f(60, 60))).toBeLessThan(800);
+    expect(at(cloned, 60, 60) - f(60, 60)).toBeGreaterThan(5000);
+  });
+
+  it('fades over the feather and follows the opacity', () => {
+    const both = image((x) => (x > 100 ? 30000 : 10000));
+    applySpot(both, spot({ mode: 'clone', feather: 1, opacity: 0.5 }));
+    // Centre: half way (opacity 0.5); near the edge: hardly changed.
+    expect(at(both, 60, 60)).toBe(20000);
+    expect(at(both, 71, 60)).toBeLessThan(10500);
+  });
+
+  it('puts the image back exactly', () => {
+    const img = image((x, y, c) => 5000 + texture(x, y) + c * 10);
+    const before = img.data.slice();
+    const patches = applySpots(img, [spot(), spot({ cx: 66, cy: 62, mode: 'clone' }), spot({ cx: 199, cy: 0, r: 30 })]);
+    expect(patches).toHaveLength(3);
+    expect(img.data).not.toEqual(before);
+    restorePatches(img, patches);
+    expect(img.data).toEqual(before);
+  });
+
+  it('leaves out spots off the image or without effect', () => {
+    const img = image(() => 1000);
+    expect(applySpot(img, spot({ cx: -50 }))).toBeNull();
+    expect(applySpot(img, spot({ opacity: 0 }))).toBeNull();
+    expect(applySpot(img, spot({ r: 0.2 }))).toBeNull();
+  });
+});
+
+describe('pickSource', () => {
+  it('takes a place that looks like the surroundings', () => {
+    // Dark on the left, bright on the right: a spot in the dark part near the border keeps to the dark.
+    const img = image((x, y) => (x < 100 ? 4000 : 40000) + texture(x, y));
+    const [x, y] = pickSource(img, 70, 60, 8);
+    expect(x + 8 * 1.4).toBeLessThan(100);
+    expect(Math.hypot(x - 70, y - 60)).toBeGreaterThan(8 * 2);
+  });
+
+  it('finds another place when asked to avoid the one in use', () => {
+    const img = image((x, y) => 20000 + texture(x, y));
+    const first = pickSource(img, 100, 60, 8);
+    const second = pickSource(img, 100, 60, 8, first);
+    expect(Math.hypot(second[0] - first[0], second[1] - first[1])).toBeGreaterThanOrEqual(8);
+  });
+
+  it('stays on the image', () => {
+    const img = image(() => 1000);
+    const [x, y] = pickSource(img, 5, 5, 10);
+    expect(x - 10).toBeGreaterThanOrEqual(0);
+    expect(y - 10).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('spotsFor', () => {
+  const s = (cx: number, sx: number): PixelSpot => ({ mode: 'clone', cx, cy: 50, r: 5, sx, sy: 50, feather: 0, opacity: 1 });
+
+  it('takes the spots that reach the region, and the ones their sources depend on', () => {
+    const a = s(500, 520); // far away, but b takes its pixels from where a put them
+    const b = s(100, 500);
+    const c = s(900, 950); // nothing to do with the region
+    expect(spotsFor([a, b, c], { x: 80, y: 40, w: 40, h: 20 })).toEqual([a, b]);
+    expect(spotsFor([a, b, c], null)).toEqual([a, b, c]);
+  });
+
+  it('heals a region the same as the whole image does', () => {
+    const spots = [spot({ cx: 150, sx: 100, cy: 60, sy: 60 }), spot({ cx: 60, sx: 150, sy: 62 })];
+    const whole = image((x, y, c) => 3000 + texture(x, y) * 2 + x * 30 + c);
+    const part = image((x, y, c) => 3000 + texture(x, y) * 2 + x * 30 + c);
+    applySpots(whole, spots);
+    const region = { x: 40, y: 40, w: 40, h: 40 };
+    applySpots(part, spotsFor(spots, region));
+    for (let y = region.y; y < region.y + region.h; y++) for (let x = region.x; x < region.x + region.w; x++) expect(at(part, x, y)).toBe(at(whole, x, y));
+  });
+});

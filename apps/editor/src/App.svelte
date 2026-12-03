@@ -48,6 +48,8 @@
   import CopyMenu from './lib/ui/CopyMenu.svelte';
   import UpscaleOverlay from './lib/ui/UpscaleOverlay.svelte';
   import UprightOverlay from './lib/ui/UprightOverlay.svelte';
+  import HealOverlay from './lib/ui/HealOverlay.svelte';
+  import HealPanel from './lib/ui/HealPanel.svelte';
   import UpscalePanel from './lib/ui/UpscalePanel.svelte';
   import MaskOverlay from './lib/ui/MaskOverlay.svelte';
   import MaskPanel from './lib/ui/MaskPanel.svelte';
@@ -138,7 +140,7 @@
     presetsTab = t === 'presets';
     const tool = t === 'crop' ? 'crop' : t === 'mask' ? 'mask' : 'edit';
     // The white balance picker and the targeted adjustment are part of Edit.
-    if (tool === 'edit' ? editor.tool === 'crop' || editor.tool === 'mask' || editor.tool === 'upright' : editor.tool !== tool) editor.setTool(tool);
+    if (tool === 'edit' ? editor.tool === 'crop' || editor.tool === 'mask' || editor.tool === 'upright' || editor.tool === 'heal' : editor.tool !== tool) editor.setTool(tool);
   }
 
   function fromMenu(action: () => void) {
@@ -362,6 +364,22 @@
         editor.removeUprightGuide(editor.uprightSel);
       }
     } else if (e.key === 'Enter' && editor.tool === 'upright') {
+      editor.setTool('edit');
+    } else if (key === 'q') {
+      editor.setTool(editor.tool === 'heal' ? 'edit' : 'heal');
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && editor.tool === 'heal' && !onRange) {
+      if (editor.spotSel) {
+        e.preventDefault();
+        editor.removeSpot(editor.spotSel);
+      }
+    } else if ((e.key === '[' || e.key === ']') && editor.tool === 'heal') {
+      // Size, in steps that feel even at every size.
+      const r = (editor.selectedSpot ?? editor.spotDefaults).r;
+      editor.setSpotSetting({ r: e.key === ']' ? r * 1.15 : r / 1.15 }, true);
+    } else if (e.key === '/' && editor.tool === 'heal') {
+      e.preventDefault();
+      editor.newSpotSource();
+    } else if (e.key === 'Enter' && editor.tool === 'heal') {
       editor.setTool('edit');
     } else if (key === 'w' && e.shiftKey) {
       editor.setTool(editor.tool === 'mask' ? 'edit' : 'mask');
@@ -682,6 +700,9 @@
       </button>
       <button class:active={editor.before} onclick={() => editor.toggleBefore()} disabled={editor.status !== 'ready'} title="Before / after (\)">Before</button>
       <button class:active={editor.tool === 'crop'} onclick={() => editor.setTool(editor.tool === 'crop' ? 'edit' : 'crop')} disabled={editor.status !== 'ready' || editor.readOnly} title="Crop & straighten (R)">Crop</button>
+      <button class:active={editor.tool === 'heal'} onclick={() => editor.setTool(editor.tool === 'heal' ? 'edit' : 'heal')} disabled={editor.status !== 'ready' || editor.readOnly} title="Spot removal: heal or clone spots, dust and small distractions (Q)">
+        Heal{editor.spots.length ? ` (${editor.spots.length})` : ''}
+      </button>
       <button class:active={editor.tool === 'mask'} onclick={() => editor.setTool(editor.tool === 'mask' ? 'edit' : 'mask')} disabled={editor.status !== 'ready' || editor.readOnly} title="Masking: local adjustments with gradients and ranges (Shift+W)">
         Masks{editor.recipe.masks.length ? ` (${editor.recipe.masks.length})` : ''}
       </button>
@@ -767,6 +788,9 @@
         {/if}
         {#if editor.tool === 'mask' && editor.status === 'ready' && !editor.before}
           <MaskOverlay width={display.w} height={display.h} />
+        {/if}
+        {#if editor.tool === 'heal' && editor.status === 'ready' && !editor.before}
+          <HealOverlay width={display.w} height={display.h} />
         {/if}
         {#if editor.tool === 'upscale' && editor.status === 'ready' && !editor.before}
           <UpscaleOverlay width={display.w} height={display.h} />
@@ -949,6 +973,8 @@
             <CropPanel />
           {:else if editor.tool === 'mask'}
             <MaskPanel />
+          {:else if editor.tool === 'heal'}
+            <HealPanel />
           {:else}
             <BasicPanel />
             <ToneCurvePanel />
@@ -966,6 +992,7 @@
             <div><kbd>J</kbd> clipping</div>
             <div><kbd>R</kbd> crop</div>
             <div><kbd>⇧</kbd>+<kbd>T</kbd> guided upright</div>
+            <div><kbd>Q</kbd> spot removal</div>
             <div><kbd>W</kbd> WB picker</div>
             <div><kbd>Z</kbd> / double-click: 1:1</div>
             <div><kbd>Ctrl</kbd>+wheel: zoom</div>

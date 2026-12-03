@@ -1,0 +1,77 @@
+<script lang="ts">
+  // Spot removal (Q): Heal or Clone, and the size, feather and opacity of the selected spot (or of
+  // the next one, with none selected).
+  import { SPOT_DEFAULTS, SPOT_R_MAX, SPOT_R_MIN, type ParamSpec } from '@immich-raw/recipe';
+  import { editor } from '../state/editor.svelte.ts';
+  import Section from './Section.svelte';
+  import Slider from './Slider.svelte';
+
+  // Size: the spot's width in % of the photo's longer side, on a log scale (small spots need fine steps).
+  const SIZE: ParamSpec = { path: 'spot.size', label: 'Size', min: SPOT_R_MIN * 200, max: SPOT_R_MAX * 200, default: SPOT_DEFAULTS.r * 200, step: 0.1, decimals: 1, unit: '%' };
+  const FEATHER: ParamSpec = { path: 'spot.feather', label: 'Feather', min: 0, max: 100, default: SPOT_DEFAULTS.feather, step: 1, decimals: 0 };
+  const OPACITY: ParamSpec = { path: 'spot.opacity', label: 'Opacity', min: 0, max: 100, default: SPOT_DEFAULTS.opacity, step: 1, decimals: 0 };
+  const lo = Math.log(SIZE.min);
+  const hi = Math.log(SIZE.max);
+  const toPos = (v: number) => (Math.log(Math.max(SIZE.min, v)) - lo) / (hi - lo);
+  const fromPos = (p: number) => Math.round(Math.exp(lo + p * (hi - lo)) * 10) / 10;
+
+  const sel = $derived(editor.selectedSpot);
+  const cur = $derived(sel ?? editor.spotDefaults);
+  const count = $derived(editor.spots.length);
+</script>
+
+<Section title="Spot Removal">
+  {#snippet actions()}
+    <button class="small" onclick={() => editor.clearSpots()} disabled={!count || editor.readOnly} title="Remove every spot">Clear all</button>
+  {/snippet}
+  <div class="line modes" role="radiogroup" aria-label="Spot type">
+    <button class:active={cur.mode === 'heal'} role="radio" aria-checked={cur.mode === 'heal'} onclick={() => editor.setSpotSetting({ mode: 'heal' }, true)} title="Heal: the pixels from the source take on the light and colour around the spot">Heal</button>
+    <button class:active={cur.mode === 'clone'} role="radio" aria-checked={cur.mode === 'clone'} onclick={() => editor.setSpotSetting({ mode: 'clone' }, true)} title="Clone: the pixels from the source as they are">Clone</button>
+  </div>
+  <Slider
+    spec={SIZE}
+    value={cur.r * 200}
+    {toPos}
+    {fromPos}
+    onchange={(v) => editor.setSpotSetting({ r: v / 200 }, false)}
+    oncommit={() => editor.commit()}
+    onreset={() => editor.setSpotSetting({ r: SPOT_DEFAULTS.r }, true)}
+  />
+  <Slider spec={FEATHER} value={cur.feather} onchange={(v) => editor.setSpotSetting({ feather: v }, false)} oncommit={() => editor.commit()} onreset={() => editor.setSpotSetting({ feather: SPOT_DEFAULTS.feather }, true)} />
+  <Slider spec={OPACITY} value={cur.opacity} onchange={(v) => editor.setSpotSetting({ opacity: v }, false)} oncommit={() => editor.commit()} onreset={() => editor.setSpotSetting({ opacity: SPOT_DEFAULTS.opacity }, true)} />
+  {#if sel}
+    <div class="line buttons">
+      <button onclick={() => editor.newSpotSource()} disabled={editor.readOnly} title="Take the pixels from another place nearby (/)">New source</button>
+      <button onclick={() => editor.removeSpot(sel.id)} disabled={editor.readOnly} title="Remove this spot (Delete)">Remove spot</button>
+    </div>
+  {/if}
+  <p class="hint">
+    {#if count}{`${count} ${count === 1 ? 'spot' : 'spots'}. `}{/if}Click a spot to remove it; the dashed circle is where its pixels come from. Drag either circle to move it,
+    the handle on the edge to resize. [ and ] change the size.
+  </p>
+</Section>
+
+<style>
+  .line {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin: 4px 0 8px;
+  }
+  .modes button {
+    flex: 1;
+  }
+  .modes button.active {
+    background: var(--accent, #3d7bd9);
+    color: #fff;
+  }
+  .buttons button {
+    flex: 1;
+  }
+  .hint {
+    font-size: 12px;
+    opacity: 0.7;
+    margin: 6px 0 0;
+    line-height: 1.4;
+  }
+</style>
