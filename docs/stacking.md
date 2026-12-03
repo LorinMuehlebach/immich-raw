@@ -13,7 +13,7 @@ decides, its settings and the command line: [docs/culler.md](culler.md).
 
 ## In the editor
 
-The filmstrip groups each stack's RAWs, best first, with a coloured line under them.
+The filmstrip groups each stack's photos, best first, with a coloured line under them.
 - **Badges:** ★ best (★≈ when it's a close call: the next shot is nearly as good), ◐ runner-up,
   ± a shot of an exposure bracket, and a red badge for rejected shots: ☀ lighting, ≋ sharpness,
   ◉ eyes.
@@ -95,7 +95,8 @@ It shows the shots of one stack, best first, one at a time and large.
 
 ![Compare stack in Immich's photo viewer](images/stacking/immich-compare.jpg)
 
-The filmstrip shows only RAWs. Stacks of JPEGs are sorted too, and show in Immich.
+Stacks of JPEGs show in the filmstrip too; **Open in editor** in the stack window opens a shot's
+RAW, or its photo when it has no RAW.
 
 ## In Immich
 

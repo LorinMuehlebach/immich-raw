@@ -463,8 +463,6 @@ through the API.
 - **Brackets:** they need the camera's exposure settings in Immich (shutter speed, aperture, ISO).
   RAW brackets need `lighting.raw_source = "file"` (the default), so **Faster: RAW exposure from
   Immich's preview** off: Immich's auto-brightened RAW previews hide the steps.
-- **Filmstrip:** it lists RAWs only. Stacks of JPEGs can still be opened in the stack window from
-  Immich's photo viewer.
 - **Compare stack and Auto-stack buttons:** they need the culler on the same address as Immich
   (the loader, the immich-raw container or the proxy setup). They don't show when the editor is
   on another address than Immich.

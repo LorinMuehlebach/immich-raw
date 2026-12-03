@@ -297,9 +297,9 @@
     writeFlag(STACKS_KEY, stacksCollapsed);
   }
 
-  function openFromStack(rawId: string) {
+  function openFromStack(id: string) {
     stackFor = null;
-    if (rawId !== current.id) onSelect(rawId);
+    if (id !== current.id) onSelect(id);
   }
 
   function afterDelete(trashed: string[], kept: StackFrame, warning: string | null) {

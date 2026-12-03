@@ -94,12 +94,13 @@ another photo; **Previous** (Ctrl+Alt+V) applies the settings of the photo you e
 
 ## Filmstrip
 
-Below the photo: the RAWs of the album or person you opened the photo from, otherwise the RAWs
-taken within 12 hours of it. ← and → go to the previous and next photo, ↑ and ↓ to the previous
+Below the photo: the photos of the album or person you opened the photo from, otherwise the
+photos taken within 12 hours of it. A RAW and its camera JPEG are one thumbnail, the RAW; the
+editor's own JPEGs aren't listed (the RAW's thumbnail shows the edit). ← and → go to the previous and next photo, ↑ and ↓ to the previous
 and next stack (past the rest of the open photo's stack) or single photo. With the culler it also
 shows stacks ([Stacking](stacking.md)).
 
-Each thumbnail shows the photo as edited: its draft's picture, else its saved JPEG, else the RAW.
+Each thumbnail shows the photo as edited: its draft's picture, else its saved JPEG, else the photo.
 Along its bottom: ✕ rejected, ♥ picked, its stars, ● a draft or ✎ a saved edit. Drag the strip's
 top edge to make the thumbnails bigger.
 

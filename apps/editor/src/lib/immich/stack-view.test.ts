@@ -47,6 +47,22 @@ describe('buildStackView', () => {
     expect(v.unsorted).toEqual([]);
   });
 
+  it('opens the RAW in the editor, else the camera photo, never the editor\'s JPEG', () => {
+    const v = buildStackView(stack, cull, {}, 'G');
+    expect(v.frames.map((f) => f.source?.id)).toEqual(['r1', 'r2', 'r3']);
+    const phone = buildStackView(
+      { id: 'S', primaryAssetId: 'h1', assets: [asset('h1', 'IMG_1.HEIC'), asset('e1', 'IMG_1.edit.jpg'), asset('h2', 'IMG_2.HEIC'), asset('e3', 'IMG_3.edit-2.jpg')] },
+      { h1: info('F1', 1, 'best'), e1: info('F1', 1, 'best'), h2: info('F2', 2, 'runner-up'), e3: info('F3', 3, 'rejected') },
+      {},
+      'G',
+    );
+    expect(phone.frames.map((f) => [f.raw?.id ?? null, f.source?.id ?? null])).toEqual([
+      [null, 'h1'],
+      [null, 'h2'],
+      [null, null],
+    ]);
+  });
+
   it('shows the edit, else the camera JPEG, else the RAW', () => {
     const v = buildStackView({ ...stack, primaryAssetId: 'r2' }, cull, {}, 'G');
     expect(v.frames.map((f) => f.face.id)).toEqual(['e1', 'r2', 'j3']);

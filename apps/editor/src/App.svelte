@@ -278,14 +278,14 @@
 
   /**
    * "Delete others" in the stack window trashed this photo: go on with the shot that was kept, in
-   * this page (the other photos' drafts stay), or back to Immich when it has no RAW.
+   * this page (the other photos' drafts stay), or back to Immich when it has nothing to edit.
    */
   function afterCurrentDeleted(kept: StackFrame) {
     editor.discardDraft();
-    if (kept.raw) {
+    if (kept.source) {
       // In place of the trashed photo in the browser's history.
-      history.replaceState(null, '', editor.urlFor(kept.raw.id));
-      void editor.switchPhoto(kept.raw.id, 'none');
+      history.replaceState(null, '', editor.urlFor(kept.source.id));
+      void editor.switchPhoto(kept.source.id, 'none');
       return;
     }
     const gone = editor.asset?.id;

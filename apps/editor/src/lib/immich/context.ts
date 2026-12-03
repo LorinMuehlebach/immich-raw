@@ -1,7 +1,8 @@
-// Filmstrip: the RAWs around the one being edited, from the place it was opened from.
+// Filmstrip: the photos around the one being edited, from the place it was opened from. A RAW
+// and its camera JPEG are one cell (the RAW); the editor's own JPEGs aren't listed.
 // The inject script passes ctx as album:<id>, person:<id> or timeline.
 import { AssetOrder, AssetTypeEnum, AssetVisibility, SearchOrderField, searchAssets, type AssetResponseDto, type ExifResponseDto, type SearchFilter } from '@immich/sdk';
-import { isRawFilename, RAW_EXTENSIONS } from '@immich-raw/inject/raw';
+import { captureBaseName, isRawFilename } from '@immich-raw/inject/raw';
 
 export const FILMSTRIP_LIMIT = 300;
 const PAGE_SIZE = 1000; // Immich's maximum
@@ -44,7 +45,6 @@ export function filmstripFilter(ctx: FilmstripContext, current: Pick<AssetRespon
     trashedAt: { eq: null },
     visibility: { notIn: [AssetVisibility.Locked, AssetVisibility.Hidden] },
     type: { eq: AssetTypeEnum.Image },
-    or: RAW_EXTENSIONS.map((ext) => ({ originalFileName: { endsWith: ext } })),
   };
   if (ctx.kind === 'album') filter.albumIds = { any: [ctx.id] };
   else if (ctx.kind === 'person') filter.personIds = { any: [ctx.id] };
@@ -57,15 +57,41 @@ export function filmstripFilter(ctx: FilmstripContext, current: Pick<AssetRespon
   return filter;
 }
 
-/** Keeps RAWs, drops trash and duplicates, sorts by capture time, keeps `current` and a window around it. */
+/** The editor's JPEGs of a photo: `<name>.edit.jpg` (`.edit-2.jpg`, … for copies). */
+export const isEditorRender = (name: string): boolean => /\.edit(-\d+)?\.jpe?g$/i.test(name);
+
+/** RAW + JPEG of one press of the shutter: the same name and camera, at most this far apart. */
+const PAIR_MS = 2000;
+
+const cameraOf = (a: Pick<AssetResponseDto, 'exifInfo'>) => `${a.exifInfo?.make ?? ''} ${a.exifInfo?.model ?? ''}`.trim().toLowerCase();
+
+/** Two files are one capture: a RAW and a photo of the same name, the same camera (or an unknown one), close in time. */
+function twins(raw: AssetResponseDto, other: AssetResponseDto): boolean {
+  if (captureBaseName(raw.originalFileName) !== captureBaseName(other.originalFileName)) return false;
+  const [a, b] = [cameraOf(raw), cameraOf(other)];
+  return (a === b || !a || !b) && Math.abs(captureTime(raw) - captureTime(other)) <= PAIR_MS;
+}
+
+/**
+ * One cell per capture: drops trash, duplicates and the editor's JPEGs; a RAW and its camera
+ * JPEG show as the RAW (as the JPEG when that is the open photo). Sorted by capture time, with
+ * `current` and a window around it.
+ */
 export function arrangeFilmstrip(items: AssetResponseDto[], current: AssetResponseDto, limit = FILMSTRIP_LIMIT): AssetResponseDto[] {
   const seen = new Set<string>();
-  const list = items.filter((a) => {
-    if (seen.has(a.id) || a.isTrashed || !isRawFilename(a.originalFileName)) return false;
+  let list = items.filter((a) => {
+    if (seen.has(a.id) || a.isTrashed || (a.id !== current.id && isEditorRender(a.originalFileName))) return false;
     seen.add(a.id);
     return true;
   });
   if (!seen.has(current.id)) list.push(current);
+  const raws = list.filter((a) => isRawFilename(a.originalFileName));
+  const currentIsTwin = !isRawFilename(current.originalFileName) && raws.find((r) => twins(r, current));
+  list = list.filter((a) => {
+    if (a.id === current.id) return true;
+    if (isRawFilename(a.originalFileName)) return !(currentIsTwin && currentIsTwin.id === a.id);
+    return !raws.some((r) => twins(r, a));
+  });
   list.sort((a, b) => captureTime(a) - captureTime(b) || a.originalFileName.localeCompare(b.originalFileName));
   if (list.length <= limit) return list;
   const i = list.findIndex((a) => a.id === current.id);
