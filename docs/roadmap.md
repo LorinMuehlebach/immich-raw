@@ -9,9 +9,9 @@ look the same without a version bump.
 
 | # | Feature | Size | State |
 |---|---|---|---|
-| 1 | [Lightroom Depth Range import](#1-lightroom-depth-range-import) | S | planned |
-| 2 | [Filmstrip and stack window for every photo](#2-filmstrip-and-stack-window-for-every-photo) | S | planned |
-| 3 | [Cull a whole day or album](#3-cull-a-whole-day-or-album) | M | planned |
+| 1 | [Lightroom Depth Range import](#1-lightroom-depth-range-import) | S | in testing |
+| 2 | [Filmstrip and stack window for every photo](#2-filmstrip-and-stack-window-for-every-photo) | S | in testing |
+| 3 | [Cull a whole day or album](#3-cull-a-whole-day-or-album) | M | in testing |
 | 4 | [Auto cull: documents, screenshots, no subject](#4-auto-cull-documents-screenshots-no-subject) | L | planned |
 | 5 | [Spot removal, healing and red eye](#5-spot-removal-healing-and-red-eye) | L | planned |
 | 6 | [Panorama merge](#6-panorama-merge) | XL | later |
@@ -46,11 +46,9 @@ be edited now.
 The cull view only opens Immich's selection ([cull.md](cull.md#limits)). Selecting a big shoot by
 hand is slow.
 
-- Open it from an album page and a day in Immich's timeline (a button next to **Cull with
-  immich-raw**), and from the editor's filmstrip, by address: `/immich-raw/cull?album=…`,
-  `?day=…`.
-- Load the photos page by page, as for a large selection now.
-- Done when: an album of 2000 photos opens in the cull view without selecting them.
+- Built as **Cull…** in the editor's filmstrip: every photo of its album, person or day (up to
+  5000). The plugin kit has no buttons for Immich's album pages; there, Ctrl+A and **Cull with
+  immich-raw** already take the whole album.
 
 ## 4. Auto cull: documents, screenshots, no subject
 
