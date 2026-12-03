@@ -96,6 +96,7 @@
   }
 
   const finite = (g: Shown) => [g.c[0], g.c[1], g.s[0], g.s[1], g.r].every(Number.isFinite);
+  const hasSource = (g: Shown) => g.spot.mode !== 'remove';
   /** Where the line from source to spot leaves the source circle and meets the spot's edge. */
   function link(g: Shown): [P, P] | null {
     const vx = g.c[0] - g.s[0];
@@ -115,8 +116,8 @@
   {#each shown as g (g.spot.id)}
     {#if finite(g)}
       {@const l = link(g)}
-      <g class="spot" class:selected={g.selected}>
-        {#if g.selected || drag}
+      <g class="spot" class:selected={g.selected} class:working={editor.fills.status[g.spot.id]?.state === 'working'}>
+        {#if (g.selected || drag) && hasSource(g)}
           {#if l}
             <line x1={l[0][0]} y1={l[0][1]} x2={l[1][0]} y2={l[1][1]} class="under" />
             <line x1={l[0][0]} y1={l[0][1]} x2={l[1][0]} y2={l[1][1]} class="link" />
@@ -177,6 +178,15 @@
     stroke: #ffd84a;
     stroke-width: 1.2;
     pointer-events: none;
+  }
+  .spot.working .target {
+    stroke-dasharray: 3 3;
+    animation: march 0.8s linear infinite;
+  }
+  @keyframes march {
+    to {
+      stroke-dashoffset: -6;
+    }
   }
   .feather {
     stroke: rgba(255, 255, 255, 0.6);

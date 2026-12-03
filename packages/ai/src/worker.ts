@@ -173,6 +173,29 @@ async function analysis(key: string, spec: AiSpec): Promise<Analysis> {
   return a;
 }
 
+/** Remove (AI): the image with its holes filled by the inpainting model (same size, RGBA). */
+async function inpaint(m: Extract<Request, { type: 'inpaint' }>): Promise<UpscaleResult> {
+  const rt = runtime!;
+  job = m.id;
+  try {
+    const { width: W, height: H } = m;
+    const rgba = new Uint8Array(m.data);
+    const planes = new Uint8Array(3 * W * H);
+    for (let i = 0; i < W * H; i++) for (let c = 0; c < 3; c++) planes[c * W * H + i] = rgba[i * 4 + c]!;
+    const { inputs, outputs } = await rt.names('inpaint');
+    const r = await rt.run('inpaint', { [inputs[0]!]: await rt.tensor('uint8', planes, [1, 3, H, W]), [inputs[1]!]: await rt.tensor('uint8', new Uint8Array(m.mask), [1, 1, H, W]) });
+    const res = r[outputs[0]!]!.data as Uint8Array;
+    const out = new Uint8ClampedArray(W * H * 4);
+    for (let i = 0; i < W * H; i++) {
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = res[c * W * H + i]!;
+      out[i * 4 + 3] = 255;
+    }
+    return { width: W, height: H, data: out.buffer as ArrayBuffer };
+  } finally {
+    job = null;
+  }
+}
+
 async function handle(m: Request): Promise<void> {
   switch (m.type) {
     case 'init':
@@ -182,6 +205,7 @@ async function handle(m: Request): Promise<void> {
       cancelled.add(m.id);
       return;
     case 'backend':
+    case 'inpaint':
     case 'upscale': {
       const run = async () => {
         try {
@@ -189,11 +213,11 @@ async function handle(m: Request): Promise<void> {
           if (m.type === 'backend') {
             post({ type: 'result', id: m.id, value: await runtime.backend() });
           } else {
-            const r = await upscale(m);
+            const r = m.type === 'inpaint' ? await inpaint(m) : await upscale(m);
             post({ type: 'result', id: m.id, value: r }, [r.data]);
           }
         } catch (e) {
-          if (m.type === 'upscale' && !(e instanceof Error && e.message === CANCELLED)) console.error('AI Upscale:', e);
+          if (m.type !== 'backend' && !(e instanceof Error && e.message === CANCELLED)) console.error(m.type === 'inpaint' ? 'Remove (AI):' : 'AI Upscale:', e);
           post({ type: 'error', id: m.id, message: e instanceof Error ? e.message : String(e) });
         }
       };

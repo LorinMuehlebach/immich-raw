@@ -8,9 +8,27 @@
 // replaced (a patch), so the image can be put back and healed again when the spots change.
 import type { SourceImage } from './renderer.ts';
 
+/**
+ * Remove (AI)'s pixels for one spot: what the inpainting model made of a crop around it, back in
+ * camera RGB (0..65535), over the box u0..u1, v0..v1 of the decoded image (normalised, so it
+ * fits a decode of any size).
+ */
+export interface SpotFill {
+  u0: number;
+  v0: number;
+  u1: number;
+  v1: number;
+  width: number;
+  height: number;
+  /** Interleaved RGB. */
+  data: Float32Array;
+}
+
 /** A spot in pixels of the image it is applied to. */
 export interface PixelSpot {
-  mode: 'heal' | 'clone';
+  /** Remove: the pixels come from `fill` (heal's edge matching on top), not from another place. */
+  mode: 'heal' | 'clone' | 'remove';
+  fill?: SpotFill;
   /** Centre and radius of the area replaced. */
   cx: number;
   cy: number;
@@ -80,17 +98,49 @@ function sample(img: SourceImage, x: number, y: number, c: number): number {
 
 /** Mean of channel c over a small box around (x, y): an edge value that noise doesn't decide. */
 function boxMean(img: SourceImage, x: number, y: number, c: number, rad: number): number {
+  return boxMeanOf((px, py, ch) => sample(img, px, py, ch), x, y, c, rad);
+}
+
+type Sampler = (x: number, y: number, c: number) => number;
+
+function boxMeanOf(f: Sampler, x: number, y: number, c: number, rad: number): number {
   let s = 0;
   let n = 0;
-  for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++, n++) s += sample(img, x + i, y + j, c);
+  for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++, n++) s += f(x + i, y + j, c);
   return s / n;
+}
+
+/** A fill's value at pixel (x, y) of an image `w` x `h` (bilinear, clamped to the fill). */
+function fillAt(f: SpotFill, w: number, h: number, x: number, y: number, c: number): number {
+  const fx = Math.min(f.width - 1, Math.max(0, (((x + 0.5) / w - f.u0) / (f.u1 - f.u0)) * f.width - 0.5));
+  const fy = Math.min(f.height - 1, Math.max(0, (((y + 0.5) / h - f.v0) / (f.v1 - f.v0)) * f.height - 0.5));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(f.width - 1, x0 + 1);
+  const y1 = Math.min(f.height - 1, y0 + 1);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const d = f.data;
+  const at = (xx: number, yy: number) => d[(yy * f.width + xx) * 3 + c]!;
+  return (at(x0, y0) * (1 - tx) + at(x1, y0) * tx) * (1 - ty) + (at(x0, y1) * (1 - tx) + at(x1, y1) * tx) * ty;
+}
+
+/** Where a spot's pixels come from, by the pixel they go to. */
+function sourceOf(img: SourceImage, s: PixelSpot): Sampler | null {
+  if (s.mode === 'remove') {
+    const f = s.fill;
+    return f ? (x, y, c) => fillAt(f, img.width, img.height, x, y, c) : null;
+  }
+  const dx = s.sx - s.cx;
+  const dy = s.sy - s.cy;
+  return (x, y, c) => sample(img, x + dx, y + dy, c);
 }
 
 /**
  * The heal correction over the disc: log(target / source) on its edge, spread smoothly inside
  * (Laplace's equation on a coarse grid, by over-relaxation). Per channel, GRID x GRID.
  */
-function membrane(img: SourceImage, s: PixelSpot): { grid: Float32Array[]; n: number; h: number } {
+function membrane(img: SourceImage, s: PixelSpot, src: Sampler): { grid: Float32Array[]; n: number; h: number } {
   const n = Math.max(5, Math.min(GRID, Math.ceil(s.r) * 2 + 1));
   const h = (2 * s.r) / (n - 1);
   const ring = Math.max(24, Math.min(256, Math.round(2 * Math.PI * s.r)));
@@ -104,8 +154,8 @@ function membrane(img: SourceImage, s: PixelSpot): { grid: Float32Array[]; n: nu
       const ox = Math.cos(a) * (s.r + 1);
       const oy = Math.sin(a) * (s.r + 1);
       const t = boxMean(img, s.cx + ox, s.cy + oy, c, rad);
-      const src = boxMean(img, s.sx + ox, s.sy + oy, c, rad);
-      edge[k] = Math.log((t + EPS) / (src + EPS));
+      const from = boxMeanOf(src, s.cx + ox, s.cy + oy, c, rad);
+      edge[k] = Math.log((t + EPS) / (from + EPS));
     }
     const g = new Float32Array(n * n);
     const fixed = new Uint8Array(n * n);
@@ -164,13 +214,13 @@ export function applySpot(img: SourceImage, s: PixelSpot): Patch | null {
   if (x1 <= x0 || y1 <= y0) return null;
   const w = x1 - x0;
   const h = y1 - y0;
-  const heal = s.mode === 'heal' ? membrane(img, s) : null;
+  const from = sourceOf(img, s);
+  if (!from) return null;
+  // Remove matches its edge like heal: the model works in 8 bits and its own colours.
+  const heal = s.mode === 'clone' ? null : membrane(img, s, from);
   // Read every source pixel before writing any: the source may overlap the spot.
-  const dx = s.sx - s.cx;
-  const dy = s.sy - s.cy;
   const src = new Float32Array(w * h * 3);
-  for (let j = 0; j < h; j++)
-    for (let i = 0; i < w; i++) for (let c = 0; c < 3; c++) src[(j * w + i) * 3 + c] = sample(img, x0 + i + dx, y0 + j + dy, c);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) for (let c = 0; c < 3; c++) src[(j * w + i) * 3 + c] = from(x0 + i, y0 + j, c);
   const patch = savePatch(img, x0, y0, w, h);
   const inner = 1 - Math.min(1, Math.max(0, s.feather));
   const d = img.data;
@@ -279,4 +329,63 @@ export function spotsFor(spots: readonly PixelSpot[], region: Box | null): Pixel
     if (s.mode === 'heal') needed.push({ x: s.cx - pad(s), y: s.cy - pad(s), w: 2 * pad(s), h: 2 * pad(s) });
   }
   return spots.filter((_, i) => keep[i]);
+}
+
+/** What Remove (AI) hands the inpainting model for one spot, and how to read its answer back. */
+export interface FillRequest {
+  /** The crop, in pixels of the image it was taken from. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The image's size. */
+  imageWidth: number;
+  imageHeight: number;
+  /** Camera value that became 1 before the gamma (the crop's own exposure). */
+  peak: number;
+  /** The crop for the model: 8 bits with a gamma, RGBA. */
+  rgba: Uint8ClampedArray;
+  /** 255 = keep, 0 = fill (the disc and a pixel more). */
+  mask: Uint8Array;
+}
+
+const GAMMA = 2.2;
+
+/**
+ * The crop around a spot (about six radii across, at least 128 px, on the image) as the model takes
+ * it: brought to 8 bits with its own exposure (the 99.8th percentile is white) and a gamma.
+ */
+export function fillRequest(img: SourceImage, cx: number, cy: number, r: number): FillRequest {
+  const side = Math.round(Math.min(1536, Math.max(128, r * 6)));
+  const w = Math.min(img.width, side);
+  const h = Math.min(img.height, side);
+  const x = Math.round(Math.min(img.width - w, Math.max(0, cx - w / 2)));
+  const y = Math.round(Math.min(img.height - h, Math.max(0, cy - h / 2)));
+  const maxes = new Float32Array(w * h);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const o = ((y + j) * img.width + x + i) * 3;
+      maxes[j * w + i] = Math.max(img.data[o]!, img.data[o + 1]!, img.data[o + 2]!);
+    }
+  const sorted = maxes.slice().sort();
+  const peak = Math.max(64, sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.998))]!);
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  const mask = new Uint8Array(w * h);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const o = ((y + j) * img.width + x + i) * 3;
+      const k = j * w + i;
+      for (let c = 0; c < 3; c++) rgba[k * 4 + c] = Math.round(255 * Math.min(1, img.data[o + c]! / peak) ** (1 / GAMMA));
+      rgba[k * 4 + 3] = 255;
+      mask[k] = Math.hypot(x + i - cx, y + j - cy) <= r + 1.5 ? 0 : 255;
+    }
+  return { x, y, w, h, imageWidth: img.width, imageHeight: img.height, peak, rgba, mask };
+}
+
+/** The model's answer to `req` (RGBA, same size) back in camera RGB, as a fill for any decode size. */
+export function fillFromResult(req: FillRequest, rgba: Uint8ClampedArray): SpotFill {
+  const n = req.w * req.h;
+  const data = new Float32Array(n * 3);
+  for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) data[k * 3 + c] = (rgba[k * 4 + c]! / 255) ** GAMMA * req.peak;
+  return { u0: req.x / req.imageWidth, v0: req.y / req.imageHeight, u1: (req.x + req.w) / req.imageWidth, v1: (req.y + req.h) / req.imageHeight, width: req.w, height: req.h, data };
 }

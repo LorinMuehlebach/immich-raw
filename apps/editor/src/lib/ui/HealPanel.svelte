@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Spot removal (Q): Heal or Clone, and the size, feather and opacity of the selected spot (or of
+  // Spot removal (Q): Heal, Clone or Remove (AI), and the size, feather and opacity of the selected spot (or of
   // the next one, with none selected).
   import { SPOT_DEFAULTS, SPOT_R_MAX, SPOT_R_MIN, type ParamSpec } from '@immich-raw/recipe';
   import { editor } from '../state/editor.svelte.ts';
@@ -18,6 +18,8 @@
   const sel = $derived(editor.selectedSpot);
   const cur = $derived(sel ?? editor.spotDefaults);
   const count = $derived(editor.spots.length);
+  const fill = $derived(sel ? editor.fills.status[sel.id] : undefined);
+  const working = $derived(Object.values(editor.fills.status).filter((s) => s.state === 'working').length);
 </script>
 
 <Section title="Spot Removal">
@@ -27,6 +29,7 @@
   <div class="line modes" role="radiogroup" aria-label="Spot type">
     <button class:active={cur.mode === 'heal'} role="radio" aria-checked={cur.mode === 'heal'} onclick={() => editor.setSpotSetting({ mode: 'heal' }, true)} title="Heal: the pixels from the source take on the light and colour around the spot">Heal</button>
     <button class:active={cur.mode === 'clone'} role="radio" aria-checked={cur.mode === 'clone'} onclick={() => editor.setSpotSetting({ mode: 'clone' }, true)} title="Clone: the pixels from the source as they are">Clone</button>
+    <button class:active={cur.mode === 'remove'} role="radio" aria-checked={cur.mode === 'remove'} onclick={() => editor.setSpotSetting({ mode: 'remove' }, true)} title="Remove (AI): an AI model paints what is likely behind the spot. Runs in this browser; the model is downloaded once (28 MB)">Remove (AI)</button>
   </div>
   <Slider
     spec={SIZE}
@@ -41,12 +44,19 @@
   <Slider spec={OPACITY} value={cur.opacity} onchange={(v) => editor.setSpotSetting({ opacity: v }, false)} oncommit={() => editor.commit()} onreset={() => editor.setSpotSetting({ opacity: SPOT_DEFAULTS.opacity }, true)} />
   {#if sel}
     <div class="line buttons">
-      <button onclick={() => editor.newSpotSource()} disabled={editor.readOnly} title="Take the pixels from another place nearby (/)">New source</button>
+      {#if sel.mode !== 'remove'}
+        <button onclick={() => editor.newSpotSource()} disabled={editor.readOnly} title="Take the pixels from another place nearby (/)">New source</button>
+      {/if}
       <button onclick={() => editor.removeSpot(sel.id)} disabled={editor.readOnly} title="Remove this spot (Delete)">Remove spot</button>
     </div>
   {/if}
+  {#if fill?.state === 'failed'}
+    <p class="error">Remove (AI) didn't work: {fill.message} <button class="small" onclick={() => editor.fills.retry()}>Try again</button></p>
+  {:else if working}
+    <p class="hint">Removing… ({working} {working === 1 ? 'spot' : 'spots'})</p>
+  {/if}
   <p class="hint">
-    {#if count}{`${count} ${count === 1 ? 'spot' : 'spots'}. `}{/if}Click a spot to remove it; the dashed circle is where its pixels come from. Drag either circle to move it,
+    {#if count}{`${count} ${count === 1 ? 'spot' : 'spots'}. `}{/if}Click a spot to remove it; the dashed circle is where its pixels come from (Remove (AI) has none). Drag either circle to move it,
     the handle on the edge to resize. [ and ] change the size.
   </p>
 </Section>
@@ -60,6 +70,8 @@
   }
   .modes button {
     flex: 1;
+    white-space: nowrap;
+    padding-inline: 4px;
   }
   .modes button.active {
     background: var(--accent, #3d7bd9);
@@ -67,6 +79,11 @@
   }
   .buttons button {
     flex: 1;
+  }
+  .error {
+    font-size: 12px;
+    color: #ff8a80;
+    margin: 6px 0 0;
   }
   .hint {
     font-size: 12px;

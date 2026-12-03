@@ -158,15 +158,22 @@ editor takes pixels from a place nearby that looks alike and shows it as a dashe
 
 - **Heal** makes those pixels take on the light and colour around the spot, so the edge doesn't
   show. **Clone** copies them as they are, for straight lines and patterns.
+- **Remove (AI)** has no source: an AI model paints what is likely behind the spot. Use it for
+  things nothing nearby could cover, like a sign, a bin or a person in the background. The first
+  one asks before downloading the model from Hugging Face (28 MB, kept in the browser); each spot
+  then takes a few seconds, shown by a moving outline and "Removing…" in the panel. The photo is
+  not uploaded anywhere. Moving or resizing the spot runs the model again; Feather and Opacity
+  don't.
 - Drag the spot or its dashed source to move it. Drag the handle on a selected spot's edge, or
   press [ and ], to change its size.
 - **Size**, **Feather** (how much of the edge fades out) and **Opacity** change the selected spot;
   with none selected, they set the next one.
-- **New source** (/) takes the pixels from another place. **Remove spot** (Delete) and **Clear
+- **New source** (/) takes the pixels from another place (not for Remove (AI)). **Remove spot** (Delete) and **Clear
   all** take spots off.
 
 Spots stay on the photo when you crop, straighten or turn it. Before/after (\) shows the photo
-without them. Lightroom's spots aren't imported yet ([Lightroom import](lightroom.md)).
+without them. Remove (AI) works on the half-size photo, so a large removed area is a little
+softer than the rest at full size. Lightroom's spots aren't imported yet ([Lightroom import](lightroom.md)).
 
 ## JPEGs and other photos that aren't RAWs
 

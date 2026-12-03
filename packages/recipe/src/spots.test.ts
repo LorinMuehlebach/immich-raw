@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultRecipe, normalizeRecipe, recipeHash } from './recipe.ts';
-import { MAX_SPOTS, newSpot, normalizeSpots, SPOT_R_MAX } from './spots.ts';
+import { MAX_SPOTS, newSpot, normalizeSpot, normalizeSpots, SPOT_R_MAX } from './spots.ts';
 
 describe('spots', () => {
   it('are absent from a recipe without them, so older edits hash as before', async () => {
@@ -29,5 +29,11 @@ describe('spots', () => {
   it('go into a normalized recipe', () => {
     const s = newSpot(0.4, 0.3, 0.45, 0.3, { mode: 'clone', r: 0.02 });
     expect(normalizeRecipe({ ...defaultRecipe(), spots: [s] }).spots).toEqual([s]);
+  });
+
+  it('remove (AI) has no source: it is the spot itself', () => {
+    const s = normalizeSpot({ id: 'r', mode: 'remove', x: 0.3, y: 0.2, sx: 0.9, sy: 0.9 })!;
+    expect(s).toMatchObject({ mode: 'remove', sx: 0.3, sy: 0.2 });
+    expect(normalizeSpot({ id: 'r', mode: 'remove', x: 0.3, y: 0.2 })).toMatchObject({ sx: 0.3, sy: 0.2 });
   });
 });

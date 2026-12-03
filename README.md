@@ -74,7 +74,7 @@ Each feature has a guide with screenshots.
 - **[Lightroom-style editing](docs/editing.md):** white balance, tone, Auto tone, profiles
   (including Fujifilm film looks), curves, Color Mixer, Color Grading, sharpening and noise
   reduction, lens corrections (Lensfun), transform and Guided Upright, vignette and grain, crop,
-  and spot removal (heal and clone).
+  and spot removal (heal, clone and AI remove).
 - **[Masks](docs/masks.md):** linear and radial gradients, brush, polygon and lasso, colour and
   luminance ranges, and AI masks: subject, sky, background, people and their parts, landscape,
   objects. Edges can be grown, feathered and smoothed.

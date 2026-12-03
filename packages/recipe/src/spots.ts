@@ -4,7 +4,8 @@
 // straightened or turned.
 import { shortId } from './masks.ts';
 
-export type SpotMode = 'heal' | 'clone';
+/** Remove: an AI model paints what is likely behind the spot (no source; sx, sy = x, y). */
+export type SpotMode = 'heal' | 'clone' | 'remove';
 
 export interface Spot {
   id: string;
@@ -22,6 +23,9 @@ export interface Spot {
   /** 0..100. */
   opacity: number;
 }
+
+/** The spot types as the editor names them. */
+export const SPOT_MODE_LABELS: Record<SpotMode, string> = { heal: 'Heal', clone: 'Clone', remove: 'Remove (AI)' };
 
 export const MAX_SPOTS = 300;
 /** Radius limits, in units of the longer side. */
@@ -42,11 +46,13 @@ export function normalizeSpot(v: unknown): Spot | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   const pos = (k: string) => (typeof o[k] === 'number' && Number.isFinite(o[k]) ? q5(Math.min(2, Math.max(-1, o[k] as number))) : null);
-  const [x, y, sx, sy] = [pos('x'), pos('y'), pos('sx'), pos('sy')];
+  const [x, y] = [pos('x'), pos('y')];
+  // Remove has no source: it is the spot itself.
+  const [sx, sy] = o.mode === 'remove' ? [x, y] : [pos('sx'), pos('sy')];
   if (x === null || y === null || sx === null || sy === null) return null;
   return {
     id: typeof o.id === 'string' && o.id ? o.id.slice(0, 16) : shortId(),
-    mode: o.mode === 'clone' ? 'clone' : 'heal',
+    mode: o.mode === 'clone' || o.mode === 'remove' ? o.mode : 'heal',
     x,
     y,
     r: q5(num(o.r, SPOT_R_MIN, SPOT_R_MAX, SPOT_DEFAULTS.r)),

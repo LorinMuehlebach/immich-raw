@@ -9,6 +9,7 @@ import { Renderer, SRGB8, cameraInfo, type OutputColor, type Pixels } from '@imm
 import type { Recipe } from '@immich-raw/recipe';
 import type { AssetResponseDto } from '@immich/sdk';
 import { prepareAiMasks } from '../ai.svelte.ts';
+import { prepareSpotFills } from '../state/spot-fills.svelte.ts';
 import { fujiLooks } from '../fuji-looks.svelte.ts';
 import { creativeLuts } from '../luts.svelte.ts';
 import { photoDefaults } from '../photo-defaults.ts';
@@ -68,6 +69,7 @@ export class RawRenderer {
       onStep('render', 0);
       // AI masks are computed from this photo (the models run once per photo and are cached).
       await prepareAiMasks(r, `${asset.id}:${asset.checksum}`, recipe);
+      await prepareSpotFills(r, recipe);
       return r.exportPixels(recipe, full, out, (done, total) => onStep('render', done / total));
     });
   }

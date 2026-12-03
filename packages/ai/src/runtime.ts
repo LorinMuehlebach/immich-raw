@@ -201,7 +201,8 @@ export class Runtime {
 
   async tensor(type: 'float32', data: Float32Array, dims: number[]): Promise<Tensor>;
   async tensor(type: 'int64', data: BigInt64Array, dims: number[]): Promise<Tensor>;
-  async tensor(type: 'float32' | 'int64', data: Float32Array | BigInt64Array, dims: number[]): Promise<Tensor> {
+  async tensor(type: 'uint8', data: Uint8Array, dims: number[]): Promise<Tensor>;
+  async tensor(type: 'float32' | 'int64' | 'uint8', data: Float32Array | BigInt64Array | Uint8Array, dims: number[]): Promise<Tensor> {
     const ort = await this.loadOrt();
     return new ort.Tensor(type, data, dims);
   }

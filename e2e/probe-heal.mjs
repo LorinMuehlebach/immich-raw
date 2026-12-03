@@ -1,7 +1,10 @@
 // Spot removal (Q) on a small synthetic DNG, against a mocked Immich API (no Immich, no sample RAWs):
 // a dark dot on a grey, lightly textured field. Clicking the dot heals it (in the export too); the
 // source can be dragged; Delete and undo work; taking the spot off leaves the photo as decoded.
+// Then Remove (AI) on the same dot, with the real inpainting model (MI-GAN, 28 MB): downloaded
+// from Hugging Face, or read from MIGAN_ONNX=<path to migan_pipeline_v2.onnx> to run offline.
 // Usage: node e2e/probe-heal.mjs [screenshot.png]   (needs `npx playwright-core install chromium` once)
+import { readFileSync } from 'node:fs';
 import { checker, launch, mockImmich, openEditor, startEditor, syntheticDng } from './offline.mjs';
 
 const W = 600;
@@ -20,6 +23,10 @@ try {
   const page = await context.newPage();
   page.on('pageerror', (e) => console.error('page error:', e.message));
   await mockImmich(page, raw);
+  if (process.env.MIGAN_ONNX) {
+    const model = readFileSync(process.env.MIGAN_ONNX);
+    await context.route('**/migan_pipeline_v2.onnx', (route) => route.fulfill({ status: 200, body: model, headers: { 'content-type': 'application/octet-stream', 'access-control-allow-origin': '*' } }));
+  }
   await openEditor(page, editor.base);
   await page.waitForTimeout(1500);
   const settle = (ms = 500) => page.waitForTimeout(ms);
@@ -111,6 +118,48 @@ try {
   await page.keyboard.press('Escape');
   await settle();
   check('Escape leaves the tool', (await ed(() => globalThis.__editor.tool)) === 'edit');
+
+  // Remove (AI): the same dot, painted over by the model.
+  await ed(() => globalThis.__editor.clearSpots());
+  await page.keyboard.press('q');
+  await settle();
+  await page.getByRole('radio', { name: 'Remove (AI)' }).click();
+  await page.mouse.click(px, py);
+  await settle(300);
+  const rs = await ed(() => JSON.parse(JSON.stringify(globalThis.__editor.recipe.spots ?? [])));
+  check('Remove (AI) adds a spot without a source', rs.length === 1 && rs[0].mode === 'remove' && rs[0].sx === rs[0].x && rs[0].sy === rs[0].y, JSON.stringify(rs));
+  check('a Remove spot shows no source circle', (await page.locator('svg.heal circle.source').count()) === 0);
+  const t0 = Date.now();
+  let asked = false;
+  for (;;) {
+    const dialog = page.locator('[role=alertdialog] button', { hasText: 'Download' });
+    if (await dialog.isVisible().catch(() => false)) {
+      asked = true;
+      await dialog.click();
+    }
+    const st = await ed(() => JSON.parse(JSON.stringify(globalThis.__editor.fills.status)));
+    const states = Object.values(st).map((x) => x.state);
+    if (!states.length || states.includes('failed') || Date.now() - t0 > 180000) {
+      check('the model fills the spot', !states.length, JSON.stringify(st));
+      break;
+    }
+    await settle(300);
+  }
+  console.log(`Remove (AI): ${((Date.now() - t0) / 1000).toFixed(1)} s${asked ? ' (asked to download)' : ''}`);
+  const removed = await dotAndRing();
+  check('the export no longer shows the dot (Remove)', Math.abs(removed.dot - removed.ring) < 8, JSON.stringify(removed));
+  // Feather and opacity don't run the model again.
+  await ed(() => globalThis.__editor.setSpotSetting({ opacity: 50 }, true));
+  await ed(() => globalThis.__editor.requestRender());
+  await settle(200);
+  check('opacity changes no fill', Object.keys(await ed(() => JSON.parse(JSON.stringify(globalThis.__editor.fills.status)))).length === 0);
+  const half = await dotAndRing();
+  check('at 50 % opacity the dot shows half', half.dot < removed.dot - 10 && half.dot > before.dot + (removed.dot - before.dot) * 0.3, JSON.stringify({ before, removed, half }));
+  await ed(() => globalThis.__editor.setSpotSetting({ mode: 'heal' }, true));
+  const healedNow = await ed(() => ({ ...globalThis.__editor.recipe.spots[0] }));
+  check('switching to Heal gives the spot a source', healedNow.mode === 'heal' && Math.hypot(healedNow.sx - healedNow.x, healedNow.sy - healedNow.y) >= 2 * healedNow.r, JSON.stringify(healedNow));
+  await page.keyboard.press('Escape');
+  await settle();
   if (process.argv[2]) {
     await page.keyboard.press('q');
     await settle();

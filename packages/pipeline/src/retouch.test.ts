@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SourceImage } from './renderer.ts';
-import { applySpot, applySpots, pickSource, restorePatches, spotsFor, type PixelSpot } from './retouch.ts';
+import { applySpot, applySpots, fillFromResult, fillRequest, pickSource, restorePatches, spotsFor, type PixelSpot } from './retouch.ts';
 
 const W = 200;
 const H = 120;
@@ -123,5 +123,53 @@ describe('spotsFor', () => {
     const region = { x: 40, y: 40, w: 40, h: 40 };
     applySpots(part, spotsFor(spots, region));
     for (let y = region.y; y < region.y + region.h; y++) for (let x = region.x; x < region.x + region.w; x++) expect(at(part, x, y)).toBe(at(whole, x, y));
+  });
+});
+
+describe('Remove (AI) fills', () => {
+  const field = (x: number, y: number, c: number) => 8000 + texture(x, y) + c * 500;
+  const withDot = () => image((x, y, c) => field(x, y, c) - (Math.hypot(x - 100, y - 60) < 8 ? 6000 : 0));
+
+  it('hands the model a crop around the spot with the disc to fill', () => {
+    const req = fillRequest(withDot(), 100, 60, 8);
+    expect(req.w).toBe(128);
+    expect(req.h).toBe(120);
+    expect(req.x).toBe(36);
+    expect(req.y).toBe(0);
+    const m = (x: number, y: number) => req.mask[(y - req.y) * req.w + x - req.x];
+    expect(m(100, 60)).toBe(0);
+    expect(m(108, 60)).toBe(0);
+    expect(m(112, 60)).toBe(255);
+    expect(req.rgba[3]).toBe(255);
+  });
+
+  it('reads the answer back in camera values (8 bits and a gamma, near enough)', () => {
+    const img = image(field);
+    const req = fillRequest(img, 100, 60, 8);
+    const f = fillFromResult(req, req.rgba);
+    const k = ((60 - req.y) * req.w + 100 - req.x) * 3 + 1;
+    expect(Math.abs(f.data[k]! - at(img, 100, 60)) / at(img, 100, 60)).toBeLessThan(0.02);
+    expect(f.u0).toBeCloseTo(36 / W);
+    expect(f.u1).toBeCloseTo(164 / W);
+  });
+
+  it('a remove spot takes its pixels from the fill, matched to the edge', () => {
+    // The spot a little bigger than the dot, as one is drawn.
+    const img = withDot();
+    const req = fillRequest(img, 100, 60, 10);
+    // A model that paints the plain field, but a little too bright.
+    const clean = image((x, y, c) => field(x, y, c) * 1.1);
+    const answer = fillRequest(clean, 100, 60, 10);
+    const s: PixelSpot = { mode: 'remove', cx: 100, cy: 60, r: 10, sx: 100, sy: 60, feather: 0, opacity: 1, fill: fillFromResult({ ...req, peak: answer.peak }, answer.rgba) };
+    expect(applySpot(img, s)).not.toBeNull();
+    const want = field(100, 60, 1);
+    expect(Math.abs(at(img, 100, 60) - want) / want).toBeLessThan(0.04);
+  });
+
+  it('a remove spot without its fill leaves the photo alone', () => {
+    const img = withDot();
+    const before = at(img, 100, 60);
+    expect(applySpot(img, { mode: 'remove', cx: 100, cy: 60, r: 8, sx: 100, sy: 60, feather: 0, opacity: 1 })).toBeNull();
+    expect(at(img, 100, 60)).toBe(before);
   });
 });

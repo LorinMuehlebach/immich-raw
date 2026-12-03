@@ -71,6 +71,7 @@ import {
   BANDS,
   MAX_UPRIGHT_GUIDES,
   MAX_SPOTS,
+  SPOT_MODE_LABELS,
   SPOT_DEFAULTS,
   newSpot,
   normalizeSpot,
@@ -155,6 +156,7 @@ import { parseContext } from '../immich/context.ts';
 import { newId } from '../id.ts';
 import { clampZoom, panBy, viewScale, zoomAnchored, zoomTo, type Frame, type ZoomState } from './zoom.ts';
 import { AiMasks } from './ai-masks.svelte.ts';
+import { SpotFills } from './spot-fills.svelte.ts';
 import { MaskEditor, READ_ONLY_NOTICE, initialMaskUi, type MaskUi } from './mask-editor.ts';
 import { aiClient, aiConsent, imageToMask } from '../ai.svelte.ts';
 import { CANCELLED, previewSide, tileSide, upscaler, type Progress, type UpscaleScale, type UpscaleStyle, type UpscaleTask } from '@immich-raw/ai';
@@ -503,6 +505,8 @@ export class Editor {
     photoKey: () => (this.asset ? `${this.asset.id}:${this.asset.checksum}` : null),
     requestRender: () => this.requestRender(),
   });
+  /** Remove (AI) spots' fills (computed in a worker). */
+  fills = new SpotFills({ renderer: () => this.renderer, requestRender: () => this.requestRender() });
   /** Masking: the panel's state and everything it and the on-image handles do to the masks. */
   masking = new MaskEditor(this.maskUi, {
     recipe: () => this.recipe,
@@ -812,6 +816,7 @@ export class Editor {
     this.upscale.previewStatus = null;
     this.upscale.previewError = null;
     this.ai.reset();
+    this.fills.reset();
     this.renderer?.releaseZoom();
     this.renderer?.setLens(NO_LENS);
     // The photos around the new one get pinned and fetched afresh. A download or decode still
@@ -1041,6 +1046,7 @@ export class Editor {
         }
         this.renderer.setPhotoDefaults(this.defaults.recipe);
         this.ai.reset();
+    this.fills.reset();
         this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft);
         this.loadLens(bytes);
         this.syncHistory();
@@ -1330,7 +1336,7 @@ export class Editor {
   private plainView(): boolean {
     if (this.previewRecipe || this.before || this.clipping || this.maskView !== 'none') return false;
     if (this.masking.overlayMask || this.wholeView || this.zoom.on) return false;
-    return !this.lensInfo.searching && !Object.values(this.ai.status).some((s) => s.state === 'working');
+    return !this.lensInfo.searching && !this.fills.working && !Object.values(this.ai.status).some((s) => s.state === 'working');
   }
 
   // ---------------------------------------------------------------- drafts
@@ -1561,6 +1567,7 @@ export class Editor {
       this.syncLens();
       const recipe = this.currentRecipe();
       this.ai.sync(recipe);
+      this.fills.sync(recipe);
       const opts = { before: this.before, clipping: this.clipping, maskView: this.maskView, maskOverlay: this.masking.overlayMask };
       if (this.zoom.on && !this.wholeView && this.session) {
         const vp = this.viewport;
@@ -2460,14 +2467,19 @@ export class Editor {
     const d = this.spotDefaults;
     const [sx, sy] = this.renderer.suggestSpotSource(x, y, d.r, $state.snapshot(this.recipe) as Recipe);
     const s = newSpot(x, y, sx, sy, d);
-    this.setSpots([...this.spots, s], true, d.mode === 'clone' ? 'Clone: Add Spot' : 'Heal: Add Spot');
+    this.setSpots([...this.spots, s], true, `${SPOT_MODE_LABELS[d.mode]}: Add Spot`);
     this.spotSel = s.id;
   }
 
   /** Moves or changes a spot; live while dragging (commit when the drag ends). */
   updateSpot(id: string, patch: Partial<Omit<Spot, 'id'>>, commit: boolean, label = 'Spot Removal: Change Spot'): void {
     if (this.readOnlyGuard()) return;
-    const spots = this.spots.map((s) => (s.id === id ? (normalizeSpot({ ...s, ...patch }) ?? s) : s));
+    const spots = this.spots.map((s) => {
+      if (s.id !== id) return s;
+      // From Remove to Heal or Clone: the spot needs a source now.
+      const from = s.mode === 'remove' && patch.mode && patch.mode !== 'remove' && this.renderer ? this.renderer.suggestSpotSource(s.x, s.y, s.r, $state.snapshot(this.recipe) as Recipe) : null;
+      return normalizeSpot({ ...s, ...(from ? { sx: from[0], sy: from[1] } : {}), ...patch }) ?? s;
+    });
     this.setSpots(spots, commit, label);
     const s = spots.find((x) => x.id === id);
     if (s && (patch.mode !== undefined || patch.r !== undefined || patch.feather !== undefined || patch.opacity !== undefined)) this.spotDefaults = { mode: s.mode, r: s.r, feather: s.feather, opacity: s.opacity };
@@ -2476,14 +2488,14 @@ export class Editor {
   /** The Heal panel's settings: on the selected spot, else for the next new one. */
   setSpotSetting(patch: Partial<Pick<Spot, 'mode' | 'r' | 'feather' | 'opacity'>>, commit: boolean): void {
     const sel = this.selectedSpot;
-    if (sel) this.updateSpot(sel.id, patch, commit, patch.mode ? `Spot Removal: ${patch.mode === 'clone' ? 'Clone' : 'Heal'}` : 'Spot Removal: Change Spot');
+    if (sel) this.updateSpot(sel.id, patch, commit, patch.mode ? `Spot Removal: ${SPOT_MODE_LABELS[patch.mode]}` : 'Spot Removal: Change Spot');
     else this.spotDefaults = { ...this.spotDefaults, ...patch };
   }
 
   /** Picks a new source for the selected spot (the next best place around it). */
   newSpotSource(): void {
     const s = this.selectedSpot;
-    if (!s || !this.renderer || this.readOnlyGuard()) return;
+    if (!s || s.mode === 'remove' || !this.renderer || this.readOnlyGuard()) return;
     // The photo as decoded decides (spots are healed only on the way to the screen); not the same place again.
     const [sx, sy] = this.renderer.suggestSpotSource(s.x, s.y, s.r, $state.snapshot(this.recipe) as Recipe, [s.sx, s.sy]);
     this.updateSpot(s.id, { sx, sy }, true, 'Spot Removal: New Source');
@@ -2827,6 +2839,7 @@ export class Editor {
     const lutMissing = renderer.creativeLutMissing(recipe);
     // AI masks are computed in the background: the export needs every one of them.
     await this.ai.ready(recipe);
+    await this.fills.ready(recipe);
     recipe.app = APP_ID;
     recipe.decoder = { name: session.decoder.name, version: session.decoder.version, demosaic: session.decoder.demosaic };
     step('render');
@@ -3174,6 +3187,7 @@ export class Editor {
       if (stale()) return;
       const recipe = cloneRecipe($state.snapshot(this.recipe) as Recipe);
       await this.ai.ready(recipe);
+    await this.fills.ready(recipe);
       if (stale()) return;
       const { width: W, height: H } = renderer.exportSize(recipe);
       const p = Math.min(PATCH, W, H);

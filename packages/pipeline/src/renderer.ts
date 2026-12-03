@@ -1,7 +1,7 @@
 // WebGL2 renderer: fitted preview from a <= 2560 px proxy, 1:1 zoom regions and
 // full-resolution tiled export. All three run the same pass chain (see shaders.ts),
 // and share one cached analysis per recipe/frame, so they match.
-import { canonicalJson, defaultRecipe, isMaskRefined, isPartRefined, type BrushComponent, type PolygonComponent, type Recipe } from '@immich-raw/recipe';
+import { canonicalJson, defaultRecipe, isMaskRefined, isPartRefined, type BrushComponent, type PolygonComponent, type Recipe, type Spot } from '@immich-raw/recipe';
 import { BrushRasterizer, packBrushAtlas, packMaskAtlas, type MaskMap } from './brush.ts';
 import { cubeTexels, hueSatTexels, type CubeLut, profileExposureEv, profileUniforms, profileWhitePoint, resolveProfile, toGlMat3, type ProfileLook, type ProfileLooks, type ProfileRender } from './color/index.ts';
 import { OUTPUT_SPACE_INFO, SRGB8, type OutputColor } from './color/output-spaces.ts';
@@ -15,7 +15,7 @@ import type { ShadingGrid } from '@immich-raw/lens';
 import { NO_LENS, defringeUniforms, lensModel, lensSourcePoint, lensUniforms, type LensData, type LensModel } from './lens.ts';
 import { MaskRefiner } from './mask-refine.ts';
 import { colorFeature, maskFrameScale, maskUniforms, type MaskResources } from './masks.ts';
-import { applySpots, pickSource, restorePatches, spotsFor, type PixelSpot } from './retouch.ts';
+import { applySpots, fillRequest, pickSource, restorePatches, spotsFor, type FillRequest, type PixelSpot, type SpotFill } from './retouch.ts';
 import { histogramOf, type Histogram, type ScopeImage } from './scopes.ts';
 import { PolygonRasterizer, polygonKey } from './polygon.ts';
 import * as S from './shaders.ts';
@@ -259,6 +259,7 @@ export class Renderer {
     this.aiKey = NO_KEY;
     this.refiner.reset();
     this.proxySpots = '';
+    this.spotFills = new Map();
     this.buildProxy(img);
   }
 
@@ -724,6 +725,38 @@ export class Renderer {
 
   /** The spots (and lens) the preview proxy was built with. */
   private proxySpots = '';
+  /** Remove (AI)'s pixels per spot (spotFillKey), for the open photo. */
+  private spotFills = new Map<string, SpotFill>();
+
+  /**
+   * What a Remove spot's fill depends on: where it lies in the decode and how big it is. Moving or
+   * resizing the spot (or changing the lens, which moves it) needs a new fill; feather and opacity don't.
+   */
+  spotFillKey(s: Pick<Spot, 'x' | 'y' | 'r'>, recipe: Recipe): string {
+    return canonicalJson([s.x, s.y, s.r, this.lensFor(recipe)]);
+  }
+
+  /** The crop the model needs for a Remove spot, from the decoded photo (null without one). */
+  spotFillRequest(s: Pick<Spot, 'x' | 'y' | 'r'>, recipe: Recipe): FillRequest | null {
+    const img = this.cpuSource;
+    if (!img) return null;
+    const [c] = this.pixelSpots({ ...recipe, spots: [{ id: '', mode: 'heal', x: s.x, y: s.y, r: s.r, sx: s.x, sy: s.y, feather: 0, opacity: 100 }] }, img);
+    return fillRequest(img, c!.cx, c!.cy, c!.r);
+  }
+
+  hasSpotFill(key: string): boolean {
+    return this.spotFills.has(key);
+  }
+
+  /** Hands over a Remove spot's fill; the preview picks it up on the next render. */
+  setSpotFill(key: string, fill: SpotFill): void {
+    this.spotFills.set(key, fill);
+  }
+
+  /** Keeps only the fills of these keys (the spots there are now). */
+  keepSpotFills(keys: Set<string>): void {
+    for (const k of this.spotFills.keys()) if (!keys.has(k)) this.spotFills.delete(k);
+  }
 
   /** The recipe's spots in pixels of `img` (a decode of any size), through the lens correction. */
   private pixelSpots(recipe: Recipe, img: SourceImage): PixelSpot[] {
@@ -734,8 +767,9 @@ export class Renderer {
     return (recipe.spots ?? []).map((s) => {
       const [cx, cy] = px(s.x, s.y);
       const [ex, ey] = px(s.x + s.r, s.y);
-      const [sx, sy] = px(s.sx, s.sy);
-      return { mode: s.mode, cx, cy, r: Math.hypot(ex - cx, ey - cy), sx, sy, feather: s.feather / 100, opacity: s.opacity / 100 };
+      const [sx, sy] = s.mode === 'remove' ? [cx, cy] : px(s.sx, s.sy);
+      const fill = s.mode === 'remove' ? this.spotFills.get(this.spotFillKey(s, recipe)) : undefined;
+      return { mode: s.mode, fill, cx, cy, r: Math.hypot(ex - cx, ey - cy), sx, sy, feather: s.feather / 100, opacity: s.opacity / 100 };
     });
   }
 
@@ -757,7 +791,9 @@ export class Renderer {
 
   /** Builds the preview proxy again when the spots (or the lens, which moves them) changed. */
   private syncSpots(recipe: Recipe): void {
-    const key = recipe.spots?.length ? canonicalJson([recipe.spots, this.lensFor(recipe)]) : '';
+    // Which Remove spots have their fill decides the proxy too.
+    const filled = (recipe.spots ?? []).map((s) => (s.mode === 'remove' ? this.spotFills.has(this.spotFillKey(s, recipe)) : true));
+    const key = recipe.spots?.length ? canonicalJson([recipe.spots, this.lensFor(recipe), filled]) : '';
     if (key === this.proxySpots || !this.cpuSource) return;
     this.proxySpots = key;
     this.buildProxy(this.cpuSource, recipe);
