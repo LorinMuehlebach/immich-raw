@@ -90,7 +90,8 @@ export function photoSummary(a: AssetResponseDto) {
     rating: x?.rating ?? null,
     favorite: a.isFavorite,
     trashed: a.isTrashed,
-    stackId: a.stack?.id ?? null,
+    // Immich's search leaves the stack out: absent then, rather than a wrong "no stack".
+    stackId: a.stack === undefined ? undefined : (a.stack?.id ?? null),
     tags: a.tags?.map((t) => t.value) ?? [],
     place: [x?.city, x?.country].filter(Boolean).join(', ') || null,
   };
