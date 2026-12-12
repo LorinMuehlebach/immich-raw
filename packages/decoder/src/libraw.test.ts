@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeLibRawLog } from './fake-libraw.ts';
-import { RawSession, prewarmDecoder, readExtraMeta, setLibRawUrl } from './libraw.ts';
+import { RawSession, prewarmDecoder, readExtraMeta, sensorMeta, sensorSize, setLibRawUrl } from './libraw.ts';
 import type { RawMeta } from './types.ts';
 
 const FAKE = new URL('./fake-libraw.ts', import.meta.url).href;
@@ -71,5 +71,39 @@ describe('RawSession.close', () => {
     session.close();
     await expect(full).rejects.toThrow('LibRaw disposed');
     expect(fakeLibRawLog()[1]).toMatch(/^dispose /);
+  });
+});
+
+describe('sensorSize', () => {
+  // A Canon EOS 700D CR2 (raw frame 5280 x 3528) as LibRaw reports it.
+  const canon = { raw_width: 5280, raw_height: 3528 };
+
+  it('keeps the size of a photo that is not turned a quarter', () => {
+    expect(sensorSize({ ...canon, width: 5208, height: 3476, flip: 0 })).toEqual({ width: 5208, height: 3476 });
+    expect(sensorSize({ ...canon, width: 5208, height: 3476, flip: 3 })).toEqual({ width: 5208, height: 3476 });
+  });
+
+  it('turns back the upright size LibRaw reports for a portrait (flip 5 or 6)', () => {
+    expect(sensorSize({ ...canon, width: 3476, height: 5208, flip: 5 })).toEqual({ width: 5208, height: 3476 });
+    expect(sensorSize({ ...canon, width: 3476, height: 5208, flip: 6 })).toEqual({ width: 5208, height: 3476 });
+  });
+
+  it('keeps a portrait size that already fits the raw frame', () => {
+    expect(sensorSize({ ...canon, width: 5208, height: 3476, flip: 6 })).toEqual({ width: 5208, height: 3476 });
+  });
+});
+
+describe('sensorMeta', () => {
+  const meta = { width: 3476, height: 5208, flip: 5 } as RawMeta;
+
+  it("turns a kept portrait's upright size back to the half image's orientation", () => {
+    expect(sensorMeta(meta, { width: 2604, height: 1738 })).toMatchObject({ width: 5208, height: 3476 });
+  });
+
+  it('leaves a size that matches the half image', () => {
+    const ok = { ...meta, width: 5208, height: 3476 };
+    expect(sensorMeta(ok, { width: 2604, height: 1738 })).toBe(ok);
+    const landscape = { ...meta, flip: 0 };
+    expect(sensorMeta(landscape, { width: 2604, height: 1738 })).toBe(landscape);
   });
 });
