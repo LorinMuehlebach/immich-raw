@@ -1,4 +1,4 @@
-// Makes the culler's demo bursts from the sample RAWs, the same way e2e/cull.mjs makes its test
+// Makes the culler's demo bursts from four of the demo's RAWs, the same way e2e/cull.mjs makes its test
 // bursts from Immich's previews: 5 DNGs, 3 RAW + JPEG pairs and 4 JPEGs, on 2015-06-01.
 // Build time only (deploy/demo/Dockerfile); needs uv (Python with rawpy and OpenCV).
 // Usage: node deploy/demo/make-bursts.mjs <samples-dir> <out-dir>
@@ -16,8 +16,8 @@ if (!samples || !out) {
   process.exit(1);
 }
 
-// Scenes a–d come from these samples, in the order e2e/cull.mjs uses.
-const SOURCES = ['sony-a7rv.ARW', 'fuji-xt5.RAF', 'nikon-z7.NEF', 'leica-q2.DNG'];
+// Scenes a–d come from these photos (fetch-photos.mjs); the bracket (scene e) from the third.
+const SOURCES = ['cat.ARW', 'kitten.CR2', 'lighthouse.NEF', 'venice-dawn.ARW'];
 const T0 = Date.parse('2015-06-01T10:00:00.000Z'); // as in e2e/cull.mjs
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const python = (script, ...args) =>

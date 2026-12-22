@@ -1,5 +1,5 @@
-# The try-it demo's seed image (deploy/demo/README.md): the five CC0 sample RAWs from
-# raw.pixls.us, the culler's demo bursts made from them, and the script that uploads both to the
+# The try-it demo's seed image (deploy/demo/README.md): the eight demo RAWs (fetch-photos.mjs),
+# the culler's demo bursts made from four of them, and the script that uploads both to the
 # demo's Immich. Build from the repository root:
 #   docker build -f deploy/demo/Dockerfile -t immich-raw-demo-seed .
 
@@ -9,9 +9,9 @@ FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.12.12 AS uv
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS files
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /src
-COPY spikes/decode-bench/fetch-samples.mjs spikes/decode-bench/
-RUN node spikes/decode-bench/fetch-samples.mjs /out/samples \
- && test "$(ls /out/samples | wc -l)" -eq 5
+COPY deploy/demo/fetch-photos.mjs deploy/demo/
+RUN node deploy/demo/fetch-photos.mjs /out/samples \
+ && test "$(ls /out/samples | wc -l)" -eq 8
 COPY package.json ./
 COPY packages/dng packages/dng
 COPY e2e/raw-burst.mjs e2e/

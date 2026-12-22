@@ -141,6 +141,18 @@ export class AiClient {
     };
   }
 
+  /**
+   * Remove (AI): `image` with the pixels where `mask` is 0 filled in from around them (`mask`: one
+   * byte per pixel, 255 = keep). `onProgress` gets the model download.
+   */
+  inpaint(image: { width: number; height: number; data: Uint8ClampedArray }, mask: Uint8Array, onProgress?: (p: Progress) => void): Promise<{ width: number; height: number; data: Uint8ClampedArray }> {
+    const data = image.data.slice().buffer;
+    const m = mask.slice().buffer;
+    return this.call<{ width: number; height: number; data: ArrayBuffer }>((id) => ({ type: 'inpaint', id, width: image.width, height: image.height, data, mask: m }), [data, m], onProgress).then(
+      (r) => ({ width: r.width, height: r.height, data: new Uint8ClampedArray(r.data) }),
+    );
+  }
+
   dispose(): void {
     this.reset(new Error('Closed.'));
   }

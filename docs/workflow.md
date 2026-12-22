@@ -21,7 +21,7 @@ Tools around the edit: seeing it, going back, reusing it and moving between phot
 
 ![Clipping warnings (J): blown highlights in red](images/workflow/clipping.jpg)
 
-![The waveform of a colour checker: each row of patches is a flat bar](images/workflow/waveform.jpg)
+![The waveform of a sunset: the bright horizon and the dark sea below it](images/workflow/waveform.jpg)
 
 ![The vectorscope of the same photo](images/workflow/vectorscope.jpg)
 
@@ -95,12 +95,14 @@ another photo; **Previous** (Ctrl+Alt+V) applies the settings of the photo you e
 
 ## Filmstrip
 
-Below the photo: the RAWs of the album or person you opened the photo from, otherwise the RAWs
-taken within 12 hours of it. ← and → go to the previous and next photo, ↑ and ↓ to the previous
+Below the photo: the photos of the album or person you opened the photo from, otherwise the
+photos taken within 12 hours of it. A RAW and its camera JPEG are one thumbnail, the RAW; the
+editor's own JPEGs aren't listed (the RAW's thumbnail shows the edit). ← and → go to the previous and next photo, ↑ and ↓ to the previous
 and next stack (past the rest of the open photo's stack) or single photo. With the culler it also
-shows stacks ([Stacking](stacking.md)).
+shows stacks ([Stacking](stacking.md)). **Cull…** in its header opens all of these photos (not
+only the ones the strip has room for) in the [cull view](cull.md).
 
-Each thumbnail shows the photo as edited: its draft's picture, else its saved JPEG, else the RAW.
+Each thumbnail shows the photo as edited: its draft's picture, else its saved JPEG, else the photo.
 Along its bottom: ✕ rejected, ♥ picked, its stars, ● a draft or ✎ a saved edit. Drag the strip's
 top edge to make the thumbnails bigger.
 

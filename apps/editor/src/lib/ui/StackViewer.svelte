@@ -19,7 +19,7 @@
     /** The photo open in the editor: the delete confirmation says when it is one of the deleted. */
     editing?: { id: string; unsaved: boolean } | null;
     onClose: () => void;
-    onOpenInEditor?: (rawId: string) => void;
+    onOpenInEditor?: (id: string) => void;
     /** Another shot became the preferred one. */
     onPicked?: () => void;
     /** The other shots are in the trash. `warning`: the culler couldn't tidy up the stack. */
@@ -227,9 +227,9 @@
                 {isBest ? '★ Preferred' : '★ Make preferred'}
               </button>
             {/if}
-            {#if cur.raw && onOpenInEditor}
-              {@const rawId = cur.raw.id}
-              <button onclick={() => onOpenInEditor(rawId)} disabled={!!busy} title="Edit this shot's RAW">Open in editor</button>
+            {#if cur.source && onOpenInEditor}
+              {@const sourceId = cur.source.id}
+              <button onclick={() => onOpenInEditor(sourceId)} disabled={!!busy} title={cur.raw ? "Edit this shot's RAW" : 'Edit this shot (it has no RAW)'}>Open in editor</button>
             {/if}
           </div>
           {#if busy === 'pick'}<div class="dim">Updating the stack…</div>{/if}

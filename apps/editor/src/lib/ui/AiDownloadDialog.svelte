@@ -23,7 +23,7 @@
       <h2 id="ai-title">Download the AI models?</h2>
       <div id="ai-text">
         <p>
-          AI masks, AI Upscale and Denoise run in this browser. Their models are downloaded once from huggingface.co and
+          AI masks, AI Upscale, Denoise and Remove (AI) run in this browser. Their models are downloaded once from huggingface.co and
           storage.googleapis.com and then kept in the browser: {MB(aiConsent.asking.bytes)} now, up to {MB(ALL_MODEL_BYTES)} for all
           AI tools.
         </p>

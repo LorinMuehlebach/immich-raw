@@ -15,7 +15,8 @@ export type ModelId =
   | 'upscaleNatural2'
   | 'upscaleNatural4'
   | 'depth'
-  | 'denoise';
+  | 'denoise'
+  | 'inpaint';
 
 export interface ModelInfo {
   id: ModelId;
@@ -120,6 +121,16 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     bytes: 3798678,
     licence: 'Apache-2.0',
     data: { url: `${HF}/Heliosoph/scunet-onnx/resolve/6d11417ee2fbcc73783c502a238ac115097754fe/scunet_color_real_psnr.onnx.data`, bytes: 73138176 },
+  },
+  // Spot removal's Remove (AI): MI-GAN 512 Places2 as an ONNX pipeline (Picsart AI Research, MIT).
+  // Any size in: `image` uint8 [1, 3, H, W] (RGB), `mask` uint8 [1, 1, H, W] (255 = keep, 0 = fill,
+  // binary); out `result` uint8 [1, 3, H, W]. It crops around the hole and works at 512 itself.
+  inpaint: {
+    id: 'inpaint',
+    label: 'object removal model',
+    url: `${HF}/andraniksargsyan/migan/resolve/1538c135034b8cfe7a8472f34d09c8a5a45b17a7/migan_pipeline_v2.onnx`,
+    bytes: 28079181,
+    licence: 'MIT',
   },
 };
 

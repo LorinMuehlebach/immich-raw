@@ -42,7 +42,7 @@ Neg., Eterna, Eterna Bleach Bypass) for photos from any camera.
 - Lightroom's names for these profiles ("Adobe Vivid", "Camera CLASSIC CHROME") are recognised when
   importing presets and sidecars ([Lightroom import](lightroom.md)).
 
-![Classic Chrome on a photo from a Fujifilm camera, with its Amount slider](images/editing/profile.jpg)
+![Classic Chrome, one of the Fujifilm film looks, with its Amount slider](images/editing/profile.jpg)
 
 ### Fujifilm film looks
 
@@ -109,7 +109,7 @@ it at 100 % (double-click the photo, or Z).
   off, so they look as they did; tick it to add it. Defective pixels a DNG lists (FixBadPixels)
   are not fixed.
 
-![Lens Corrections: the correction built into a Leica DNG removes the dark corners](images/editing/lens.jpg)
+![Lens Corrections: the Lensfun profile of the Canon kit zoom removes the dark corners and the distortion](images/editing/lens.jpg)
 
 ## Transform
 
@@ -130,7 +130,7 @@ the guides stay on the photo when it is cropped or turned. The correction assume
 length (from the photo, 35 mm-equivalent); with two guides each way it is measured from the guides
 instead. If the result looks squashed or stretched, Aspect corrects it.
 
-![Guided Upright: guides along the downpipe and the gable's edge](images/editing/upright.jpg)
+![Guided Upright: guides along the house's corner and the arch's pillar](images/editing/upright.jpg)
 
 ## Effects
 
@@ -156,6 +156,36 @@ R opens the crop tool: aspect presets (X swaps the orientation), the angle, and 
 
 ![The crop tool with a square crop and a slight angle](images/editing/crop.jpg)
 
+## Spot removal
+
+**Heal** in the header (or Q) removes dust, blemishes, small distractions and red eye. Click a
+spot: the editor takes pixels from a place nearby that looks alike and shows it as a dashed circle.
+
+- **Heal** makes those pixels take on the light and colour around the spot, so the edge doesn't
+  show. **Clone** copies them as they are, for straight lines and patterns.
+- **Remove (AI)** has no source: an AI model paints what is likely behind the spot. Use it for
+  things nothing nearby could cover, like a sign, a bin or a person in the background. The first
+  one asks before downloading the model from Hugging Face (28 MB, kept in the browser); each spot
+  then takes a few seconds, shown by a moving outline and "Removing…" in the panel. The photo is
+  not uploaded anywhere. Moving or resizing the spot runs the model again; Feather and Opacity
+  don't.
+- **Red Eye** has no source either. Choose it, then click the middle of an eye and size the circle
+  to cover the eye. The red pupil inside turns dark grey; the iris, the white catchlight and the
+  skin stay. **Pupil Size** decides how pale a red still counts as pupil (raise it when red is left
+  at the pupil's edge, lower it when the skin around goes grey). **Darken** decides how dark the
+  pupil turns. Red eye is judged in the colours as shot, so White Balance doesn't change it.
+- Drag the spot or its dashed source to move it. Drag the handle on a selected spot's edge, or
+  press [ and ], to change its size.
+- **Size**, **Feather** (how much of the edge fades out) and **Opacity** change the selected spot;
+  with none selected, they set the next one.
+- **New source** (/) takes the pixels from another place (not for Remove (AI) and Red Eye). **Remove spot** (Delete) and **Clear
+  all** take spots off.
+
+Dragging the photo when zoomed in pans it and adds no spot; on phones and tablets **Heal** is a
+tab ([Phones and tablets](mobile.md)). Spots stay on the photo when you crop, straighten or turn it. Before/after (\) shows the photo
+without them. Remove (AI) works on the half-size photo, so a large removed area is a little
+softer than the rest at full size. Lightroom's spots and red eye aren't imported yet ([Lightroom import](lightroom.md)).
+
 ## JPEGs and other photos that aren't RAWs
 
 JPEG, PNG, WebP, HEIC and other photos without a RAW open in the editor too, but they won't edit as
@@ -172,12 +202,18 @@ What's different from a RAW:
   photo, higher ones cool it.
 - Clipped highlights can't be recovered: the detail isn't in the file.
 - Convert to DNG isn't offered: there is no sensor data to keep.
-- Chrome, Edge and Firefox can't read HEIC (iPhone) or TIFF files. For those the editor works on
-  Immich's full-size JPEG of the photo and says so every time; without full-size previews turned
-  on in Immich's settings, that's the 1440 px preview. Safari reads HEIC itself.
-- Wide-gamut colours (Display P3 on phones) are reduced to sRGB.
-- The filmstrip lists RAWs only, and the stack window opens only RAWs in
-  the editor. Open such a photo from Immich instead.
+- HEIC photos (iPhones and many Android phones) open at full size with their wide-gamut colours
+  (Display P3) kept, and 10-bit HEICs keep their 10 bits, where the device can decode HEVC itself:
+  Safari, and Chrome and Edge on most computers and phones from the last years. Firefox can't. Your
+  administrator can also allow a downloaded decoder for browsers without one, or turn HEIC
+  decoding off ([deploy/README.md](../deploy/README.md#heic-photos-and-hevc-patents)).
+- Where the HEIC can't be decoded that way, and for HDR HEICs (PQ or HLG) and TIFF files, the
+  editor works on Immich's full-size JPEG of the photo; without full-size previews turned on in
+  Immich's settings, that's the 1440 px preview. It warns every time and says why: **This device
+  can't decode HEIC.** (with where the original opens), the decoder couldn't be downloaded, an HDR
+  photo, or HEIC decoding turned off on the server. Export album and saving drafts of other photos
+  say so too, naming the photos that came out smaller.
+- Wide-gamut colours in other formats (a Display P3 JPEG, for example) are reduced to sRGB.
 
 Saving works as for a RAW: the edit is stored with the photo, and the JPEG of your edit is stacked
 on top of it.

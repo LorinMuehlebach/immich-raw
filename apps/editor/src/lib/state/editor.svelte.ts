@@ -15,7 +15,7 @@ import {
   type AssetResponseDto,
   type UserAdminResponseDto,
 } from '@immich/sdk';
-import { RawSession, prewarmDecoder, readFujiCamera, readFujiFilmSim, setLibRawUrl, startMeasure, type FujiFilmSim, type FujiSetting, type FujiTagValue, type LinearImage, type PhotoSession, type RawMeta } from '@immich-raw/decoder';
+import { RawSession, prewarmDecoder, readFujiCamera, readFujiFilmSim, setLibRawUrl, startMeasure, type HeicFailure, type FujiFilmSim, type FujiSetting, type FujiTagValue, type LinearImage, type PhotoSession, type RawMeta } from '@immich-raw/decoder';
 import { isRawFilename } from '@immich-raw/inject/raw';
 import { estimateLateralCA, findCamera, lensDisplayName, searchLenses, type LensCorrection, type LensQuery, type LensfunDb } from '@immich-raw/lens';
 import { dngLensFor, lensQueryFor, loadLensDb, pickLensProfile } from '../lens-profile.ts';
@@ -71,6 +71,13 @@ import {
   APP_ID,
   BANDS,
   MAX_UPRIGHT_GUIDES,
+  MAX_SPOTS,
+  SPOT_MODE_LABELS,
+  spotHasSource,
+  SPOT_DEFAULTS,
+  newSpot,
+  normalizeSpot,
+  type Spot,
   BAND_LABELS,
   BW_PARAMS,
   DEFAULT_GROUPS,
@@ -130,7 +137,7 @@ import { HDR_KEY, saveHdr, type HdrSaveStep } from '../hdr/save.ts';
 import { shotSettings } from '../immich/context.ts';
 import { canEdit, errorMessage, readMetadata, saveRender, writeMetadata, type SaveStep } from '../immich/save.ts';
 import { copiesIn, copyInfo, copyKey, copyValue, historyKeyFor, newCopy, parseCopy, storedEdit, type CopyInfo, type CopyMeta } from '../immich/copies.ts';
-import { History, editable, editableJson, type HistoryStep } from './history.ts';
+import { EDITABLE_KEYS, History, editable, editableJson, type HistoryStep } from './history.ts';
 import {
   COPY_SHARE_PRESET,
   DEFAULT_EXPORT_SETTINGS,
@@ -151,6 +158,7 @@ import { parseContext } from '../immich/context.ts';
 import { newId } from '../id.ts';
 import { clampZoom, panBy, viewScale, visibleRect, zoomAnchored, zoomTo, type Frame, type ZoomState } from './zoom.ts';
 import { AiMasks } from './ai-masks.svelte.ts';
+import { SpotFills } from './spot-fills.svelte.ts';
 import { MaskEditor, READ_ONLY_NOTICE, initialMaskUi, type MaskUi } from './mask-editor.ts';
 import { aiClient, aiConsent, imageToMask } from '../ai.svelte.ts';
 import { CANCELLED, previewSide, tileSide, upscaler, type Progress, type UpscaleScale, type UpscaleStyle, type UpscaleTask } from '@immich-raw/ai';
@@ -187,7 +195,7 @@ export type Status = 'loading' | 'auth' | 'error' | 'ready';
  * 'mask': the Masking panel with its on-image handles.
  * 'upright': Guided Upright, guides drawn on the whole (uncropped) photo.
  */
-export type Tool = 'edit' | 'crop' | 'wb' | 'tat' | 'mask' | 'upscale' | 'upright';
+export type Tool = 'edit' | 'crop' | 'wb' | 'tat' | 'mask' | 'upscale' | 'upright' | 'heal';
 
 const BRUSH_KEY = 'raw-editor.brush';
 
@@ -522,6 +530,8 @@ export class Editor {
     photoKey: () => (this.asset ? `${this.asset.id}:${this.asset.checksum}` : null),
     requestRender: () => this.requestRender(),
   });
+  /** Remove (AI) spots' fills (computed in a worker). */
+  fills = new SpotFills({ renderer: () => this.renderer, requestRender: () => this.requestRender() });
   /** Masking: the panel's state and everything it and the on-image handles do to the masks. */
   masking = new MaskEditor(this.maskUi, {
     recipe: () => this.recipe,
@@ -799,6 +809,7 @@ export class Editor {
     this.histogram = null;
     this.scopeData = null;
     this.uprightSel = null;
+    this.spotSel = null;
     if (this.histogramTimer) clearTimeout(this.histogramTimer);
     this.histogramTimer = null;
     this.zoom = { on: false, cx: 0.5, cy: 0.5, scale: 1 };
@@ -831,6 +842,7 @@ export class Editor {
     this.upscale.previewStatus = null;
     this.upscale.previewError = null;
     this.ai.reset();
+    this.fills.reset();
     this.renderer?.releaseZoom();
     this.renderer?.setLens(NO_LENS);
     // The photos around the new one get pinned and fetched afresh. A download or decode still
@@ -996,12 +1008,14 @@ export class Editor {
         let session: PhotoSession;
         let decodeMs: number | undefined;
         let fromPreview = false;
+        let heicFailure: HeicFailure | undefined;
         if (!isRaw) {
           beginStep(this.openSteps, 'decode', now(), { label: OPEN_LABELS.decodeImage, estimateMs: imageDecodeMs(bytes.length) });
           const opened = await openImageSession(asset, bytes, stop.signal);
           live();
           session = opened.session;
           fromPreview = opened.fromPreview;
+          heicFailure = opened.heicFailure;
         } else if (cached) {
           beginStep(this.openSteps, 'decode', now(), { label: OPEN_LABELS.decodeCached, estimateMs: estimateCachedMs(times, camera, bytes.length) });
           session = RawSession.restore(bytes, cached.meta, cached.half);
@@ -1060,6 +1074,7 @@ export class Editor {
         }
         this.renderer.setPhotoDefaults(this.defaults.recipe);
         this.ai.reset();
+    this.fills.reset();
         this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft);
         this.loadLens(bytes);
         this.syncHistory();
@@ -1070,7 +1085,7 @@ export class Editor {
         endStep(this.openSteps, 'show', now());
         this.learnOpen(original, { camera, bytes: bytes.length, decodeMs, cachedMs, showMs: now() - showStarted });
         if (!cached && session instanceof RawSession) this.keepDecoded(asset.checksum, session);
-        if (!isRaw) this.showNotRawNote(asset, session, fromPreview);
+        if (!isRaw) this.showNotRawNote(asset, session, fromPreview, heicFailure);
       } catch (e) {
         if (renderer && this.renderer !== renderer) renderer.dispose();
         throw e;
@@ -1127,12 +1142,13 @@ export class Editor {
    * The warning for a photo that isn't a RAW: the first time in this browser, and every time it
    * opens from Immich's JPEG (the browser can't read the original), which is worth knowing per photo.
    */
-  private showNotRawNote(asset: AssetResponseDto, session: PhotoSession, fromPreview: boolean): void {
+  private showNotRawNote(asset: AssetResponseDto, session: PhotoSession, fromPreview: boolean, heicFailure?: HeicFailure): void {
     const seen = storageGet<boolean>(NOT_RAW_SEEN_KEY) === true;
     if (seen && !fromPreview) return;
     const text = [notRawExplanation(asset.originalFileName)];
-    if (fromPreview) text.unshift(previewExplanation(asset.originalFileName, session.meta, { width: asset.width, height: asset.height }));
-    this.notRawNote = { title: fromPreview ? 'Not the original file.' : 'Not a RAW file.', text: text.join(' ') };
+    if (fromPreview) text.unshift(previewExplanation(asset.originalFileName, session.meta, { width: asset.width, height: asset.height }, heicFailure));
+    const title = heicFailure === 'no-hevc' ? 'This device can’t decode HEIC.' : fromPreview ? 'Not the original file.' : 'Not a RAW file.';
+    this.notRawNote = { title, text: text.join(' ') };
   }
 
   dismissNotRawNote(): void {
@@ -1351,7 +1367,7 @@ export class Editor {
   private plainView(): boolean {
     if (this.previewRecipe || this.before || this.clipping || this.maskView !== 'none') return false;
     if (this.masking.overlayMask || this.wholeView || this.zoom.on) return false;
-    return !this.lensInfo.searching && !Object.values(this.ai.status).some((s) => s.state === 'working');
+    return !this.lensInfo.searching && !this.fills.working && !Object.values(this.ai.status).some((s) => s.state === 'working');
   }
 
   // ---------------------------------------------------------------- drafts
@@ -1582,6 +1598,7 @@ export class Editor {
       this.syncLens();
       const recipe = this.currentRecipe();
       this.ai.sync(recipe);
+      this.fills.sync(recipe);
       const opts = { before: this.before, clipping: this.clipping, maskView: this.maskView, maskOverlay: this.masking.overlayMask };
       if (this.zoom.on && !this.wholeView && this.session) {
         const vp = this.viewport;
@@ -1661,6 +1678,8 @@ export class Editor {
 
   private applyEditable(state: ReturnType<typeof editable> | null): void {
     if (!state) return;
+    // A step without an optional field (a LUT, Lens Blur, spots) had none: take it off.
+    for (const k of EDITABLE_KEYS) if (!(k in state)) delete (this.recipe as unknown as Record<string, unknown>)[k];
     Object.assign(this.recipe, structuredClone(state));
     this.syncHistory();
     this.requestRender();
@@ -2248,6 +2267,7 @@ export class Editor {
     this.masking.toolChanged(tool === 'mask');
     this.tool = tool;
     if (tool !== 'upright') this.uprightSel = null;
+    if (tool !== 'heal') this.spotSel = null;
     if (this.wholeView) {
       this.before = false;
       this.setZoom(false);
@@ -2485,6 +2505,84 @@ export class Editor {
   // ---- Guided Upright
 
   /** The selected guide (Delete removes it). */
+  // ---- Spot removal (Q) -----------------------------------------------------------------------
+
+  /** The spot selected in the Heal tool (its id). */
+  spotSel = $state<string | null>(null);
+  /** What a new spot gets: the Heal panel's settings while no spot is selected. */
+  spotDefaults = $state({ mode: SPOT_DEFAULTS.mode, r: SPOT_DEFAULTS.r, feather: SPOT_DEFAULTS.feather, opacity: SPOT_DEFAULTS.opacity, pupil: SPOT_DEFAULTS.pupil, darken: SPOT_DEFAULTS.darken });
+
+  get spots(): Spot[] {
+    return this.recipe.spots ?? [];
+  }
+
+  get selectedSpot(): Spot | null {
+    return this.spots.find((s) => s.id === this.spotSel) ?? null;
+  }
+
+  private setSpots(spots: Spot[], commit: boolean, label: string): void {
+    if (spots.length) this.recipe.spots = spots;
+    else delete this.recipe.spots;
+    this.changed(commit, label);
+  }
+
+  /** A new spot at (x, y) in the mask frame, its source picked from the photo nearby. */
+  addSpot(x: number, y: number): void {
+    if (this.readOnlyGuard() || !this.renderer) return;
+    if (this.spots.length >= MAX_SPOTS) {
+      this.notice = `Up to ${MAX_SPOTS} spots.`;
+      return;
+    }
+    const d = this.spotDefaults;
+    const [sx, sy] = spotHasSource(d.mode) ? this.renderer.suggestSpotSource(x, y, d.r, $state.snapshot(this.recipe) as Recipe) : [x, y];
+    const s = newSpot(x, y, sx, sy, d);
+    this.setSpots([...this.spots, s], true, `${SPOT_MODE_LABELS[d.mode]}: Add Spot`);
+    this.spotSel = s.id;
+  }
+
+  /** Moves or changes a spot; live while dragging (commit when the drag ends). */
+  updateSpot(id: string, patch: Partial<Omit<Spot, 'id'>>, commit: boolean, label = 'Spot Removal: Change Spot'): void {
+    if (this.readOnlyGuard()) return;
+    const spots = this.spots.map((s) => {
+      if (s.id !== id) return s;
+      // From Remove or Red Eye to Heal or Clone: the spot needs a source now.
+      const from = !spotHasSource(s.mode) && patch.mode && spotHasSource(patch.mode) && this.renderer ? this.renderer.suggestSpotSource(s.x, s.y, s.r, $state.snapshot(this.recipe) as Recipe) : null;
+      return normalizeSpot({ ...s, ...(from ? { sx: from[0], sy: from[1] } : {}), ...patch }) ?? s;
+    });
+    this.setSpots(spots, commit, label);
+    const s = spots.find((x) => x.id === id);
+    if (s && (['mode', 'r', 'feather', 'opacity', 'pupil', 'darken'] as const).some((k) => patch[k] !== undefined))
+      this.spotDefaults = { mode: s.mode, r: s.r, feather: s.feather, opacity: s.opacity, pupil: s.pupil ?? this.spotDefaults.pupil, darken: s.darken ?? this.spotDefaults.darken };
+  }
+
+  /** The Heal panel's settings: on the selected spot, else for the next new one. */
+  setSpotSetting(patch: Partial<Pick<Spot, 'mode' | 'r' | 'feather' | 'opacity' | 'pupil' | 'darken'>>, commit: boolean): void {
+    const sel = this.selectedSpot;
+    if (sel) this.updateSpot(sel.id, patch, commit, patch.mode ? `Spot Removal: ${SPOT_MODE_LABELS[patch.mode]}` : 'Spot Removal: Change Spot');
+    else this.spotDefaults = { ...this.spotDefaults, ...patch };
+  }
+
+  /** Picks a new source for the selected spot (the next best place around it). */
+  newSpotSource(): void {
+    const s = this.selectedSpot;
+    if (!s || !spotHasSource(s.mode) || !this.renderer || this.readOnlyGuard()) return;
+    // The photo as decoded decides (spots are healed only on the way to the screen); not the same place again.
+    const [sx, sy] = this.renderer.suggestSpotSource(s.x, s.y, s.r, $state.snapshot(this.recipe) as Recipe, [s.sx, s.sy]);
+    this.updateSpot(s.id, { sx, sy }, true, 'Spot Removal: New Source');
+  }
+
+  removeSpot(id: string): void {
+    if (this.readOnlyGuard() || !this.spots.some((s) => s.id === id)) return;
+    this.setSpots(this.spots.filter((s) => s.id !== id), true, 'Spot Removal: Remove Spot');
+    if (this.spotSel === id) this.spotSel = null;
+  }
+
+  clearSpots(): void {
+    if (this.readOnlyGuard() || !this.spots.length) return;
+    this.setSpots([], true, 'Spot Removal: Clear All');
+    this.spotSel = null;
+  }
+
   uprightSel = $state<number | null>(null);
 
   /** Guided Upright's guides, [x0, y0, x1, y1] in the mask frame. */
@@ -2811,6 +2909,7 @@ export class Editor {
     const lutMissing = renderer.creativeLutMissing(recipe);
     // AI masks are computed in the background: the export needs every one of them.
     await this.ai.ready(recipe);
+    await this.fills.ready(recipe);
     recipe.app = APP_ID;
     recipe.decoder = { name: session.decoder.name, version: session.decoder.version, demosaic: session.decoder.demosaic };
     step('render');
@@ -3166,6 +3265,7 @@ export class Editor {
       if (stale()) return;
       const recipe = cloneRecipe($state.snapshot(this.recipe) as Recipe);
       await this.ai.ready(recipe);
+    await this.fills.ready(recipe);
       if (stale()) return;
       const { width: W, height: H } = renderer.exportSize(recipe);
       const p = Math.min(PATCH, W, H);

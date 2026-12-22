@@ -49,6 +49,8 @@
   import CopyMenu from './lib/ui/CopyMenu.svelte';
   import UpscaleOverlay from './lib/ui/UpscaleOverlay.svelte';
   import UprightOverlay from './lib/ui/UprightOverlay.svelte';
+  import HealOverlay from './lib/ui/HealOverlay.svelte';
+  import HealPanel from './lib/ui/HealPanel.svelte';
   import UpscalePanel from './lib/ui/UpscalePanel.svelte';
   import MaskOverlay from './lib/ui/MaskOverlay.svelte';
   import MaskPanel from './lib/ui/MaskPanel.svelte';
@@ -120,16 +122,17 @@
   const shortQuery = new MediaQuery('(max-height: 499px)');
 
   // Split and stacked layouts: the panel's tabs. Presets holds what the desktop's left column has.
-  type Tab = 'edit' | 'crop' | 'mask' | 'presets';
+  type Tab = 'edit' | 'crop' | 'heal' | 'mask' | 'presets';
   const TABS: { id: Tab; label: string; edits?: boolean }[] = [
     { id: 'edit', label: 'Edit' },
     { id: 'crop', label: 'Crop', edits: true },
+    { id: 'heal', label: 'Heal', edits: true },
     { id: 'mask', label: 'Masks', edits: true },
     { id: 'presets', label: 'Presets' },
   ];
   let presetsTab = $state(false);
-  // Crop and masking (also from the keyboard) show their own panel.
-  const tab = $derived<Tab>(editor.tool === 'crop' ? 'crop' : editor.tool === 'mask' ? 'mask' : presetsTab ? 'presets' : 'edit');
+  // Crop, spot removal and masking (also from the keyboard) show their own panel.
+  const tab = $derived<Tab>(editor.tool === 'crop' || editor.tool === 'heal' || editor.tool === 'mask' ? editor.tool : presetsTab ? 'presets' : 'edit');
   // Stacked layout: the panel folds away to give the photo the screen.
   let panelFolded = $state(false);
   let menuOpen = $state(false);
@@ -137,9 +140,9 @@
   function selectTab(t: Tab) {
     panelFolded = false;
     presetsTab = t === 'presets';
-    const tool = t === 'crop' ? 'crop' : t === 'mask' ? 'mask' : 'edit';
+    const tool = t === 'crop' || t === 'heal' || t === 'mask' ? t : 'edit';
     // The white balance picker and the targeted adjustment are part of Edit.
-    if (tool === 'edit' ? editor.tool === 'crop' || editor.tool === 'mask' || editor.tool === 'upright' : editor.tool !== tool) editor.setTool(tool);
+    if (tool === 'edit' ? editor.tool === 'crop' || editor.tool === 'mask' || editor.tool === 'upright' || editor.tool === 'heal' : editor.tool !== tool) editor.setTool(tool);
   }
 
   function fromMenu(action: () => void) {
@@ -284,14 +287,14 @@
 
   /**
    * "Delete others" in the stack window trashed this photo: go on with the shot that was kept, in
-   * this page (the other photos' drafts stay), or back to Immich when it has no RAW.
+   * this page (the other photos' drafts stay), or back to Immich when it has nothing to edit.
    */
   function afterCurrentDeleted(kept: StackFrame) {
     editor.discardDraft();
-    if (kept.raw) {
+    if (kept.source) {
       // In place of the trashed photo in the browser's history.
-      history.replaceState(null, '', editor.urlFor(kept.raw.id));
-      void editor.switchPhoto(kept.raw.id, 'none');
+      history.replaceState(null, '', editor.urlFor(kept.source.id));
+      void editor.switchPhoto(kept.source.id, 'none');
       return;
     }
     const gone = editor.asset?.id;
@@ -377,6 +380,22 @@
         editor.removeUprightGuide(editor.uprightSel);
       }
     } else if (e.key === 'Enter' && editor.tool === 'upright') {
+      editor.setTool('edit');
+    } else if (key === 'q') {
+      editor.setTool(editor.tool === 'heal' ? 'edit' : 'heal');
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && editor.tool === 'heal' && !onRange) {
+      if (editor.spotSel) {
+        e.preventDefault();
+        editor.removeSpot(editor.spotSel);
+      }
+    } else if ((e.key === '[' || e.key === ']') && editor.tool === 'heal') {
+      // Size, in steps that feel even at every size.
+      const r = (editor.selectedSpot ?? editor.spotDefaults).r;
+      editor.setSpotSetting({ r: e.key === ']' ? r * 1.15 : r / 1.15 }, true);
+    } else if (e.key === '/' && editor.tool === 'heal') {
+      e.preventDefault();
+      editor.newSpotSource();
+    } else if (e.key === 'Enter' && editor.tool === 'heal') {
       editor.setTool('edit');
     } else if (key === 'w' && e.shiftKey) {
       editor.setTool(editor.tool === 'mask' ? 'edit' : 'mask');
@@ -603,6 +622,15 @@
       editor.pickWhiteBalance(x, y);
       return;
     }
+    // Spot removal: a tap (or click) adds a spot. Only on the way up, so that a pan or a pinch, which
+    // also starts with a finger down, adds none; and no double-tap zoom, which would follow two spots.
+    if (editor.tool === 'heal') {
+      if (!editor.before) {
+        const p = editor.viewToMask(x, y);
+        if (p) editor.addSpot(p[0], p[1]);
+      }
+      return;
+    }
     // Double-click / double-tap toggles 100 % zoom at that point.
     const now = performance.now();
     if (now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
@@ -699,6 +727,9 @@
       </button>
       <button class:active={editor.before} onclick={() => editor.toggleBefore()} disabled={editor.status !== 'ready'} title="Before / after (\)">Before</button>
       <button class:active={editor.tool === 'crop'} onclick={() => editor.setTool(editor.tool === 'crop' ? 'edit' : 'crop')} disabled={editor.status !== 'ready' || editor.readOnly} title="Crop & straighten (R)">Crop</button>
+      <button class:active={editor.tool === 'heal'} onclick={() => editor.setTool(editor.tool === 'heal' ? 'edit' : 'heal')} disabled={editor.status !== 'ready' || editor.readOnly} title="Spot removal: heal or clone spots, dust and small distractions (Q)">
+        Heal{editor.spots.length ? ` (${editor.spots.length})` : ''}
+      </button>
       <button class:active={editor.tool === 'mask'} onclick={() => editor.setTool(editor.tool === 'mask' ? 'edit' : 'mask')} disabled={editor.status !== 'ready' || editor.readOnly} title="Masking: local adjustments with gradients and ranges (Shift+W)">
         Masks{editor.recipe.masks.length ? ` (${editor.recipe.masks.length})` : ''}
       </button>
@@ -784,6 +815,9 @@
         {/if}
         {#if editor.tool === 'mask' && editor.status === 'ready' && !editor.before}
           <MaskOverlay width={display.w} height={display.h} />
+        {/if}
+        {#if editor.tool === 'heal' && editor.status === 'ready' && !editor.before}
+          <HealOverlay width={display.w} height={display.h} />
         {/if}
         {#if editor.tool === 'upscale' && editor.status === 'ready' && !editor.before}
           <UpscaleOverlay width={display.w} height={display.h} />
@@ -942,7 +976,7 @@
       <nav class="tabs" aria-label="Panels">
         {#each TABS as t (t.id)}
           <button class:active={tab === t.id} aria-pressed={tab === t.id} disabled={editor.status !== 'ready' || (t.edits && editor.readOnly)} onclick={() => selectTab(t.id)}>
-            {t.label}{t.id === 'mask' && editor.recipe.masks.length ? ` (${editor.recipe.masks.length})` : ''}
+            {t.label}{t.id === 'mask' && editor.recipe.masks.length ? ` (${editor.recipe.masks.length})` : t.id === 'heal' && editor.spots.length ? ` (${editor.spots.length})` : ''}
           </button>
         {/each}
         {#if layout === 'stacked'}
@@ -970,6 +1004,8 @@
             <CropPanel />
           {:else if editor.tool === 'mask'}
             <MaskPanel />
+          {:else if editor.tool === 'heal'}
+            <HealPanel />
           {:else}
             <BasicPanel />
             <ToneCurvePanel />
@@ -988,6 +1024,7 @@
             <div><kbd>J</kbd> clipping</div>
             <div><kbd>R</kbd> crop</div>
             <div><kbd>⇧</kbd>+<kbd>T</kbd> guided upright</div>
+            <div><kbd>Q</kbd> spot removal</div>
             <div><kbd>W</kbd> WB picker</div>
             <div><kbd>Z</kbd> / double-click: 1:1</div>
             <div><kbd>Ctrl</kbd>+wheel: zoom</div>

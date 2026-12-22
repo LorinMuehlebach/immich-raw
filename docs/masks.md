@@ -17,15 +17,15 @@ Masks apply exposure, contrast, colour, sharpness and the other local sliders to
 - **Color range:** click a colour in the photo, Shift+click to add another.
 - **Luminance range:** the bright or dark parts, with "Range from", "Range to" and Smoothness.
 
-![A linear gradient over the sky, with the red overlay](images/masks/linear.jpg)
+![A linear gradient over the square, with the red overlay](images/masks/linear.jpg)
 
-![A radial gradient around the house](images/masks/radial.jpg)
+![A radial gradient around the arch](images/masks/radial.jpg)
 
 ![Painting a mask with the brush](images/masks/brush.jpg)
 
-![A polygon around the solar panels](images/masks/polygon.jpg)
+![A polygon around the passage under the arch](images/masks/polygon.jpg)
 
-![A colour range: the red roof](images/masks/color-range.jpg)
+![A colour range: the orange wall](images/masks/color-range.jpg)
 
 ## AI masks
 
@@ -39,7 +39,8 @@ AI finds the part of the photo for you:
 - **Depth Range:** what is near, far or in between. The AI judges depth from the picture (0 is the
   nearest part of the photo, 100 the farthest); **Near** and **Far** choose the range and
   **Smoothness** how softly it fades out beyond it. Its model is 27 MB. Lightroom's Depth Range
-  masks (from iPhone portrait photos) are not imported.
+  masks (from iPhone portrait photos) are imported with their range; the AI's depth can differ a
+  little from the phone's.
 
 The first use of each kind takes a while, because its model has to be downloaded first (see
 [below](#how-ai-masks-work)). After that a mask takes about 5 to 20 seconds per photo depending on
@@ -49,7 +50,7 @@ the computer, a few seconds with WebGPU, and it is remembered for the photo.
 
 ![AI mask: Landscape, with water picked](images/masks/ai-landscape.jpg)
 
-![AI mask: Objects, from a box around the ferry](images/masks/ai-objects.jpg)
+![AI mask: Objects, from a box around the lighthouse](images/masks/ai-objects.jpg)
 
 ![The People picker: everyone or one person, and which parts](images/masks/ai-people.jpg)
 

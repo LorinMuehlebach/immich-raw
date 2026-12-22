@@ -4,6 +4,7 @@
 import { getAssetInfo, getAssetMetadata, type AssetResponseDto } from '@immich/sdk';
 import { APP_ID, type Recipe } from '@immich-raw/recipe';
 import type { RawRenderer, RawStep } from '../export/raw-render.ts';
+import { fallbackWarning, type PreviewFallback } from '../image-open.ts';
 import { finishExport, outputColor } from '../export/output.ts';
 import { copiesIn, storedEdit } from '../immich/copies.ts';
 import { saveRender, type SaveStep } from '../immich/save.ts';
@@ -94,11 +95,13 @@ async function savePhoto(draft: Draft, raw: AssetResponseDto, o: SavePhotoOption
   };
   const input = !stored && draft.patch ? (defaults: Recipe) => make(withDraft(defaults, draft)) : make(recipe);
   let decoder: Recipe['decoder'];
-  const image = await o.raws.render(raw, input, (s, f) => step(s, f ?? 0), outputColor(o.preset, true), (d) => (decoder = d));
+  let fallback: PreviewFallback | null = null;
+  const image = await o.raws.render(raw, input, (s, f) => step(s, f ?? 0), outputColor(o.preset, true), (d) => (decoder = d), (f) => (fallback = f));
   recipe.decoder = decoder;
   recipe.app = APP_ID;
   const file = await finishExport(image, raw, o.preset, { copyright: o.copyright, owner: raw.owner?.name ?? o.fallbackOwner, forImmich: true, logo: null, onStep: (s) => step(s) });
   const warnings: string[] = [];
+  if (fallback) warnings.push(fallbackWarning(fallback));
   await saveRender({
     raw,
     recipe,

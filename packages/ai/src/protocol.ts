@@ -12,6 +12,8 @@ export type Request =
   | { type: 'missing'; id: number; models: ModelId[] }
   /** AI Upscale of an RGBA image; `side`: input tile size (null: the best for the backend). */
   | { type: 'upscale'; id: number; style: UpscaleStyle; scale: UpscaleScale; side: number | null; width: number; height: number; data: ArrayBuffer }
+  /** Fills the holes of an RGBA image (`mask`: one byte per pixel, 255 = keep, 0 = fill). */
+  | { type: 'inpaint'; id: number; width: number; height: number; data: ArrayBuffer; mask: ArrayBuffer }
   /** Stops request `id` (an upscale) before its next tile. */
   | { type: 'cancel'; id: number }
   | { type: 'backend'; id: number };

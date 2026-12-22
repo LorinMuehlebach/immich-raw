@@ -25,6 +25,13 @@ describe('third-party notices', () => {
     expect(deps.filter((name) => !notices.includes(name))).toEqual([]);
   });
 
+  it('ship no HEVC decoder: libheif is only downloaded where the deployment enables it', () => {
+    expect(runtimeDependencies()).not.toContain('libheif-js');
+    expect(read('apps/editor/vite.config.ts')).not.toMatch(/libheif-js|libheif-wasm/);
+    expect(notices).toContain('immich-raw contains no HEVC decoder.');
+    expect(notices).not.toContain('licenses/libheif');
+  });
+
   it('point to how the shipped LibRaw is built (LGPL)', () => {
     expect(notices).toContain('packages/libraw/build');
     expect(notices).toContain('no-pthreads.patch');

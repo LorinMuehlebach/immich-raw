@@ -4,6 +4,7 @@
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "dependencies": {
-    "@immich-raw/libraw": "*"
+    "@immich-raw/libraw": "*",
+    "@noble/hashes": "2.4.0"
   }
 }

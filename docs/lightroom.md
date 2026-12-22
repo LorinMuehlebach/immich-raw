@@ -41,11 +41,14 @@ Lightroom, the Lightroom settings stay.
     photo.
   - AI Objects and one person's parts can't be told apart in the file: objects are skipped, and a
     part of one person applies to everyone.
+  - Depth Range masks keep their range and Smoothness. Lightroom reads the depth the phone
+    recorded, the editor judges it from the picture, so the range may need a nudge; the notes say
+    so.
   - Lightroom has no edge settings, so imported masks start without them ([Masks](masks.md)).
 
 Left out (the banner counts them as not supported):
-- spot removal, healing and red eye;
-- Depth Range masks;
+- spot removal and red eye (the editor's own [Heal, Clone, Remove (AI) and Red
+  Eye](editing.md#spot-removal) work on new spots);
 - settings from Lightroom's process versions before 2012;
 - the crop of a mirrored photo;
 - any other setting the editor has no equivalent for. The notes name the panels they come from.

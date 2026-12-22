@@ -350,6 +350,19 @@ function colorFromRange(r: XmpStruct, frame: Frame | null, notes: string[]): Bui
   return { comp: { ...base('color'), kind: 'color', samples: samples.slice(0, MAX_COLOR_SAMPLES), refine: clamp(Math.round(refine), 0, 100) } };
 }
 
+/**
+ * Depth range: DepthMin / DepthMax (0 near .. 1 far) and its Smoothness (DepthFeather), all
+ * 0..1, like the Lightroom 7-10 luminance range. Lightroom reads the depth the phone recorded;
+ * the editor judges it from the picture with its AI, so the range may need a nudge.
+ */
+function depthFromRange(r: XmpStruct, notes: string[]): Built {
+  const lo = clamp(num(r, 'DepthMin', 0), 0, 1) * 100;
+  const hi = clamp(num(r, 'DepthMax', 1), 0, 1) * 100;
+  const feather = num(r, 'DepthFeather');
+  notes.push('Depth Range uses the depth the AI sees in the photo, not the phone\'s depth map');
+  return { comp: newAiComponent('depth', 'add', { range: [Math.min(lo, hi), Math.max(lo, hi)], ...(Number.isFinite(feather) ? { smooth: clamp(feather, 0, 1) * 100 } : {}) }) };
+}
+
 function rangeComponent(r: XmpStruct, frame: Frame | null, notes: string[]): Built | null {
   switch (num(r, 'Type', 0)) {
     case 0:
@@ -359,7 +372,7 @@ function rangeComponent(r: XmpStruct, frame: Frame | null, notes: string[]): Bui
     case 2:
       return luminanceFromRange(r);
     case 3:
-      return { skip: 'Depth Range' };
+      return depthFromRange(r, notes);
     default:
       return { skip: 'Range Mask' };
   }

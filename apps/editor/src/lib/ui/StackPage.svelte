@@ -42,8 +42,8 @@
     }
   });
 
-  function openInEditor(rawId: string) {
-    location.assign(editorUrl(import.meta.env.BASE_URL, rawId, ctx, backUrl));
+  function openInEditor(id: string) {
+    location.assign(editorUrl(import.meta.env.BASE_URL, id, ctx, backUrl));
   }
 
   /** Back to Immich, on the kept shot when the photo the page was opened on is in the trash now. */

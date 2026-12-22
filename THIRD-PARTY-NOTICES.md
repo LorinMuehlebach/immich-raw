@@ -41,7 +41,7 @@ This software is based in part on the work of the Independent JPEG Group.
 
 ## AI models (downloaded at run time, not shipped)
 
-AI masks and AI Upscale download these models from their public hosts the first time they are
+AI masks, AI Upscale, Denoise and Remove (AI) download these models from their public hosts the first time they are
 needed (after asking) and keep them in the browser. They are not part of immich-raw or its image.
 
 | Model | Used for | Licence | Source |
@@ -53,8 +53,24 @@ needed (after asking) and keep them in the browser. They are not part of immich-
 | Depth Anything V2 Small, int8 | Depth Range | Apache-2.0 | https://huggingface.co/onnx-community/depth-anything-v2-small (ONNX export of https://huggingface.co/depth-anything/Depth-Anything-V2-Small) |
 | MediaPipe Selfie Multiclass 256 x 256 | People: hair, skin, clothes | Apache-2.0 | https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter |
 | MediaPipe Face Landmarker | People: eyes, brows, lips, teeth | Apache-2.0 | https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker |
+| MI-GAN, Places2, pipeline v2 | Spot Removal: Remove (AI) | MIT | https://huggingface.co/andraniksargsyan/migan (ONNX export of https://github.com/Picsart-AI-Research/MI-GAN) |
 | Real-ESRGAN general x4v3 (SRVGGNetCompact) | AI Upscale, Sharp | BSD-3-Clause | https://huggingface.co/jonathanst29/tinier-upscale-models (ONNX export of https://github.com/xinntao/Real-ESRGAN) |
 | RealPLKSR 2x and 4x, MSSIM pretrain | AI Upscale, Natural | MIT (weights); ONNX packaging GPL-3.0-or-later | https://huggingface.co/darktable-org/upscale-realplksr-onnx (weights from https://github.com/dslisleedh/PLKSR) |
+
+## HEIC decoder (downloaded at run time, not shipped; only where enabled)
+
+immich-raw contains no HEVC decoder. HEIC photos are decoded by the device's own HEVC decoder,
+through the browser (WebCodecs). Only where the deployment sets `HEIC_DECODER=libheif`
+([deploy/README.md](deploy/README.md)), browsers without one download libheif-js from `LIBHEIF_URL`
+(default: jsDelivr) the first time they need it, and run it only if its SHA-256 matches. HEVC is
+covered by patents in many countries; whoever enables this decides whether that is allowed where
+they are.
+
+| Component | Version | Licence | Source |
+|---|---|---|---|
+| libheif-js (libheif and libde265 built for WebAssembly) | 1.23.5 | LGPL-3.0 | https://github.com/catdad-experiments/libheif-js, built by https://github.com/catdad-experiments/libheif-emscripten/releases/tag/v1.23.5 |
+| libheif | 1.23.5 | LGPL-3.0 | https://github.com/strukturag/libheif/tree/v1.23.5 |
+| libde265 (HEVC decoder) | 1.0.15 | LGPL-3.0 | https://github.com/strukturag/libde265/tree/v1.0.15 |
 
 ## Fujifilm film looks (downloaded at run time, not shipped)
 
