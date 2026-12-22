@@ -165,4 +165,12 @@ editor offers to apply its settings, masks included.
 
 On a computer, the editor lists its shortcuts at the bottom of the right-hand panel.
 
+Going back to Immich uses Lightroom's keys:
+- **G** (Lightroom's Library grid) opens the Immich page you came from without the photo: the
+  timeline, the album, the person or the search, scrolled to the photo.
+- **E** (Lightroom's Loupe) opens the photo itself in Immich, like the **Back to Immich** button.
+- Both work from any tool, zoom or Compare, and while a photo is still opening. Esc goes back too,
+  but first closes what is open (a mask being drawn, a tool, the 1:1 zoom, Compare, a selection).
+- With drafts, they ask first whether to save them.
+
 ![The shortcut list](images/workflow/shortcuts.jpg)
