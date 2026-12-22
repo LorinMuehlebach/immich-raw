@@ -20,7 +20,7 @@ import { isRawFilename } from '@immich-raw/inject/raw';
 import { estimateLateralCA, findCamera, lensDisplayName, searchLenses, type LensCorrection, type LensQuery, type LensfunDb } from '@immich-raw/lens';
 import { dngLensFor, lensQueryFor, loadLensDb, pickLensProfile } from '../lens-profile.ts';
 import { notRawExplanation, openImageSession, previewExplanation } from '../image-open.ts';
-import { isSafeReturnPath } from '@immich-raw/inject/routes';
+import { gridPath, isSafeReturnPath } from '@immich-raw/inject/routes';
 import { crsToPatch, isLightroomSidecar, parseXmp } from '@immich-raw/xmp';
 import {
   NO_LENS,
@@ -3574,6 +3574,16 @@ export class Editor {
       }
     }
     return path;
+  }
+
+  /**
+   * Immich's grid the photo was opened from (timeline, album, person, search…), scrolled to it:
+   * G, Lightroom's Library grid. backUrl is the photo itself (E, Lightroom's Loupe).
+   */
+  gridUrl(): string {
+    const renderId = this.recipe.render?.assetId;
+    const rawId = this.asset?.id ?? null;
+    return gridPath(this.backUrl(), rawId && renderId && this.asset?.stack?.primaryAssetId !== rawId ? renderId : rawId);
   }
 
   /** Keeps the editor's own address in step after a save: its way back names the new render. */

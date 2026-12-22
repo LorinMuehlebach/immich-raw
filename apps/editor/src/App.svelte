@@ -241,6 +241,11 @@
     void leave(() => editor.backUrl());
   }
 
+  /** Back to the Immich grid the photo was opened from, scrolled to it. */
+  function goToGrid() {
+    void leave(() => editor.gridUrl());
+  }
+
   async function leaveSaving() {
     const l = leaving;
     leaving = null;
@@ -357,6 +362,11 @@
       void editor.newVirtualCopy();
     } else if (mod || e.altKey) {
       return;
+    } else if ((key === 'g' || key === 'e') && !e.shiftKey) {
+      // Lightroom's G (Library grid) and E (Loupe): straight back to Immich, to the grid or to the
+      // photo, whatever tool or zoom is on.
+      if (key === 'g') goToGrid();
+      else goBack();
     } else if (key === 't' && e.shiftKey) {
       editor.setTool(editor.tool === 'upright' ? 'edit' : 'upright');
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && editor.tool === 'upright' && !onRange) {
@@ -450,8 +460,10 @@
       e.preventDefault();
       const id = e.key === 'ArrowUp' ? neighbours.prevStack : neighbours.nextStack;
       if (id) openAsset(id);
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'Escape' || (e.key.toLowerCase() === 'e' && !e.shiftKey)) {
       goBack();
+    } else if (e.key.toLowerCase() === 'g' && !e.shiftKey) {
+      goToGrid();
     }
   }
 
@@ -643,7 +655,7 @@
 
 <div class="app {layout}" class:folded={layout === 'stacked' && panelFolded}>
   <header class="top">
-    <button class="icon back" onclick={goBack} title="Back to Immich (Esc)" aria-label="Back to Immich">
+    <button class="icon back" onclick={goBack} title="Back to Immich (E)" aria-label="Back to Immich">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z" /></svg>
     </button>
     <div class="title">
@@ -998,6 +1010,7 @@
             <CameraPanel />
           {/if}
           <div class="keys">
+            <div><kbd>G</kbd> Immich grid, <kbd>E</kbd> Immich photo</div>
             <div><kbd>\</kbd> before/after</div>
             <div><kbd>J</kbd> clipping</div>
             <div><kbd>R</kbd> crop</div>

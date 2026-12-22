@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editorUrl, isExcludedPath, isSafeReturnPath, pageContext, parseViewerRoute, stackPageUrl } from './routes.ts';
+import { editorUrl, gridPath, isExcludedPath, isSafeReturnPath, pageContext, parseViewerRoute, stackPageUrl } from './routes.ts';
 
 const A = '06d70775-6b65-4af4-8cfc-60a93afa9c3d';
 const B = 'a95b288d-caf0-49ac-a428-a47db8e05d4a';
@@ -102,5 +102,26 @@ describe('pageContext', () => {
     expect(isExcludedPath('/share/abc')).toBe(true);
     expect(isExcludedPath('/trash')).toBe(true);
     expect(isExcludedPath('/photos')).toBe(false);
+  });
+});
+
+describe('gridPath', () => {
+  const A = '11111111-2222-3333-4444-555555555555';
+  const B = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  it('takes the timeline viewer to the timeline, scrolled to the photo', () => {
+    expect(gridPath(`/photos/${A}`)).toBe(`/photos?at=${A}`);
+  });
+  it('takes an album, person or favourites viewer to its grid', () => {
+    expect(gridPath(`/albums/${B}/photos/${A}`)).toBe(`/albums/${B}?at=${A}`);
+    expect(gridPath(`/people/${B}/photos/${A}`)).toBe(`/people/${B}?at=${A}`);
+    expect(gridPath(`/favorites/photos/${A}`)).toBe(`/favorites?at=${A}`);
+  });
+  it('keeps the query (a search) and replaces an old scroll target', () => {
+    expect(gridPath(`/search/photos/${A}?query=%7B%22rating%22%3A5%7D&at=${B}`)).toBe(`/search?query=%7B%22rating%22%3A5%7D&at=${A}`);
+  });
+  it('scrolls to the given photo when the path names none', () => {
+    expect(gridPath('/photos', A)).toBe(`/photos?at=${A}`);
+    expect(gridPath(`/albums/${B}`, A)).toBe(`/albums/${B}?at=${A}`);
+    expect(gridPath('/photos')).toBe('/photos');
   });
 });
