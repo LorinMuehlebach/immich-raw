@@ -293,10 +293,14 @@ const HDR_SAVE_LABEL: Record<HdrSaveStep, string> = {
 /** Long edge of the navigator, CSS pixels (App.svelte draws it at most this big). */
 export const NAVIGATOR_SIZE = 200;
 
-/** The last fitted render, small, opaque inside the photo and clear outside it (see scopeImage). */
+/**
+ * The last fitted render, small, opaque inside the photo and clear outside it (see scopeImage).
+ * Read at twice the size it shows at: scopeImage takes one sample per pixel, which shimmers at
+ * this much reduction; the browser's smooth scaling of the canvas evens it out.
+ */
 function navigatorImage(r: Renderer, frame: { width: number; height: number }, dpr: number): ImageData | null {
   const aspect = frame.width / frame.height;
-  const img = r.scopeImage(Math.round(NAVIGATOR_SIZE * dpr * Math.min(1, aspect)), 'navigator');
+  const img = r.scopeImage(Math.round(NAVIGATOR_SIZE * dpr * 2 * Math.min(1, aspect)), 'navigator');
   if (!img) return null;
   const out = new ImageData(img.width, img.height);
   out.data.set(img.data);
