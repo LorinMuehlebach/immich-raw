@@ -14,7 +14,8 @@ Tools around the edit: seeing it, going back, reusing it and moving between phot
   The choice is kept in the browser.
 - **Before/after:** `\` or **Before** in the header.
 - **Zoom:** double-click the photo or Z for 100 %; Ctrl + mouse wheel, or pinch on a trackpad, for
-  free zoom up to 800 %.
+  free zoom up to 800 %. While zoomed in, the **navigator** at the bottom right shows the whole
+  photo with the part on screen outlined. Click it to go to that spot, or drag the outline to pan.
 
 ![Before/after](images/workflow/before-after.jpg)
 

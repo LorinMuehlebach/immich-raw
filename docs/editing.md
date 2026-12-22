@@ -9,6 +9,11 @@ Profile, white balance (as shot, presets, custom, or the picker: W, then click s
 in the photo), exposure, contrast, highlights, shadows, whites, blacks, texture, clarity, dehaze,
 vibrance and saturation.
 
+**Auto** next to WB (Ctrl+Shift+U) sets Temp and Tint so the grey things in the photo come out
+grey: walls, stone, clouds, a grey shirt. It goes by surfaces with some texture, so a big blue sky,
+calm water or a lawn don't turn grey. It stays near the camera's own white balance when the photo
+has little grey in it. It is one step in History, and WB shows Custom afterwards.
+
 **Auto tone (Ctrl+U)** sets exposure, contrast, highlights, shadows, whites and blacks for the
 photo. Shift+double-click a slider name to set only that slider. The gear next to Auto sets how it
 behaves.

@@ -14,7 +14,7 @@
   import type { CullInfo } from './lib/immich/culler.ts';
   import type { StackFrame } from './lib/immich/stack-view.ts';
   import { PresetStore } from './lib/state/presets.ts';
-  import { editor } from './lib/state/editor.svelte.ts';
+  import { editor, NAVIGATOR_SIZE } from './lib/state/editor.svelte.ts';
   import { notRawExplanation, notRawTag } from './lib/image-open.ts';
   import { VIEW_PAD, wheelFactor } from './lib/state/zoom.ts';
   import AiDownloadDialog from './lib/ui/AiDownloadDialog.svelte';
@@ -35,6 +35,7 @@
   import CompareView from './lib/ui/CompareView.svelte';
   import LeaveDialog from './lib/ui/LeaveDialog.svelte';
   import CropOverlay from './lib/ui/CropOverlay.svelte';
+  import Navigator from './lib/ui/Navigator.svelte';
   import CropPanel from './lib/ui/CropPanel.svelte';
   import DetailPanel from './lib/ui/DetailPanel.svelte';
   import DngPanel from './lib/ui/DngPanel.svelte';
@@ -347,6 +348,10 @@
     } else if (mod && !e.shiftKey && !e.altKey && key === 'u') {
       e.preventDefault();
       editor.autoTone();
+    } else if (mod && e.shiftKey && !e.altKey && key === 'u') {
+      // Lightroom's Auto White Balance.
+      e.preventDefault();
+      editor.autoWhiteBalance();
     } else if (mod && e.key === '[') {
       e.preventDefault();
       editor.rotate90(-1);
@@ -799,6 +804,10 @@
         {/if}
         {#if editor.maskView !== 'none'}<div class="badge right">{editor.maskView === 'sharpenMask' ? 'Sharpening mask' : editor.maskView === 'highlights' ? 'Highlight clipping' : 'Shadow clipping'}</div>{/if}
       </div>
+      {#if zoomed && editor.status === 'ready'}
+        <!-- Where the zoomed view is in the photo; small stages get a smaller one. -->
+        <Navigator maxSize={Math.round(Math.min(NAVIGATOR_SIZE, stageW * 0.3, stageH * 0.3))} />
+      {/if}
 
       {#if editor.status === 'loading'}
         <div class="center-msg">
@@ -993,6 +1002,7 @@
             <div><kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>C</kbd>/<kbd>V</kbd> copy/paste</div>
             <div><kbd>Alt</kbd>-drag: clipping</div>
             <div><kbd>Ctrl</kbd>+<kbd>U</kbd> auto tone</div>
+            <div><kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>U</kbd> auto white balance</div>
             <div><kbd>⇧</kbd>+<kbd>W</kbd> masking</div>
             <div><kbd>M</kbd> / <kbd>⇧</kbd>+<kbd>M</kbd> gradients</div>
             <div><kbd>K</kbd> brush, <kbd>[</kbd> <kbd>]</kbd> size</div>

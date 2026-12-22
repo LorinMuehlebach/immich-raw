@@ -32,6 +32,7 @@ import {
   autoTone,
   bandWeights,
   normalizeAutoParams,
+  autoWhiteBalance,
   cameraInfo,
   displayHue,
   cropToView,
@@ -148,7 +149,7 @@ import { captureDate } from '../export/metadata.ts';
 import { finishExport, outputColor, type ExportFile } from '../export/output.ts';
 import { parseContext } from '../immich/context.ts';
 import { newId } from '../id.ts';
-import { clampZoom, panBy, viewScale, zoomAnchored, zoomTo, type Frame, type ZoomState } from './zoom.ts';
+import { clampZoom, panBy, viewScale, visibleRect, zoomAnchored, zoomTo, type Frame, type ZoomState } from './zoom.ts';
 import { AiMasks } from './ai-masks.svelte.ts';
 import { MaskEditor, READ_ONLY_NOTICE, initialMaskUi, type MaskUi } from './mask-editor.ts';
 import { aiClient, aiConsent, imageToMask } from '../ai.svelte.ts';
@@ -289,6 +290,20 @@ const HDR_SAVE_LABEL: Record<HdrSaveStep, string> = {
  * HDR at the amount Auto picks for the photo, then Auto tone on top (one step, as Auto does).
  * Measured with `r`, which must show the photo the recipe is for.
  */
+/** Long edge of the navigator, CSS pixels (App.svelte draws it at most this big). */
+export const NAVIGATOR_SIZE = 200;
+
+/** The last fitted render, small, opaque inside the photo and clear outside it (see scopeImage). */
+function navigatorImage(r: Renderer, frame: { width: number; height: number }, dpr: number): ImageData | null {
+  const aspect = frame.width / frame.height;
+  const img = r.scopeImage(Math.round(NAVIGATOR_SIZE * dpr * Math.min(1, aspect)), 'navigator');
+  if (!img) return null;
+  const out = new ImageData(img.width, img.height);
+  out.data.set(img.data);
+  for (let i = 3; i < out.data.length; i += 4) out.data[i] = out.data[i]! < 128 ? 0 : 255;
+  return out;
+}
+
 function withAutoHdr(r: Renderer, base: Recipe, params: AutoParams): Recipe {
   const recipe = cloneRecipe(base);
   const samples = r.toneSamples(recipe);
@@ -468,6 +483,8 @@ export class Editor {
   fujiOffer = $state<{ reason: 'camera' | 'edit'; label: string } | null>(null);
   /** Size of the last fitted frame, for laying out the canvas. */
   frame = $state<{ width: number; height: number }>({ width: 3, height: 2 });
+  /** The whole edited photo, small, for the navigator a zoomed view shows (null when not zoomed). */
+  navigatorImage = $state.raw<ImageData | null>(null);
   zoom = $state<ZoomState>({ on: false, cx: 0.5, cy: 0.5, scale: 1 });
   /** Stage size in CSS pixels and the device pixel ratio (set by the app layout). */
   viewport = { width: 800, height: 600, dpr: 1 };
@@ -781,6 +798,7 @@ export class Editor {
     if (this.histogramTimer) clearTimeout(this.histogramTimer);
     this.histogramTimer = null;
     this.zoom = { on: false, cx: 0.5, cy: 0.5, scale: 1 };
+    this.navigatorImage = null;
     this.cropAuto = true;
     this.masking.reset();
     this.lensInfo = { searching: false, profile: null, lensName: '', autoName: '', shading: false, candidates: [], caText: '' };
@@ -1594,8 +1612,10 @@ export class Editor {
       const r = this.renderer;
       if (!r || this.status !== 'ready') return;
       // While zoomed the canvas shows a region; the histogram is of the whole image.
-      if (this.zoom.on && !this.wholeView) r.render(this.currentRecipe(), { mode: 'edit', before: this.before, present: false });
-      else if (this.masking.overlayMask) r.render(this.currentRecipe(), { mode: 'edit', before: this.before, present: false });
+      if (this.zoom.on && !this.wholeView) {
+        r.render(this.currentRecipe(), { mode: 'edit', before: this.before, present: false });
+        this.navigatorImage = navigatorImage(r, this.frame, this.viewport.dpr);
+      } else if (this.masking.overlayMask) r.render(this.currentRecipe(), { mode: 'edit', before: this.before, present: false });
       if (this.scope === 'histogram') {
         this.histogram = r.histogram();
       } else {
@@ -1926,6 +1946,22 @@ export class Editor {
     this.recipe.wb.tint = Math.round(clampParam(PARAMS.tint, tt.tint));
     this.tool = 'edit';
     this.changed(true, `White Balance: ${this.recipe.wb.temp} K / ${formatParam(PARAMS.tint, this.recipe.wb.tint)}`);
+  }
+
+  /** Auto white balance (Ctrl+Shift+U): Temp and Tint of the light the photo was taken in, from its grey surfaces. */
+  autoWhiteBalance(): void {
+    if (this.readOnlyGuard() || this.status !== 'ready') return;
+    const half = this.session?.half;
+    if (!half || !this.camera) return;
+    const tt = autoWhiteBalance(half, this.camera);
+    if (!tt) {
+      this.notice = 'Auto white balance found nothing to go by: the photo is all clipped or black.';
+      return;
+    }
+    this.recipe.wb.mode = 'custom';
+    this.recipe.wb.temp = Math.round(clampParam(PARAMS.temp, tt.temp) / 10) * 10;
+    this.recipe.wb.tint = Math.round(clampParam(PARAMS.tint, tt.tint));
+    this.changed(true, `Auto White Balance: ${this.recipe.wb.temp} K / ${formatParam(PARAMS.tint, this.recipe.wb.tint)}`);
   }
 
   setCurvePoints(channel: CurveChannel, points: CurvePoint[], commit = false): void {
@@ -2292,9 +2328,24 @@ export class Editor {
   setZoom(on: boolean): void {
     if (!on && this.zoom.on) {
       this.zoom = { ...this.zoom, on: false };
+      this.navigatorImage = null;
       this.renderer?.releaseZoom();
       this.requestRender();
     }
+  }
+
+  /** The part of the photo a zoomed view shows, as fractions of the frame (for the navigator); null when not zoomed. */
+  get visibleRect(): { x: number; y: number; w: number; h: number } | null {
+    const frame = this.zoom.on ? this.zoomableFrame() : null;
+    return frame && visibleRect(this.zoom, frame, this.viewport);
+  }
+
+  /** Moves a zoomed view so frame point (x, y) (0..1) is in the middle, as far as the edges allow (navigator). */
+  panTo(x: number, y: number): void {
+    const frame = this.editFrame();
+    if (!this.zoom.on || !frame) return;
+    this.zoom = clampZoom({ ...this.zoom, cx: x, cy: y }, frame, this.viewport);
+    this.requestRender();
   }
 
   /** Pans the zoomed view by a drag of (dx, dy) CSS pixels. */

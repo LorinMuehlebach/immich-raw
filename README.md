@@ -166,14 +166,14 @@ Each feature has a guide with screenshots.
   your edit stacked with the RAW (in front of it, or behind it) with its date, location, albums,
   tags and rating, and the edit kept for later. JPEGs and other photos without a RAW can be edited
   too, with a warning that they won't come out as well.
-- **[Lightroom-style editing](docs/editing.md):** white balance, tone, Auto tone, profiles
+- **[Lightroom-style editing](docs/editing.md):** white balance (with Auto), tone, Auto tone, profiles
   (including Fujifilm film looks), curves, Color Mixer, Color Grading, sharpening and noise
   reduction, lens corrections (Lensfun), transform and Guided Upright, vignette and grain, crop.
 - **[Masks](docs/masks.md):** linear and radial gradients, brush, polygon and lasso, colour and
   luminance ranges, and AI masks: subject, sky, background, people and their parts, landscape,
   objects. Edges can be grown, feathered and smoothed.
 - **[Workflow](docs/workflow.md):** histogram, waveform and vectorscope, clipping, before/after,
-  zoom to 800 %, history, snapshots, virtual copies, presets, copy and paste, a filmstrip, keyboard
+  zoom to 800 % with a navigator, history, snapshots, virtual copies, presets, copy and paste, a filmstrip, keyboard
   shortcuts, and [Lightroom import](docs/lightroom.md) of XMP sidecars and presets.
 - **[Export](docs/export.md):** JPEG, PNG, TIFF, WebP, AVIF or JPEG XL in sRGB, Display P3,
   Adobe RGB or ProPhoto RGB, 8 or 16 bits, at a size of your choice, with sharpening, a text or
