@@ -1300,15 +1300,16 @@ export class Renderer {
 
   /**
    * A small copy of the last fitted render for the scopes: `width` pixels wide, display values,
-   * alpha below 128 outside the image.
+   * alpha below 128 outside the image. `target` names the GPU target to use: one per size wanted
+   * (the navigator's own), so they aren't made anew every time.
    */
-  scopeImage(width: number): ScopeImage | null {
+  scopeImage(width: number, target = 'thumb'): ScopeImage | null {
     const gl = this.gl;
     const fin = this.t['fit.fin'];
     if (!fin) return null;
     const tw = Math.max(1, Math.round(width));
     const th = Math.max(1, Math.round((tw * fin.height) / fin.width));
-    const thumb = this.target('thumb', tw, th, gl.RGBA8);
+    const thumb = this.target(target, tw, th, gl.RGBA8);
     this.ctx.draw(this.p.thumb, thumb, { uImg: fin.tex }, { uSize: [tw, th] });
     // The chain's targets hold the top of the image in row 0 (FS_PRESENT flips), so no flip here.
     const data = new Uint8Array(tw * th * 4);

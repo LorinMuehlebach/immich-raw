@@ -72,7 +72,7 @@ Each feature has a guide with screenshots.
   tags and rating, and the edit kept for later. JPEGs, HEICs and other photos without a RAW can be
   edited too, with a warning that they won't come out as well. HEICs open at full size with their
   Display P3 colours where the device decodes HEVC (Safari; Chrome and Edge on most hardware).
-- **[Lightroom-style editing](docs/editing.md):** white balance, tone, Auto tone, profiles
+- **[Lightroom-style editing](docs/editing.md):** white balance (with Auto), tone, Auto tone, profiles
   (including Fujifilm film looks), curves, Color Mixer, Color Grading, sharpening and noise
   reduction, lens corrections (Lensfun), transform and Guided Upright, vignette and grain, crop,
   and spot removal (heal, clone, AI remove and red eye).
@@ -80,7 +80,7 @@ Each feature has a guide with screenshots.
   luminance ranges, and AI masks: subject, sky, background, people and their parts, landscape,
   objects. Edges can be grown, feathered and smoothed.
 - **[Workflow](docs/workflow.md):** histogram, waveform and vectorscope, clipping, before/after,
-  zoom to 800 %, history, snapshots, virtual copies, presets, copy and paste, a filmstrip and
+  zoom to 800 % with a navigator, history, snapshots, virtual copies, presets, copy and paste, a filmstrip and
   keyboard shortcuts.
 - **[Lightroom import](docs/lightroom.md):** your Lightroom edits come along. A RAW's XMP sidecar
   in Immich is offered when you first open it: tone, colour, curves, detail, lens corrections,

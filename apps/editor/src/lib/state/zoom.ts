@@ -108,3 +108,12 @@ export function panBy(z: ZoomState, dx: number, dy: number, frame: Frame, vp: Vi
   if (!z.on) return z;
   return clampZoom({ ...z, cx: z.cx - (dx * vp.dpr) / (frame.width * z.scale), cy: z.cy - (dy * vp.dpr) / (frame.height * z.scale) }, frame, vp);
 }
+
+/** The part of the frame a zoomed view shows: left, top, width and height as fractions (0..1) of the frame. */
+export function visibleRect(z: ZoomState, frame: Frame, vp: Viewport): { x: number; y: number; w: number; h: number } {
+  const w = Math.min(1, (vp.width * vp.dpr) / (frame.width * z.scale));
+  const h = Math.min(1, (vp.height * vp.dpr) / (frame.height * z.scale));
+  const x = Math.min(1 - w, Math.max(0, z.cx - w / 2));
+  const y = Math.min(1 - h, Math.max(0, z.cy - h / 2));
+  return { x, y, w, h };
+}
