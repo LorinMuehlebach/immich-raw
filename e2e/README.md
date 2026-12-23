@@ -138,6 +138,11 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   place in the stack, switching (menu, reload, unsaved changes), renaming, Escape and deleting. It
   saves to Immich, then removes its copies and their JPEGs again (and a stack made only for them);
   the original edit is not saved. Run it on `fuji` too, whose saved edit must stay in front.
+- History across visits: `node e2e/probe-history.mjs <out-dir> [file name part]` (`nikon-z7` by
+  default, a RAW with no edit and no stack) edits and saves over three visits and checks that the
+  history is stored, opens again where it was saved, grows with each visit, goes back to Open and
+  takes an edit saved without it as a step. It saves to Immich, then removes the edit, its history,
+  its JPEG and the stack again.
 - Photos that aren't RAWs: `node e2e/probe-non-raw.mjs <out-dir>` uploads a JPEG, a PNG and a TIFF
   it makes itself and checks:
   - the warning (the first time in the browser; for the TIFF, which the browser can't read and so

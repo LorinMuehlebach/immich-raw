@@ -7,8 +7,10 @@ import type { RawRenderer, RawStep } from '../export/raw-render.ts';
 import { fallbackWarning, type PreviewFallback } from '../image-open.ts';
 import { finishExport, outputColor } from '../export/output.ts';
 import { copiesIn, storedEdit } from '../immich/copies.ts';
-import { saveRender, type SaveStep } from '../immich/save.ts';
+import { errorMessage, saveRender, writeMetadata, type SaveStep } from '../immich/save.ts';
 import type { ExportPreset, SaveSettings } from '../state/export-settings.ts';
+import { History, type HistoryEntries } from '../state/history.ts';
+import { packHistory, stepsKeyFor, unpackHistory } from '../state/history-store.ts';
 import { withDraft, type Draft } from './draft-store.ts';
 
 export interface DraftsSaved {
@@ -65,6 +67,8 @@ export interface SavePhotoOptions {
   /** The owner's name when Immich doesn't give one with the photo. */
   fallbackOwner: string;
   onStep: (step: RawStep | SaveStep | string, fraction: number, name: string) => void;
+  /** The draft's undo history from this page, if it has one that ends on the draft. */
+  historyFor?: (draft: Draft) => HistoryEntries | null;
 }
 
 /** Saves one draft of a photo that isn't open: its JPEG into the RAW's stack, its settings on the RAW. Warnings come back. */
@@ -111,5 +115,21 @@ async function savePhoto(draft: Draft, raw: AssetResponseDto, o: SavePhotoOption
     onProgress: (s, f) => step(s, f),
     onWarning: (w) => warnings.push(`${name}: ${w}`),
   });
+  // Its undo history: the one from this page, else the stored one with the draft as a step.
+  try {
+    let steps = o.historyFor?.(draft) ?? null;
+    const before = stored ? await unpackHistory(items.find((i) => i.key === stepsKeyFor(draft.copyId))?.value) : null;
+    if (!steps && before && stored) {
+      const h = new History();
+      h.restore(before);
+      h.commit(stored, 'Open (saved edit)');
+      h.commit(recipe, 'Draft');
+      steps = h.entries();
+    }
+    const packed = steps && (await packHistory(steps));
+    if (packed) await writeMetadata(raw.id, stepsKeyFor(draft.copyId), packed as unknown as Record<string, unknown>);
+  } catch (e) {
+    warnings.push(`${name}: its history couldn't be kept: ${errorMessage(e)}.`);
+  }
   return warnings;
 }

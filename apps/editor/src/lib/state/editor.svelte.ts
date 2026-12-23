@@ -137,7 +137,8 @@ import { HDR_KEY, saveHdr, type HdrSaveStep } from '../hdr/save.ts';
 import { shotSettings } from '../immich/context.ts';
 import { canEdit, errorMessage, readMetadata, saveRender, writeMetadata, type SaveStep } from '../immich/save.ts';
 import { copiesIn, copyInfo, copyKey, copyValue, historyKeyFor, newCopy, parseCopy, storedEdit, type CopyInfo, type CopyMeta } from '../immich/copies.ts';
-import { EDITABLE_KEYS, History, editable, editableJson, type HistoryStep } from './history.ts';
+import { EDITABLE_KEYS, History, editable, editableJson, type HistoryEntries, type HistoryStep } from './history.ts';
+import { packHistory, stepsKeyFor, unpackHistory } from './history-store.ts';
 import {
   COPY_SHARE_PRESET,
   DEFAULT_EXPORT_SETTINGS,
@@ -412,6 +413,12 @@ const EXPORT_KEY = 'raw-editor.export';
 const SCOPE_KEY = 'raw-editor.scope';
 
 /** Snapshots stored under `key` in a metadata listing. */
+/** The undo history stored with an edit (history-store.ts), or null. */
+function storedHistory(items: readonly { key: string; value: unknown }[], copyId: string | null): Promise<HistoryEntries | null> {
+  const value = items.find((i) => i.key === stepsKeyFor(copyId))?.value;
+  return value === undefined ? Promise.resolve(null) : unpackHistory(value);
+}
+
 function snapshotsIn(items: readonly { key: string; value: unknown }[], key: string): Snapshot[] {
   const v = items.find((i) => i.key === key)?.value as { snapshots?: Snapshot[] } | undefined;
   return Array.isArray(v?.snapshots) ? v.snapshots.filter((s) => s && typeof s.state === 'string') : [];
@@ -741,16 +748,17 @@ export class Editor {
     const key = draftKey(this.asset.id, this.copyId);
     this.histories.delete(key);
     this.histories.set(key, { history: this.history, json: editableJson(this.recipe) });
-    // The oldest go: up to 200 steps of a few kB each per edit.
-    if (this.histories.size > 40) this.histories.delete(this.histories.keys().next().value!);
+    // The oldest go: up to 500 steps of a few kB each per edit.
+    if (this.histories.size > 20) this.histories.delete(this.histories.keys().next().value!);
     this.history = new History();
   }
 
   /**
    * Starts the undo history of the edit just opened: the one it had earlier in this page if that
-   * ends where the edit is now, else the saved state (`saved`) with the draft as one step on top.
+   * ends where the edit is now, else the history stored with the saved edit (`stored`, see
+   * history-store.ts) or the saved state alone (`saved`), with the draft as one step on top.
    */
-  private startHistory(saved: Recipe, label: string, draft: Draft | null): void {
+  private startHistory(saved: Recipe, label: string, draft: Draft | null, stored: HistoryEntries | null): void {
     const key = this.asset ? draftKey(this.asset.id, this.copyId) : '';
     const kept = this.histories.get(key);
     const now = $state.snapshot(this.recipe) as Recipe;
@@ -758,6 +766,12 @@ export class Editor {
       this.history = kept.history;
     } else {
       this.history.reset(saved, label);
+      // A stored history that doesn't end on the saved edit (saved without it, by an older
+      // version or elsewhere) gets the saved edit as its last step.
+      if (stored) {
+        this.history.restore(stored);
+        this.history.commit(saved, label);
+      }
       if (draft) this.history.commit(now, 'Draft');
     }
     this.draftKeeper.opened(draft ? now : null);
@@ -960,6 +974,7 @@ export class Editor {
       }
       this.copyId = copyId;
       const stored = storedEdit(items, copyId);
+      const stepsP = stored ? storedHistory(items, copyId) : Promise.resolve(null);
       const draft = this.readOnly ? null : copyId === urlCopy ? await draftP : await drafts.get(asset.id, copyId);
       live();
       void this.showPreview(asset, stored, viewP, gen, draft, embedded.ready);
@@ -1074,8 +1089,10 @@ export class Editor {
         }
         this.renderer.setPhotoDefaults(this.defaults.recipe);
         this.ai.reset();
-    this.fills.reset();
-        this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft);
+        this.fills.reset();
+        const steps = await stepsP;
+        live();
+        this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft, steps);
         this.loadLens(bytes);
         this.syncHistory();
         this.status = 'ready';
@@ -1458,6 +1475,10 @@ export class Editor {
             settings,
             copyright: this.exportSettings.copyright,
             fallbackOwner: this.ownerName(),
+            historyFor: (d) => {
+              const kept = this.histories.get(d.key);
+              return kept && kept.json === editableJson(d.recipe) ? kept.history.entries() : null;
+            },
             onStep: (s, f, n) => {
               name = n;
               show(STEP_LABEL[s as keyof typeof STEP_LABEL] ?? '', s === 'download' || s === 'queued' ? 0 : f);
@@ -2681,7 +2702,7 @@ export class Editor {
    * Puts the original edit or a virtual copy in the editor, with its draft if it has one; the photo
    * stays decoded.
    */
-  private enterEdit(copyId: string | null, stored: Recipe | null, snapshots: Snapshot[], draft: Draft | null = null): void {
+  private enterEdit(copyId: string | null, stored: Recipe | null, snapshots: Snapshot[], draft: Draft | null = null, steps: HistoryEntries | null = null): void {
     this.keepHistory();
     this.endTargeted();
     this.masking.reset();
@@ -2697,7 +2718,7 @@ export class Editor {
     this.draftConflict = draft && !draft.patch && draft.base !== savedShows(stored) ? { at: draft.updatedAt } : null;
     // "Back" may lead to any of this RAW's JPEGs; it goes to the one of the edit open last.
     if (stored?.render?.assetId) this.pastRenders.add(stored.render.assetId);
-    this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft);
+    this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft, stored ? steps : null);
     this.syncHistory();
     this.syncLens();
     this.requestRender();
@@ -2724,7 +2745,9 @@ export class Editor {
       return;
     }
     const draft = this.readOnly ? null : await drafts.get(asset.id, copyId);
-    this.enterEdit(copyId, storedEdit(items, copyId), snapshotsIn(items, historyKeyFor(copyId)), draft);
+    const steps = await storedHistory(items, copyId);
+    if (this.asset !== asset || this.status !== 'ready') return;
+    this.enterEdit(copyId, storedEdit(items, copyId), snapshotsIn(items, historyKeyFor(copyId)), draft, steps);
   }
 
   /**
@@ -2779,6 +2802,7 @@ export class Editor {
       if (renderId) await this.leaveFront(asset.id, renderId, storedEdit(items, null)?.render?.assetId ?? null);
       await deleteAssetMetadata({ id: asset.id, key: copyKey(id) });
       await deleteAssetMetadata({ id: asset.id, key: historyKeyFor(id) }).catch(() => {});
+      await deleteAssetMetadata({ id: asset.id, key: stepsKeyFor(id) }).catch(() => {});
       if (renderId) await deleteAssets({ assetBulkDeleteDto: { ids: [renderId] } }).catch((e) => console.warn('Could not move the copy to trash', e));
       this.copies = this.copies.filter((c) => c.id !== id);
       if (this.copyId === id) await this.openEdit(null);
@@ -2840,6 +2864,7 @@ export class Editor {
         onProgress: (s, f) => step(s, f),
         onWarning: (w) => warnings.push(w),
       });
+      await this.storeHistory(asset.id, copy?.id ?? null, this.history.entries(), warnings);
       if (copy) this.copies = this.copies.map((c) => (c.id === copy.id ? { ...c, renderId: saved.render?.assetId ?? null } : c));
       if (this.recipe.render?.assetId) this.pastRenders.add(this.recipe.render.assetId);
       this.recipe.render = saved.render;
@@ -2868,6 +2893,16 @@ export class Editor {
       return false;
     } finally {
       this.saving = null;
+    }
+  }
+
+  /** Keeps the undo history with the edit just saved (history-store.ts); a failure is a warning. */
+  private async storeHistory(assetId: string, copyId: string | null, entries: HistoryEntries, warnings: string[]): Promise<void> {
+    try {
+      const packed = await packHistory(entries);
+      if (packed) await writeMetadata(assetId, stepsKeyFor(copyId), packed as unknown as Record<string, unknown>);
+    } catch (e) {
+      warnings.push(`Its history couldn't be kept: ${errorMessage(e)}.`);
     }
   }
 

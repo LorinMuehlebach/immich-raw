@@ -29,6 +29,14 @@ Tools around the edit: seeing it, going back, reusing it and moving between phot
 
 - **History** lists every change with its name; click a step to go back to it. Ctrl+Z and
   Ctrl+Shift+Z (or the arrows in the header) undo and redo.
+- **The history is kept with the edit.** Save stores it on the RAW in Immich (each virtual copy has
+  its own), so the next time you open the photo it goes on from there. Click **Open**, the first
+  step, to go back to the photo before its first edit. Hover a step to see when it was made.
+  - Up to 500 steps, fewer when they hold many brush strokes (it is kept under 128 kB). Past that
+    the oldest go, after the first: **Open** always stays.
+  - An edit saved without its history (by an older version of the editor) starts with its saved
+    state as **Open (saved edit)**. So does an edit changed elsewhere since: its saved state is added
+    at the end.
 - **Snapshots** save the current settings under a name (+), stored on the RAW in Immich.
 
 ![History and snapshots in the left panel](images/workflow/history-snapshots.jpg)
@@ -40,7 +48,7 @@ so going to another photo (in the filmstrip, with the keys) or another copy neve
 - **When:** a moment after you stop editing, and whenever you leave the photo.
 - **Opening a photo with a draft** opens the draft: the title line says "unsaved changes", and the
   filmstrip marks the photo with a blue dot. One undo step goes back to the saved edit; within one
-  visit to the editor, each photo keeps its whole undo history.
+  visit to the editor, each photo keeps its whole undo history, and Save keeps it with the edit.
 - **Save** stores it in Immich as usual, and the draft goes. **Discard** in the title line goes back
   to the saved edit (or the photo's defaults).
 - **Save N drafts**, in the filmstrip's header, saves the drafts of the photos in the filmstrip,
