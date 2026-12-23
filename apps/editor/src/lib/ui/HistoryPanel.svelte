@@ -15,9 +15,12 @@
 
   const rows = $derived(steps.map((s, i) => ({ ...s, i })).reverse());
 
+  // Steps from earlier visits (kept with the saved edit) show their date too.
   const time = (iso: string) => {
     const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    if (Number.isNaN(d.getTime())) return '';
+    const clock = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? clock : `${d.toLocaleDateString()} ${clock}`;
   };
 </script>
 

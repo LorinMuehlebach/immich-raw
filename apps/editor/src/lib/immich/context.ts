@@ -1,10 +1,15 @@
 // Filmstrip: the photos around the one being edited, from the place it was opened from. A RAW
 // and its camera JPEG are one cell (the RAW); the editor's own JPEGs aren't listed.
-// The inject script passes ctx as album:<id>, person:<id> or timeline.
+// The inject script passes ctx as album:<id>, person:<id> or timeline. An album or person shows
+// all its photos (up to FILMSTRIP_LIMIT around the open one); the timeline shows the library
+// around the open photo, TIMELINE_PAGE on either side, and goes on a page at a time
+// (extendFilmstrip) as the strip nears either end.
 import { AssetOrder, AssetTypeEnum, AssetVisibility, SearchOrderField, searchAssets, type AssetResponseDto, type ExifResponseDto, type SearchFilter } from '@immich/sdk';
 import { captureBaseName, isRawFilename } from '@immich-raw/inject/raw';
 
 export const FILMSTRIP_LIMIT = 300;
+/** Timeline: photos loaded on either side of the open one at first, and with each extension. */
+export const TIMELINE_PAGE = 150;
 const PAGE_SIZE = 1000; // Immich's maximum
 const MAX_PAGES = 5;
 /** At most this many photos go to the cull view from the filmstrip. */
@@ -43,11 +48,7 @@ export function shotSettings(x: Pick<ExifResponseDto, 'iso' | 'focalLength' | 'f
  * `originalFileName.endsWith` is case-insensitive.
  */
 export function filmstripFilter(ctx: FilmstripContext, current: Pick<AssetResponseDto, 'fileCreatedAt'>): SearchFilter {
-  const filter: SearchFilter = {
-    trashedAt: { eq: null },
-    visibility: { notIn: [AssetVisibility.Locked, AssetVisibility.Hidden] },
-    type: { eq: AssetTypeEnum.Image },
-  };
+  const filter = photosFilter();
   if (ctx.kind === 'album') filter.albumIds = { any: [ctx.id] };
   else if (ctx.kind === 'person') filter.personIds = { any: [ctx.id] };
   else {
@@ -57,6 +58,15 @@ export function filmstripFilter(ctx: FilmstripContext, current: Pick<AssetRespon
     }
   }
   return filter;
+}
+
+/** Every photo the filmstrip may show: images, not trashed, hidden or locked. */
+function photosFilter(): SearchFilter {
+  return {
+    trashedAt: { eq: null },
+    visibility: { notIn: [AssetVisibility.Locked, AssetVisibility.Hidden] },
+    type: { eq: AssetTypeEnum.Image },
+  };
 }
 
 /** The editor's JPEGs of a photo: `<name>.edit.jpg` (`.edit-2.jpg`, … for copies). */
@@ -123,20 +133,83 @@ async function searchAll(filter: SearchFilter, max = FILMSTRIP_LIMIT * 3): Promi
   return items;
 }
 
-export async function loadFilmstrip(ctx: string | null, current: AssetResponseDto): Promise<AssetResponseDto[]> {
+/** Where the timeline goes on in one direction: the search and its next page (Immich's cursor). */
+export interface TimelineEdge {
+  dir: 'older' | 'newer';
+  /** From the open photo's time on (inclusive: photos of the same second are on both sides). */
+  from: string;
+  cursor?: string;
+}
+
+export interface Filmstrip {
+  /** The cells, in order (arrangeFilmstrip). */
+  items: AssetResponseDto[];
+  /** Everything found so far, before arranging. */
+  found: AssetResponseDto[];
+  /** More to load that way; null at the end, and always for an album or person. */
+  older: TimelineEdge | null;
+  newer: TimelineEdge | null;
+}
+
+/** One page of the timeline from an edge, and the edge after it (null at the end). */
+async function timelinePage(edge: TimelineEdge): Promise<{ items: AssetResponseDto[]; next: TimelineEdge | null }> {
+  const res = await searchAssets({
+    metadataSearchDto: {
+      filter: { ...photosFilter(), takenAt: edge.dir === 'older' ? { lte: edge.from } : { gte: edge.from } },
+      size: TIMELINE_PAGE,
+      withExif: true,
+      orderBy: { field: SearchOrderField.FileCreatedAt, direction: edge.dir === 'older' ? AssetOrder.Desc : AssetOrder.Asc },
+      ...(edge.cursor ? { cursor: edge.cursor } : {}),
+    },
+  });
+  const cursor = res.assets.nextCursor;
+  return { items: res.assets.items, next: cursor && res.assets.items.length ? { ...edge, cursor } : null };
+}
+
+export async function loadFilmstrip(ctx: string | null, current: AssetResponseDto): Promise<Filmstrip> {
   try {
-    return arrangeFilmstrip(await searchAll(filmstripFilter(parseContext(ctx), current)), current);
+    const c = parseContext(ctx);
+    if (c.kind !== 'timeline') {
+      const found = await searchAll(filmstripFilter(c, current));
+      return { items: arrangeFilmstrip(found, current), found, older: null, newer: null };
+    }
+    const from = current.fileCreatedAt;
+    const [older, newer] = await Promise.all([timelinePage({ dir: 'older', from }), timelinePage({ dir: 'newer', from })]);
+    const found = [...older.items, ...newer.items];
+    return { items: arrangeFilmstrip(found, current, Infinity), found, older: older.next, newer: newer.next };
   } catch (e) {
     console.warn('Filmstrip: search failed', e);
-    return [current];
+    return { items: [current], found: [current], older: null, newer: null };
   }
 }
 
-/** The filmstrip's photos that carry one of these tags (the reject tags), as ids. */
-export async function loadTagged(ctx: string | null, current: AssetResponseDto, tagIds: string[]): Promise<Set<string>> {
-  if (!tagIds.length) return new Set();
-  const found = await searchAll({ ...filmstripFilter(parseContext(ctx), current), tagIds: { any: tagIds } });
-  return new Set(found.map((a) => a.id));
+/** The timeline's next page that way (the strip neared its end); the new photos come back as `added`. */
+export async function extendFilmstrip(strip: Filmstrip, dir: 'older' | 'newer', current: AssetResponseDto): Promise<Filmstrip & { added: AssetResponseDto[] }> {
+  const edge = strip[dir];
+  if (!edge) return { ...strip, added: [] };
+  const known = new Set(strip.found.map((a) => a.id));
+  const page = await timelinePage(edge);
+  const added = page.items.filter((a) => !known.has(a.id));
+  const found = [...strip.found, ...added];
+  return { ...strip, [dir]: page.next, items: arrangeFilmstrip(found, current, Infinity), found, added };
+}
+
+/**
+ * Which of these photos carry one of these tags (the reject tags), as ids. One search over the
+ * filmstrip's album or person, or over the time the photos span on the timeline.
+ */
+export async function loadTagged(ctx: string | null, current: AssetResponseDto, tagIds: string[], photos: readonly AssetResponseDto[]): Promise<Set<string>> {
+  if (!tagIds.length || !photos.length) return new Set();
+  const c = parseContext(ctx);
+  let filter: SearchFilter;
+  if (c.kind === 'timeline') {
+    const times = photos.map((a) => Date.parse(a.fileCreatedAt)).filter(Number.isFinite);
+    if (!times.length) return new Set();
+    filter = { ...photosFilter(), takenAt: { gte: new Date(Math.min(...times)).toISOString(), lte: new Date(Math.max(...times)).toISOString() } };
+  } else filter = filmstripFilter(c, current);
+  const ids = new Set(photos.map((a) => a.id));
+  const found = await searchAll({ ...filter, tagIds: { any: tagIds } }, CULL_LIMIT);
+  return new Set(found.filter((a) => ids.has(a.id)).map((a) => a.id));
 }
 
 /**

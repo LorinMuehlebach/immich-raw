@@ -18,18 +18,40 @@ export interface HistoryStep {
 }
 
 interface Step extends HistoryStep {
+  /** editableJson() of the edit at this step. */
   state: string;
 }
+
+/** A history's steps and the current one: what history-store.ts keeps with a saved edit. */
+export interface HistoryEntries {
+  steps: Step[];
+  index: number;
+}
+
+/** Most steps kept. Past it the oldest after the first go: the first is where the edit started. */
+export const HISTORY_LIMIT = 500;
 
 export class History {
   private steps: Step[] = [];
   private index = 0;
-  private readonly limit = 200;
+  private readonly limit = HISTORY_LIMIT;
 
   /** Starts a fresh history with the given state as the first step. */
   reset(current: Recipe, label = 'Open'): void {
     this.steps = [{ label, at: new Date().toISOString(), state: editableJson(current) }];
     this.index = 0;
+  }
+
+  /** Continues a stored history (history-store.ts). */
+  restore(e: HistoryEntries): void {
+    if (!e.steps.length) return;
+    const over = Math.max(0, e.steps.length - this.limit);
+    this.steps = [e.steps[0]!, ...e.steps.slice(1 + over)].map((s) => ({ ...s }));
+    this.index = e.index === 0 ? 0 : Math.max(1, e.index - over);
+  }
+
+  entries(): HistoryEntries {
+    return { steps: this.steps.map((s) => ({ ...s })), index: this.index };
   }
 
   /** Records the current state as a new step, if it differs from the current step. */

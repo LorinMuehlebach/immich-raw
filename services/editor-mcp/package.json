@@ -1,0 +1,16 @@
+{
+  "name": "@immich-raw/editor-mcp",
+  "private": true,
+  "type": "module",
+  "description": "MCP server and HTTP API for the immich-raw editor: agents edit photos in Immich with an Immich API key.",
+  "bin": { "immich-raw-mcp": "./src/main.ts" },
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@immich-raw/recipe": "*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "playwright-core": "1.65.0",
+    "zod": "4.6.7"
+  }
+}
