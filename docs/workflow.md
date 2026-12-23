@@ -103,12 +103,15 @@ another photo; **Previous** (Ctrl+Alt+V) applies the settings of the photo you e
 
 ## Filmstrip
 
-Below the photo: the photos of the album or person you opened the photo from, otherwise the
-photos taken within 12 hours of it. A RAW and its camera JPEG are one thumbnail, the RAW; the
-editor's own JPEGs aren't listed (the RAW's thumbnail shows the edit). ← and → go to the previous and next photo, ↑ and ↓ to the previous
-and next stack (past the rest of the open photo's stack) or single photo. With the culler it also
-shows stacks ([Stacking](stacking.md)). **Cull…** in its header opens all of these photos (not
-only the ones the strip has room for) in the [cull view](cull.md).
+Below the photo: the photos of the album or person you opened the photo from. Opened from the
+timeline, all your photos: 150 on either side of the open one at first, and 150 more each time you
+come near either end, by scrolling the strip or going to a photo near it. A RAW and its camera JPEG
+are one thumbnail, the RAW; the editor's own JPEGs aren't listed (the RAW's thumbnail shows the
+edit). ← and → go to the previous and next photo, ↑ and ↓ to the previous and next stack (past the
+rest of the open photo's stack) or single photo. With the culler it also shows stacks
+([Stacking](stacking.md)). **Cull…** in its header opens all the photos of the album or person
+(not only the ones the strip has room for), or from the timeline the photos taken within 12 hours
+of the open one, in the [cull view](cull.md).
 
 Each thumbnail shows the photo as edited: its draft's picture, else its saved JPEG, else the photo.
 Along its bottom: ✕ rejected, ♥ picked, its stars, ● a draft or ✎ a saved edit. Drag the strip's

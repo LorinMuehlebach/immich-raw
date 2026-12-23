@@ -138,6 +138,10 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   place in the stack, switching (menu, reload, unsaved changes), renaming, Escape and deleting. It
   saves to Immich, then removes its copies and their JPEGs again (and a stack made only for them);
   the original edit is not saved. Run it on `fuji` too, whose saved edit must stay in front.
+- Timeline filmstrip: `node e2e/probe-timeline.mjs <out-dir>` uploads 400 small JPEGs an hour
+  apart (in 1990), opens the middle one from the timeline and checks that the strip starts with 150
+  photos either side, past the photo's day, loads more when scrolled to either end (keeping its
+  place) and when a photo near the end opens. It deletes the JPEGs again.
 - History across visits: `node e2e/probe-history.mjs <out-dir> [file name part]` (`nikon-z7` by
   default, a RAW with no edit and no stack) edits and saves over three visits and checks that the
   history is stored, opens again where it was saved, grows with each visit, goes back to Open and
