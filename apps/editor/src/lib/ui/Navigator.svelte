@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The navigator of a zoomed view: the whole photo, small, in a corner of the stage, with the
+  // The navigator of a zoomed view: the whole photo, small, in the top left corner of the stage, with the
   // part on screen outlined. Click it to move there; drag the outline to pan.
   import { editor } from '../state/editor.svelte.ts';
 
@@ -79,8 +79,8 @@
 <style>
   .navigator {
     position: absolute;
-    right: 12px;
-    bottom: 12px;
+    left: 12px;
+    top: 12px;
     z-index: 2;
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.25);

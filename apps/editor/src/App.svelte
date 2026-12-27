@@ -152,6 +152,8 @@
 
   const PAD = VIEW_PAD;
   const zoomed = $derived(editor.zoom.on && !editor.wholeView);
+  /** The navigator's longer side; small stages get a smaller one. */
+  const navSize = $derived(Math.round(Math.min(NAVIGATOR_SIZE, stageW * 0.3, stageH * 0.3)));
   /** The photo's size on screen at this aspect: as big as fits the stage, with a margin. */
   function fit(aspect: number): { w: number; h: number } {
     const maxW = Math.max(50, stageW - PAD * 2);
@@ -830,7 +832,10 @@
               : 'Guided Upright: drag along edges that should be vertical or horizontal · Enter when done'}
           </div>
         {/if}
-        {#if editor.before}<div class="badge">Before</div>{/if}
+        {#if editor.before}
+          <!-- Beside the navigator, which takes the top left corner while zoomed in. -->
+          <div class="badge" style:left={zoomed && editor.status === 'ready' ? `${navSize + 20}px` : null}>Before</div>
+        {/if}
         {#if editor.tool === 'tat'}
           <div class="badge bottom">
             Targeted {editor.recipe.profile === 'monochrome' ? 'B&W' : editor.tatTarget === 'bw' ? 'saturation' : editor.tatTarget}{tatHint ? ` · ${tatHint}` : ''} — drag up/down
@@ -839,8 +844,8 @@
         {#if editor.maskView !== 'none'}<div class="badge right">{editor.maskView === 'sharpenMask' ? 'Sharpening mask' : editor.maskView === 'highlights' ? 'Highlight clipping' : 'Shadow clipping'}</div>{/if}
       </div>
       {#if zoomed && editor.status === 'ready'}
-        <!-- Where the zoomed view is in the photo; small stages get a smaller one. -->
-        <Navigator maxSize={Math.round(Math.min(NAVIGATOR_SIZE, stageW * 0.3, stageH * 0.3))} />
+        <!-- Where the zoomed view is in the photo, in the top left corner. -->
+        <Navigator maxSize={navSize} />
       {/if}
 
       {#if editor.status === 'loading'}
