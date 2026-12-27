@@ -6,7 +6,7 @@ Lightroom-style RAW editing and culling for [Immich](https://immich.app), right 
 
 immich-raw adds two buttons to Immich:
 
-- **Edit RAW** in the photo viewer opens the RAW file in a full photo editor. **Save to Immich**
+- **Edit RAW** (or the D key) in the photo viewer opens the RAW file in a full photo editor. **Save to Immich**
   puts the result back as a JPEG, stacked with the original. The RAW is never changed, and the edit
   is stored with it, so you can reopen the photo later and carry on.
 - **Cull with immich-raw** in the selection bar opens the photos you selected in a cull view. Go
