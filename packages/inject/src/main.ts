@@ -1,6 +1,6 @@
 // Adds to Immich's pages, through the immich-plugins runtime (registerPlugin):
 // - in the asset viewer: "Edit RAW" ("Edit" on a photo that has no RAW) and, for photos in a
-//   culler stack, "Compare stack" (the editor's stack window);
+//   culler stack, "Compare stack" (the editor's stack window); D opens the editor too;
 // - in the toolbar shown while photos are selected: "Export" (the editor's export page),
 //   "Geotag" (positions from GPS tracks) and "Cull" (the cull view, with the culler's auto-stack
 //   in it).
@@ -14,6 +14,7 @@ import { registerPlugin, type ClickContext, type SelectedAssets, type ViewerRout
 import { HANDOFF_PREFIX } from './handoff.ts';
 import { createEditTargetResolver } from './raw.ts';
 import { editorUrl, stackPageUrl } from './routes.ts';
+import { createEditShortcut, keyTaken } from './shortcut.ts';
 import { createCullerStackResolver } from './stack.ts';
 
 const NAME = 'immich-raw';
@@ -46,17 +47,23 @@ const inCullerStack = createCullerStackResolver(CULLER_API);
 /** The page Immich is on, to come back to from the editor. */
 const returnPath = () => location.pathname + location.search;
 
-async function editHref(route: ViewerRoute): Promise<string> {
+/** The editor's page for the photo in the viewer; null when it can't be edited (a video). */
+async function editHrefOrNull(route: ViewerRoute): Promise<string | null> {
   const t = await editTarget(route.assetId);
-  if (!t) throw new Error('no edit target');
-  return editorUrl(EDITOR_BASE, t.sourceId, route.context, returnPath(), t.copyId);
+  return t && editorUrl(EDITOR_BASE, t.sourceId, route.context, returnPath(), t.copyId);
+}
+
+async function editHref(route: ViewerRoute): Promise<string> {
+  const href = await editHrefOrNull(route);
+  if (!href) throw new Error('no edit target');
+  return href;
 }
 
 /** Opens an editor page (`?<param>=<handoff key>`) for the selected photos. */
 const openWith = (param: string) => (sel: SelectedAssets, ctx: ClickContext) =>
   openPluginPage(withHandoff(EDITOR_BASE, param, HANDOFF_PREFIX, sel), { newTab: ctx.newTab });
 
-registerPlugin({
+const registered = registerPlugin({
   name: NAME,
   apiVersion: 1,
   viewerButtons: [
@@ -115,3 +122,9 @@ registerPlugin({
     },
   ],
 });
+
+// Before Immich's own handlers, and only once when the script is loaded twice.
+if (registered) {
+  const onKey = createEditShortcut({ path: () => location.pathname, taken: keyTaken, href: editHrefOrNull, open: (url) => openPluginPage(url) });
+  window.addEventListener('keydown', (e) => void onKey(e), { capture: true });
+}
