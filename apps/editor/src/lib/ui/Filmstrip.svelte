@@ -1,16 +1,17 @@
 <script lang="ts">
-  // Filmstrip of the photos around the current one (same album, person or day). With the culler
+  // Filmstrip of the photos around the current one (its album or person, else the whole library,
+  // loaded a page at a time as the strip nears either end). With the culler
   // service installed it also shows its stacks: the photos of a stack sit together, best first,
   // each with a badge saying why it lost. A stack's number opens the stack window.
   // Each thumbnail shows the photo as edited (its draft, else its saved JPEG) with its stars, pick,
   // reject and edit marks; the filters leave photos out of the strip and of ← → ↑ ↓.
   import { getAllTags, getAssetInfo, type AssetResponseDto } from '@immich/sdk';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { apiUrl, authHeaders, hasApiKey } from '../immich/api.ts';
   import { writeHandoff } from '@immich-frontend-plugins/kit/handoff';
   import { openPluginPage } from '@immich-frontend-plugins/kit/pwa';
   import { HANDOFF_PREFIX } from '@immich-raw/inject/handoff';
-  import { captureTime, loadContextIds, loadFilmstrip, loadTagged } from '../immich/context.ts';
+  import { captureTime, extendFilmstrip, loadContextIds, loadFilmstrip, loadTagged, type Filmstrip } from '../immich/context.ts';
   import { editStates } from '../immich/edit-state.ts';
   import { factsOf, noteFacts, setTagRoot, currentTagRoot } from '../immich/photo-facts.svelte.ts';
   import { rejectTagIds } from '../immich/shot-flags.ts';
@@ -106,6 +107,10 @@
 
   let items = $state<AssetResponseDto[]>([]);
   let loading = $state(true);
+  /** What was loaded, and where the timeline goes on (extendFilmstrip). */
+  let film: Filmstrip | null = null;
+  let extending = { older: false, newer: false };
+  let stripEl = $state<HTMLElement>();
   let collapsed = $state(readFlag(COLLAPSED_KEY, untrack(() => startCollapsed)));
   let loadedCtx: string | null | undefined = undefined;
 
@@ -197,23 +202,82 @@
     loadedCtx = c;
     loading = true;
     let cancelled = false;
-    loadFilmstrip(c, cur).then((list) => {
+    film = null;
+    extending = { older: false, newer: false };
+    loadFilmstrip(c, cur).then((f) => {
       if (cancelled) return;
-      items = list;
+      film = f;
+      items = f.items;
       loading = false;
-      for (const a of list) noteFacts(a.id, { rating: a.exifInfo?.rating && a.exifInfo.rating > 0 ? a.exifInfo.rating : null, favorite: a.isFavorite });
-      void refreshCull(list).then(() => loadRejected(c, cur, list));
+      noteListed(f.items);
+      void refreshCull(f.items).then(() => loadRejected(c, cur, f.items));
     });
     return () => {
       cancelled = true;
     };
   });
 
+  function noteListed(list: AssetResponseDto[]) {
+    for (const a of list) noteFacts(a.id, { rating: a.exifInfo?.rating && a.exifInfo.rating > 0 ? a.exifInfo.rating : null, favorite: a.isFavorite });
+  }
+
+  /**
+   * The timeline's next photos that way. Older ones go in front of the strip: it keeps its place,
+   * as the distance from its end doesn't change.
+   */
+  async function extend(dir: 'older' | 'newer') {
+    const f = film;
+    if (!f?.[dir] || extending[dir]) return;
+    extending[dir] = true;
+    const c = ctx;
+    const cur = $state.snapshot(current) as AssetResponseDto;
+    try {
+      const more = await extendFilmstrip(f, dir, cur);
+      if (film !== f) return; // reloaded meanwhile
+      film = more;
+      const el = stripEl;
+      const fromEnd = el ? el.scrollWidth - el.scrollLeft : 0;
+      items = more.items;
+      noteListed(more.added);
+      if (el && dir === 'older') {
+        await tick();
+        el.scrollLeft = el.scrollWidth - fromEnd;
+      }
+      if (more.added.length) void refreshCull(more.added, true).then(() => loadRejected(c, cur, more.added));
+    } catch (e) {
+      console.warn('Filmstrip: could not load more photos', e);
+    } finally {
+      extending[dir] = false;
+    }
+  }
+
+  /** Scrolled near an end of what is loaded: the next photos that way. */
+  function nearEnd() {
+    const el = stripEl;
+    if (!el || loading) return;
+    const margin = el.clientWidth;
+    if (el.scrollLeft < margin) void extend('older');
+    if (el.scrollWidth - el.scrollLeft - el.clientWidth < margin) void extend('newer');
+  }
+
+  // Gone to a photo near an end (← →, or opened from the strip): the next photos that way. Up to
+  // TIMELINE_LOAD_MAX photos without scrolling, so a filter that leaves few doesn't load the library.
+  const TIMELINE_LOAD_MAX = 3000;
+  $effect(() => {
+    const i = index;
+    const n = strip.length;
+    if (loading || i < 0 || items.length >= TIMELINE_LOAD_MAX) return;
+    untrack(() => {
+      if (i < 25) void extend('older');
+      if (n - i <= 25) void extend('newer');
+    });
+  });
+
   /** Which photos carry a reject tag (the culler's or a manual one). */
   async function loadRejected(c: string | null, cur: AssetResponseDto, list: AssetResponseDto[]) {
     try {
       const tagIds = rejectTagIds(currentTagRoot(), await getAllTags());
-      const rejected = await loadTagged(c, cur, tagIds);
+      const rejected = await loadTagged(c, cur, tagIds, list);
       for (const a of list) noteFacts(a.id, { rejected: rejected.has(a.id) });
       rejectsKnown = true;
     } catch (e) {
@@ -221,12 +285,14 @@
     }
   }
 
-  async function refreshCull(list = items) {
+  /** What the culler says about these photos; `add`: on top of what it said about the others. */
+  async function refreshCull(list = items, add = false) {
     culler = await cullerStatus();
     setTagRoot(culler?.tagRoot);
     if (!culler) return;
     try {
-      cull = (await lookupCull(list.map((a) => a.id))) ?? {};
+      const found = (await lookupCull(list.map((a) => a.id))) ?? {};
+      cull = add ? { ...cull, ...found } : found;
     } catch (e) {
       cullError = e instanceof Error ? e.message : String(e);
     }
@@ -491,7 +557,7 @@
   </div>
   {#if !collapsed}
     <div class="resize" role="separator" aria-orientation="horizontal" aria-label="Thumbnail size" title="Drag to make the thumbnails bigger or smaller" onpointerdown={resize}></div>
-    <div class="strip" role="listbox" aria-label="Photos" style:--thumb-h="{thumbH}px">
+    <div class="strip" role="listbox" aria-label="Photos" style:--thumb-h="{thumbH}px" bind:this={stripEl} onscroll={nearEnd}>
       {#each strip as s (s.asset.id)}
         {@const a = s.asset}
         {@const f = factsOf(a.id)}
