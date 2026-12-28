@@ -61,7 +61,24 @@ try {
     return [box.x + box.width * fx, box.y + box.height * fy];
   };
 
+  /** Mean red, green and blue (0..255) on screen of a patch of the field, away from the dot. */
+  const onScreen = async () => {
+    const [x, y] = await at(0.2, 0.2);
+    const png = await page.screenshot({ clip: { x: x - 10, y: y - 10, width: 20, height: 20 } });
+    return ed(async (b64) => {
+      const bmp = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+      const c = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d');
+      c.drawImage(bmp, 0, 0);
+      const { data } = c.getImageData(0, 0, bmp.width, bmp.height);
+      const sum = [0, 0, 0];
+      for (let i = 0; i < data.length; i++) if (i % 4 < 3) sum[i % 4] += data[i];
+      return sum.map((v) => v / (data.length / 4));
+    }, png.toString('base64'));
+  };
+  const sameOnScreen = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 3);
+
   const before = await dotAndRing();
+  const screenBefore = await onScreen();
   check('the dot is there to start with', before.ring - before.dot > 40, JSON.stringify(before));
 
   await page.keyboard.press('q');
@@ -78,6 +95,8 @@ try {
   await settle(800);
   const spots = await ed(() => JSON.parse(JSON.stringify(globalThis.__editor.recipe.spots ?? [])));
   const s = spots[0];
+  const screenHealed = await onScreen();
+  check('the photo on screen stays as it was around the first spot', sameOnScreen(screenBefore, screenHealed), JSON.stringify({ screenBefore, screenHealed }));
   check('a click adds a spot where it was clicked', spots.length === 1 && Math.abs(s.x - 0.5) < 0.01 && Math.abs(s.y - H / W / 2) < 0.01 && Math.abs(s.r - r0) < 1e-4, JSON.stringify(spots));
   check('its source is beside it, not on it', s && Math.hypot(s.sx - s.x, s.sy - s.y) >= 2 * s.r, JSON.stringify(s));
 
@@ -130,6 +149,8 @@ try {
   await settle();
   const afterDelete = await ed(() => ({ has: 'spots' in globalThis.__editor.recipe, sel: globalThis.__editor.spotSel }));
   check('Delete removes the selected spot (and the field)', !afterDelete.has && afterDelete.sel === null, JSON.stringify(afterDelete));
+  const screenBack = await onScreen();
+  check('and after the last spot goes', sameOnScreen(screenBefore, screenBack), JSON.stringify({ screenBefore, screenBack }));
   const back = await dotAndRing();
   check('without spots the photo is as decoded again', Math.abs(back.dot - before.dot) < 1 && Math.abs(back.ring - before.ring) < 1, JSON.stringify({ before, back }));
 

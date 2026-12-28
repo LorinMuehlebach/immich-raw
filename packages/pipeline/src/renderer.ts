@@ -1176,9 +1176,10 @@ export class Renderer {
   /** Renders the fitted preview (canvas size = frame size in proxy pixels). */
   render(recipe: Recipe, opts: RenderOptions): FrameInfo {
     if (this.isLost) throw new Error('Graphics context lost');
-    const { camera, proxy } = this.requireSource();
     const r = opts.before ? beforeRecipe(recipe, this.photoDefaults ?? undefined) : recipe;
+    // First: it may build the proxy again and delete the old one.
     this.syncSpots(r);
+    const { camera, proxy } = this.requireSource();
     const frame = this.frameFor(r, opts.mode);
     const an = this.analyze(r, frame);
     const T = this.chainTargets('fit', frame.width, frame.height);
@@ -1201,9 +1202,10 @@ export class Renderer {
    */
   renderZoom(recipe: Recipe, source: SourceImage, view: ZoomView, opts: Omit<RenderOptions, 'mode'>): FrameInfo {
     if (this.isLost) throw new Error('Graphics context lost');
-    const { camera, proxy } = this.requireSource();
     const r = opts.before ? beforeRecipe(recipe, this.photoDefaults ?? undefined) : recipe;
+    // First: it may build the proxy again and delete the old one.
     this.syncSpots(r);
+    const { camera, proxy } = this.requireSource();
     const an = this.analyze(r, this.frameFor(r, 'edit'));
     // Frame in screen pixels at this zoom: the full-resolution frame scaled by view.scale.
     const fullFrame = this.frameFor(r, 'edit', camera.fullWidth, camera.fullHeight);
