@@ -19,6 +19,8 @@ Tools around the edit: seeing it, going back, reusing it and moving between phot
 
 ![Before/after](images/workflow/before-after.jpg)
 
+![Zoomed in to 100 %: the navigator at the top left outlines the part on screen](images/workflow/navigator.jpg)
+
 ![Clipping warnings (J): blown highlights in red](images/workflow/clipping.jpg)
 
 ![The waveform of a sunset: the bright horizon and the dark sea below it](images/workflow/waveform.jpg)
@@ -185,8 +187,9 @@ Going to the editor and back to Immich uses Lightroom's keys:
 - **G** (Lightroom's Library grid) opens the Immich page you came from without the photo: the
   timeline, the album, the person or the search, scrolled to the photo.
 - **E** (Lightroom's Loupe) opens the photo itself in Immich, like the **Back to Immich** button.
-- **G** and **E** work from any tool, zoom or Compare, and while a photo is still opening. Esc goes back too,
-  but first closes what is open (a mask being drawn, a tool, the 1:1 zoom, Compare, a selection).
+- **G** and **E** work from any tool, zoom or Compare, and while a photo is still opening. Esc goes
+  back too, but first closes what is open (a mask being drawn, a tool, the 1:1 zoom, Compare, a
+  selection).
 - With drafts, they ask first whether to save them.
 
 ![The shortcut list](images/workflow/shortcuts.jpg)

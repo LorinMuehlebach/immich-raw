@@ -4,11 +4,11 @@ Lightroom-style RAW editing and culling for [Immich](https://immich.app), right 
 
 ![The editor on a Canon RAW of Table Mountain: Auto tone, a little clarity, dehaze and vibrance](docs/images/readme/editor.jpg)
 
-immich-raw adds two buttons to Immich:
+immich-raw adds these two buttons to Immich, among others:
 
-- **Edit RAW** (or the D key) in the photo viewer opens the RAW file in a full photo editor. **Save to Immich**
-  puts the result back as a JPEG, stacked with the original. The RAW is never changed, and the edit
-  is stored with it, so you can reopen the photo later and carry on.
+- **Edit RAW** (or the D key) in the photo viewer opens the RAW file in a full photo editor. **Save
+  to Immich** puts the result back as a JPEG, stacked with the original. The RAW is never changed,
+  and the edit and its history are stored with it, so you can reopen the photo later and carry on.
 - **Cull with immich-raw** in the selection bar opens the photos you selected in a cull view. Go
   through a shoot by key, let **Auto cull** stack the bursts and pick the best of each, compare
   shots side by side, and clear out what isn't worth keeping.
@@ -80,8 +80,8 @@ Each feature has a guide with screenshots.
   luminance ranges, and AI masks: subject, sky, background, people and their parts, landscape,
   objects. Edges can be grown, feathered and smoothed.
 - **[Workflow](docs/workflow.md):** histogram, waveform and vectorscope, clipping, before/after,
-  zoom to 800 % with a navigator, history, snapshots, virtual copies, presets, copy and paste, a filmstrip and
-  keyboard shortcuts.
+  zoom to 800 % with a navigator, a history kept with the edit, snapshots, virtual copies, presets,
+  copy and paste, a filmstrip and keyboard shortcuts.
 - **[Lightroom import](docs/lightroom.md):** your Lightroom edits come along. A RAW's XMP sidecar
   in Immich is offered when you first open it: tone, colour, curves, detail, lens corrections,
   transform, effects, the crop and masks (AI masks are found again). Lightroom `.xmp` presets
@@ -105,6 +105,8 @@ Each feature has a guide with screenshots.
   in front of the bracket; or bring out the range of a single RAW.
 - **[Convert to DNG](docs/dng.md):** replace a RAW with a lossless or a much smaller lossy DNG.
 - **[Phones and tablets](docs/mobile.md):** a touch layout.
+- **[MCP server](services/editor-mcp/README.md)** (optional): lets an AI agent edit and cull photos
+  in Immich with an Immich API key. Its edits show up in the editor like your own.
 
 **Your photos stay with you:** decoding, editing, AI masks and AI Upscale run in your browser, and
 only the optional culler looks at photos, on your own server ([Under the hood](docs/under-the-hood.md)).

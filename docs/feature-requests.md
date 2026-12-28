@@ -13,31 +13,14 @@ Ideas that are wanted but not built yet, with what stands in the way.
 
 ## Culling
 
-- **A cull view and "mark for deletion".** Today the culler only judges a shot against the others
-  in its burst (photos with a neighbour within 90 s), so a lone black frame, a pocket shot or a
-  receipt is never looked at, and the filmstrip lists RAWs only. Plan:
-  - **Ground rules:** the culler only *marks* (tags `Culling/Delete?/…`); trashing happens after
-    a review, into Immich's trash, a whole capture at a time. Keeping a marked photo tags it
-    `Culling/Keep` and it is never marked again; favourites and photos with stars never are.
-    Marks aim at 95 % precision: unclear photos are sorted, not marked.
-  - **Step 0, a labelled set:** synthetic cases (the sample RAWs darkened, brightened, blurred in
-    steps) and about 200 real photos labelled keep or delete, to set the thresholds and count
-    false marks before anything is on by default.
-  - **Severely under- or overexposed, really unsharp:** absolute checks on every photo, singles
-    and every shot of a burst: too dark when even the brightest part is near black (RAW: below
-    what can be pushed back), too bright when most of the frame is clipped, unsharp when even the
-    sharpest 5 % has almost no fine detail. Protect night skies, fireworks, silhouettes, fog.
-  - **A cull view** (`/immich-raw/cull`, from Immich's selection, an album, a day or the
-    filmstrip): every file type, RAW + JPEG pairs and stacks as one item; grid, loupe and 2–4 up
-    compare with synchronised zoom; P/X/U/0–5, D mark, K keep, Z 100 % on the eyes or sharpest
-    spot, Tab next unreviewed; clipping overlay and histogram; filters and progress; works
-    without the culler (the marks need it).
-  - **Review marked:** by reason, most certain first, with the measurement; K keep, Del trash,
-    Trash all shown (asks first), undo per run; kept photos feed threshold suggestions.
-  - **Documents, screenshots, no subject** (hardest): screenshots from metadata (no camera,
-    PNG, screen-sized); CLIP zero-shot against junk labels (document, receipt, whiteboard, screen,
-    QR code, floor, pocket, finger) and keep labels, with text embeddings computed once and kept
-    as constants; "no subject" only when there is almost no detail, nothing detected and CLIP
-    agrees. Per category: off, mark, or archive / album "Documents" instead of the trash.
-  - **Order:** step 0, the exposure and sharpness marks, the cull view, the review, then
-    documents. Risk: CLIP confusing menus and posters with documents.
+The [cull view](cull.md) and the [marks for deletion](culler.md#marks-for-deletion) (too dark, too
+bright, unsharp) are built. Still wanted:
+
+- **Documents, screenshots, no subject.** Screenshots from metadata (no camera, PNG, screen-sized);
+  CLIP zero-shot against junk labels (document, receipt, whiteboard, screen, QR code, floor,
+  pocket, finger) and keep labels, with text embeddings computed once and kept as constants; "no
+  subject" only when there is almost no detail, nothing detected and CLIP agrees. Per category: off,
+  mark, or archive / album "Documents" instead of the trash. Risk: CLIP confusing menus and posters
+  with documents.
+- **A labelled set.** About 200 real photos labelled keep or delete, next to synthetic cases, to
+  check the marks' thresholds against (aim: 95 % precision).

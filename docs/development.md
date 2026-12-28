@@ -79,7 +79,9 @@ Project layout:
   - `dng`: DNG writer;
   - `geo`: GPS tracks (GPX, KML, TCX) and matching them to capture times;
   - `inject`: the Immich button.
-- `services/culler/`: the optional culler (Python).
+- `services/`:
+  - `culler`: the optional culler (Python);
+  - `editor-mcp`: the optional MCP server, for AI agents (Node).
 - `deploy/`: Dockerfile, reverse-proxy snippets and the try-it demo.
 - `e2e/`: test Immich, seed, smoke-test and screenshot scripts.
 - `licenses/`: third-party licence texts.

@@ -177,7 +177,7 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
 ## Screenshots
 
 `node e2e/screenshots.mjs [section ...]` takes the pictures of the guides in `docs/`, into
-`docs/images/<section>/`. The sections are getting-started, editing, upright, masks, polygon, workflow,
+`docs/images/<section>/`. The sections are getting-started, editing, upright, heal, masks, polygon, workflow,
 scopes, copies, export, upscale, dng, stacking, cull, mobile and readme (the README's pictures,
 each on another photo); without any, it takes them all.
 
@@ -193,7 +193,8 @@ each on another photo); without any, it takes them all.
   browser profile in `e2e/out/screenshots-profile`.
 - **What it changes:** it resets `venice-dawn` and saves an edit of it, makes the albums
   "immich-raw samples" and "immich-raw bursts" if missing, and stacks the bursts, then takes the
-  stacks apart again.
+  stacks apart again. It also turns off Immich's check for new versions, whose notice would cover
+  the pages.
 - **When a section fails:** the page it stopped on is saved as
   `e2e/out/screenshots-failed-<section>.png`. Rendering large RAWs needs a lot of memory; on a
   busy computer a section can fail and simply needs to run again.

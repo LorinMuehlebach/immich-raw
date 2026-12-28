@@ -1,4 +1,4 @@
-# immich-raw try-it demo: a throwaway Immich with immich-raw in front and five sample RAWs.
+# immich-raw try-it demo: a throwaway Immich with immich-raw in front and eight sample RAWs.
 # Not for your photos: the login below is public, and other devices on your network can open it.
 #
 #   docker compose -f oci://ghcr.io/lorinmuehlebach/immich-raw-demo up -d                    # start

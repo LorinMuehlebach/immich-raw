@@ -178,8 +178,10 @@ spot: the editor takes pixels from a place nearby that looks alike and shows it 
   press [ and ], to change its size.
 - **Size**, **Feather** (how much of the edge fades out) and **Opacity** change the selected spot;
   with none selected, they set the next one.
-- **New source** (/) takes the pixels from another place (not for Remove (AI) and Red Eye). **Remove spot** (Delete) and **Clear
-  all** take spots off.
+- **New source** (/) takes the pixels from another place (not for Remove (AI) and Red Eye).
+  **Remove spot** (Delete) and **Clear all** take spots off.
+
+![Spot removal: a healed spot and the dashed circle its pixels come from](images/editing/heal.jpg)
 
 Dragging the photo when zoomed in pans it and adds no spot; on phones and tablets **Heal** is a
 tab ([Phones and tablets](mobile.md)). Spots stay on the photo when you crop, straighten or turn it. Before/after (\) shows the photo
