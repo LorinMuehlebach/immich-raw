@@ -1,10 +1,12 @@
 export * from './color/index.ts';
 export * from './auto.ts';
+export { autoWhiteBalance, type AutoWbCamera } from './auto-wb.ts';
 export { TONE_WINDOWS } from './tone-windows.ts';
 export { HDR_TONE, hdrCurve } from './hdr-tone.ts';
 export * from './curves.ts';
 export * from './geometry.ts';
 export * from './lens.ts';
+export { fillFromResult, fillRequest, type FillRequest, type SpotFill } from './retouch.ts';
 export * from './masks.ts';
 export * from './uniforms.ts';
 export {

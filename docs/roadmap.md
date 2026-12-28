@@ -9,48 +9,31 @@ look the same without a version bump.
 
 | # | Feature | Size | State |
 |---|---|---|---|
-| 1 | [Lightroom Depth Range import](#1-lightroom-depth-range-import) | S | planned |
-| 2 | [Filmstrip and stack window for every photo](#2-filmstrip-and-stack-window-for-every-photo) | S | planned |
-| 3 | [Cull a whole day or album](#3-cull-a-whole-day-or-album) | M | planned |
+| 1 | [Lightroom Depth Range import](#1-lightroom-depth-range-import) | S | done |
+| 2 | [Filmstrip and stack window for every photo](#2-filmstrip-and-stack-window-for-every-photo) | S | done |
+| 3 | [Cull a whole day or album](#3-cull-a-whole-day-or-album) | M | done from the filmstrip; from Immich's pages planned |
 | 4 | [Auto cull: documents, screenshots, no subject](#4-auto-cull-documents-screenshots-no-subject) | L | planned |
-| 5 | [Spot removal, healing and red eye](#5-spot-removal-healing-and-red-eye) | L | planned |
+| 5 | [Spot removal, healing and red eye](#5-spot-removal-healing-and-red-eye) | L | done; Lightroom import planned |
 | 6 | [Panorama merge](#6-panorama-merge) | XL | later |
 | 7 | [Export: Content Credentials and wide-gamut AVIF and JPEG XL](#7-export-content-credentials-and-wide-gamut-avif-and-jpeg-xl) | M | later |
 
 ## 1. Lightroom Depth Range import
 
-The editor has Depth Range masks, but [Lightroom import](lightroom.md) still leaves Lightroom's
-out.
-
-- Read Lightroom's depth range (a range mask of `Type` 3, skipped now in
-  `packages/xmp/src/masks.ts`) and map its range and feather onto the editor's Range and
-  Smoothness.
-- Lightroom's depth comes from the iPhone's depth map, the editor's from its AI model, so the range
-  may need widening a little. Check it on a photo with both.
-- Done when: an XMP with a Depth Range mask imports with no "not supported" note, with a test and
-  the line removed from [lightroom.md](lightroom.md).
+Done: Lightroom's Depth Range masks import with their range and Smoothness
+([Lightroom import](lightroom.md)).
 
 ## 2. Filmstrip and stack window for every photo
 
-The filmstrip lists RAWs only, and the stack window opens only RAWs in the editor
-([editing.md](editing.md), [culler.md](culler.md#known-limits)), though JPEGs and other photos can
-be edited now.
-
-- List every photo of a day in the filmstrip, a RAW and its camera JPEG as one item (as in the cull
-  view), and open any of them from the stack window.
-- Done when: a day of JPEGs from a phone can be edited one after the other from the filmstrip, and
-  both limits are gone from the manuals.
+Done: the filmstrip lists every photo, a RAW and its camera JPEG as one item, and the stack window
+opens any shot in the editor ([Workflow → Filmstrip](workflow.md#filmstrip)).
 
 ## 3. Cull a whole day or album
 
-The cull view only opens Immich's selection ([cull.md](cull.md#limits)). Selecting a big shoot by
-hand is slow.
+Done from the editor: **Cull…** in the filmstrip opens every photo of the album or person, or of
+the day, in the cull view without selecting them (up to 5000; [cull.md](cull.md)).
 
-- Open it from an album page and a day in Immich's timeline (a button next to **Cull with
-  immich-raw**), and from the editor's filmstrip, by address: `/immich-raw/cull?album=…`,
-  `?day=…`.
-- Load the photos page by page, as for a large selection now.
-- Done when: an album of 2000 photos opens in the cull view without selecting them.
+Still planned: the same from Immich's own pages, a button on an album page and on a day in the
+timeline next to **Cull with immich-raw**, opening `/immich-raw/cull?album=…` or `?day=…`.
 
 ## 4. Auto cull: documents, screenshots, no subject
 
@@ -76,21 +59,12 @@ a review, `Culling/Keep` and favourites and photos with stars are never marked, 
 
 ## 5. Spot removal, healing and red eye
 
-The biggest editing feature Lightroom has that the editor doesn't, and Lightroom import skips it.
+Done: Heal, Clone, Remove (AI) and Red Eye ([Editing → Spot removal](editing.md#spot-removal)), in
+the recipe's optional `spots` list, so old edits look the same.
 
-- **Heal and clone:** spots as circles or brush strokes, each with a source the editor picks and
-  the user can move. Heal matches the source's colour and brightness to the spot's edge; clone
-  copies it as it is. Rendered on the GPU in the pipeline, before masks.
-- **Remove (AI):** an inpainting model in the ONNX worker the AI masks already use, downloaded
-  once after asking, like Denoise. MI-GAN (about 30 MB) for speed, LaMa if it looks clearly better;
-  check licences first. The result is cached per spot, so the photo doesn't run the model again on
-  every change.
-- **Red eye:** find the pupil in a circle, take out the red.
-- **Recipe:** a new optional `spots` list; absent means none, so old edits look the same without a
-  version bump. Spots follow crop, rotation and transform like masks.
-- **Lightroom import** of spot removal and red eye from the XMP.
-- Risk: a removal that runs the model must render the same on export as in the preview: render it
-  at full size once, then scale for the preview.
+Still planned: **Lightroom import** of spot removal and red eye from the XMP. Lightroom's spots
+are circles and brush strokes with a source; the editor's are circles, so brush strokes need a
+chain of circles or a new spot shape.
 
 ## 6. Panorama merge
 
@@ -132,3 +106,5 @@ Built from earlier plans, with their guides:
   Blur ([Masks](masks.md)), [AI Denoise](upscale.md).
 - The [cull view](cull.md) with marks for deletion, review and trash, and Auto cull: stacks, best
   pick and marks in one step.
+- [Spot removal](editing.md#spot-removal), Lightroom Depth Range import, the filmstrip for every
+  photo, and **Cull…** from the filmstrip (items 1, 2, 3 and 5 above).

@@ -219,20 +219,24 @@ vec3 developInput(vec2 t) { return applyDehaze(developBase(t), t, uDehaze); }
 uniform int uMaskCount;
 uniform int uCompCount;
 #define MAX_COLOR_SAMPLES 16
-uniform ivec4 uCompInfo[MAX_COMP]; // kind (1 linear, 2 radial, 3 luminance, 4 brush, 5 colour, 6 AI, 7 refined part, 8 refined mask), mode (0 add, 1 subtract, 2 intersect), mask slot, invert
-uniform vec4 uCompA[MAX_COMP];
-uniform vec4 uCompB[MAX_COMP];
+// The arrays are in a uniform block: as plain uniforms they would take ~120 of the 224-256
+// uniform vectors many phones allow a fragment shader (gl.ts sets block members by name).
+layout(std140) uniform MaskParams {
+  ivec4 uCompInfo[MAX_COMP]; // kind (1 linear, 2 radial, 3 luminance, 4 brush, 5 colour, 6 AI, 7 refined part, 8 refined mask), mode (0 add, 1 subtract, 2 intersect), mask slot, invert
+  vec4 uCompA[MAX_COMP];
+  vec4 uCompB[MAX_COMP];
+  vec4 uMaskTone[MAX_MASK];  // shadows, highlights, whites, blacks
+  vec4 uMaskE[MAX_MASK];     // exposure (EV), contrast, clarity, texture
+  vec4 uMaskC[MAX_MASK];     // temp, tint, saturation, hue (radians)
+  vec4 uMaskD[MAX_MASK];     // dehaze, sharpness, colour overlay a, b
+  vec4 uColorSamples[MAX_COLOR_SAMPLES]; // sampled colours: OKLab a/L, b/L
+};
 uniform vec2 uMaskFrame;           // source s -> mask frame
-uniform vec4 uMaskTone[MAX_MASK];  // shadows, highlights, whites, blacks
-uniform vec4 uMaskE[MAX_MASK];     // exposure (EV), contrast, clarity, texture
-uniform vec4 uMaskC[MAX_MASK];     // temp, tint, saturation, hue (radians)
-uniform vec4 uMaskD[MAX_MASK];     // dehaze, sharpness, colour overlay a, b
 uniform sampler2D uBrush;          // brush coverage maps, packed (brush.ts)
 uniform sampler2D uAiMask;         // AI selection maps in decoded-image coordinates, packed
 uniform sampler2D uPartRefined;    // mask parts with a refined edge, in source coordinates, packed (mask-refine.ts)
 uniform sampler2D uMaskRefined;    // whole masks with a refined edge, the same way
 uniform mat3 uMaskLms;             // working space -> OKLab LMS, for colour ranges
-uniform vec4 uColorSamples[MAX_COLOR_SAMPLES]; // sampled colours: OKLab a/L, b/L
 
 // Colour range feature: OKLab chroma divided by lightness (doesn't change with exposure),
 // and the lightness itself.
@@ -591,13 +595,7 @@ uniform mat3 uLmsToSrgb;
 uniform float uShadowTint;    // calibration: -1 green .. +1 magenta, in the shadows
 uniform int uMixer;           // 1 when any Color Mixer band is set (colour profiles)
 uniform int uBwMix;           // 1 when any B&W band is set (monochrome)
-uniform float uBandHue[8];    // band centres, OKLab hue in radians, ascending
-uniform float uMixHue[8];     // hue shift per band, radians
-uniform float uMixSat[8];     // chroma gain - 1 per band
-uniform float uMixLum[8];     // lightness change per band, -1..1
-uniform float uBw[8];         // B&W mix per band, -1..1
 uniform int uGrading;         // 1 when any colour grading wheel is set
-uniform vec2 uGradeAB[4];     // OKLab (a, b) offsets: shadows, midtones, highlights, global
 uniform vec4 uGradeLum;       // OKLab lightness offsets, same order
 uniform vec2 uGradeShape;     // tone where shadows meet highlights, weight exponent
 uniform vec4 uDefringe;       // purple amount, green amount (0..1), -, enabled
@@ -616,8 +614,18 @@ uniform highp sampler2D uProfileCurveTex; // r: curve output at x = max * u^2
 uniform int uSCurveCustom;    // 1: display S-curve strength from uSCurve, else Color's 0.25
 uniform float uSCurve;
 uniform float uBaseFix;       // Adobe profiles: strength of the Lightroom-like tone correction (color/adobe-tone.ts)
-uniform vec2 uBaseKnots[33];  // display lightness -> Lightroom's, increasing
-uniform vec2 uChromaKnots[10]; // display lightness -> chroma gain (Lightroom is more colourful), increasing
+// The arrays, in a uniform block so they don't count against the fragment uniform vectors
+// (see MaskParams).
+layout(std140) uniform ToneParams {
+  float uBandHue[8];    // band centres, OKLab hue in radians, ascending
+  float uMixHue[8];     // hue shift per band, radians
+  float uMixSat[8];     // chroma gain - 1 per band
+  float uMixLum[8];     // lightness change per band, -1..1
+  float uBw[8];         // B&W mix per band, -1..1
+  vec2 uGradeAB[4];     // OKLab (a, b) offsets: shadows, midtones, highlights, global
+  vec2 uBaseKnots[33];  // display lightness -> Lightroom's, increasing
+  vec2 uChromaKnots[10]; // display lightness -> chroma gain (Lightroom is more colourful), increasing
+};
 uniform int uFilmLut;         // 1: display-space 3D LUT after the tone curve
 uniform float uFilmLutAmount;
 uniform highp sampler3D uFilmLutTex; // display sRGB -> sRGB, red along x

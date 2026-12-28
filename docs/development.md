@@ -27,6 +27,8 @@ photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checko
 - `node e2e/probe-editor-offline.mjs [screenshot.png]`: the editor on a small synthetic DNG with a
   mocked Immich API (lens shading from a GainMap, creative LUT, preset Amount, Copy image).
 - `node e2e/probe-geotag.mjs [screenshot.png]`: the geotag page with a mocked Immich API.
+- `node e2e/probe-heal.mjs [screenshot.png]`: Spot removal on a synthetic DNG with a mocked Immich:
+  a click heals a dot (in the export too), the source drags, Delete and undo work.
 - `node e2e/probe-depth.mjs [mask.png] [lens-blur.png]`: Depth Range masks and Lens Blur with the
   real depth model (downloaded from Hugging Face once) on a DNG made from a docs screenshot.
 - `node e2e/probe-review.mjs [screenshot.png]`: the cull view with a mocked Immich (captures,
@@ -77,7 +79,9 @@ Project layout:
   - `dng`: DNG writer;
   - `geo`: GPS tracks (GPX, KML, TCX) and matching them to capture times;
   - `inject`: the Immich button.
-- `services/culler/`: the optional culler (Python).
+- `services/`:
+  - `culler`: the optional culler (Python);
+  - `editor-mcp`: the optional MCP server, for AI agents (Node).
 - `deploy/`: Dockerfile, reverse-proxy snippets and the try-it demo.
 - `e2e/`: test Immich, seed, smoke-test and screenshot scripts.
 - `licenses/`: third-party licence texts.

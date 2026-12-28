@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchoredCentre, clampZoom, fitScale, nextScale, panBy, viewScale, VIEW_PAD, wheelFactor, zoomAnchored, zoomTo, ZOOM_MAX, type ZoomState } from './zoom.ts';
+import { anchoredCentre, clampZoom, fitScale, nextScale, panBy, viewScale, visibleRect, VIEW_PAD, wheelFactor, zoomAnchored, zoomTo, ZOOM_MAX, type ZoomState } from './zoom.ts';
 
 const frame = { width: 9566, height: 6374 }; // Sony A7R V
 const vp = { width: 1400, height: 900, dpr: 1.5 };
@@ -105,5 +105,20 @@ describe('zoom', () => {
     // Near an edge the view is clamped instead.
     const edge = zoomAnchored({ scale: fit, p: [0, 0] }, 4, [700, 450], frame, vp)!;
     expect(shown(edge)[0]).toBeCloseTo(0, 6);
+  });
+
+  it('says which part of the frame a zoomed view shows', () => {
+    const z = zoomTo([0.5, 0.5], 1, frame, vp);
+    const r = visibleRect(z, frame, vp);
+    expect(r.w).toBeCloseTo((vp.width * vp.dpr) / frame.width, 9);
+    expect(r.h).toBeCloseTo((vp.height * vp.dpr) / frame.height, 9);
+    expect(r.x + r.w / 2).toBeCloseTo(0.5, 9);
+    // At a corner the rectangle stays inside the frame.
+    const corner = visibleRect(zoomTo([0, 1], 1, frame, vp), frame, vp);
+    expect(corner.x).toBeCloseTo(0, 9);
+    expect(corner.y + corner.h).toBeCloseTo(1, 9);
+    // An axis the zoomed frame does not fill is shown whole.
+    const tall = visibleRect({ on: true, cx: 0.5, cy: 0.5, scale: 0.05 }, frame, vp);
+    expect(tall).toMatchObject({ x: 0, w: 1 });
   });
 });

@@ -14,9 +14,12 @@ Tools around the edit: seeing it, going back, reusing it and moving between phot
   The choice is kept in the browser.
 - **Before/after:** `\` or **Before** in the header.
 - **Zoom:** double-click the photo or Z for 100 %; Ctrl + mouse wheel, or pinch on a trackpad, for
-  free zoom up to 800 %.
+  free zoom up to 800 %. While zoomed in, the **navigator** at the top left shows the whole
+  photo with the part on screen outlined. Click it to go to that spot, or drag the outline to pan.
 
 ![Before/after](images/workflow/before-after.jpg)
+
+![Zoomed in to 100 %: the navigator at the top left outlines the part on screen](images/workflow/navigator.jpg)
 
 ![Clipping warnings (J): blown highlights in red](images/workflow/clipping.jpg)
 
@@ -28,6 +31,14 @@ Tools around the edit: seeing it, going back, reusing it and moving between phot
 
 - **History** lists every change with its name; click a step to go back to it. Ctrl+Z and
   Ctrl+Shift+Z (or the arrows in the header) undo and redo.
+- **The history is kept with the edit.** Save stores it on the RAW in Immich (each virtual copy has
+  its own), so the next time you open the photo it goes on from there. Click **Open**, the first
+  step, to go back to the photo before its first edit. Hover a step to see when it was made.
+  - Up to 500 steps, fewer when they hold many brush strokes (it is kept under 128 kB). Past that
+    the oldest go, after the first: **Open** always stays.
+  - An edit saved without its history (by an older version of the editor) starts with its saved
+    state as **Open (saved edit)**. So does an edit changed elsewhere since: its saved state is added
+    at the end.
 - **Snapshots** save the current settings under a name (+), stored on the RAW in Immich.
 
 ![History and snapshots in the left panel](images/workflow/history-snapshots.jpg)
@@ -39,7 +50,7 @@ so going to another photo (in the filmstrip, with the keys) or another copy neve
 - **When:** a moment after you stop editing, and whenever you leave the photo.
 - **Opening a photo with a draft** opens the draft: the title line says "unsaved changes", and the
   filmstrip marks the photo with a blue dot. One undo step goes back to the saved edit; within one
-  visit to the editor, each photo keeps its whole undo history.
+  visit to the editor, each photo keeps its whole undo history, and Save keeps it with the edit.
 - **Save** stores it in Immich as usual, and the draft goes. **Discard** in the title line goes back
   to the saved edit (or the photo's defaults).
 - **Save N drafts**, in the filmstrip's header, saves the drafts of the photos in the filmstrip,
@@ -94,12 +105,17 @@ another photo; **Previous** (Ctrl+Alt+V) applies the settings of the photo you e
 
 ## Filmstrip
 
-Below the photo: the RAWs of the album or person you opened the photo from, otherwise the RAWs
-taken within 12 hours of it. ← and → go to the previous and next photo, ↑ and ↓ to the previous
-and next stack (past the rest of the open photo's stack) or single photo. With the culler it also
-shows stacks ([Stacking](stacking.md)).
+Below the photo: the photos of the album or person you opened the photo from. Opened from the
+timeline, all your photos: 150 on either side of the open one at first, and 150 more each time you
+come near either end, by scrolling the strip or going to a photo near it. A RAW and its camera JPEG
+are one thumbnail, the RAW; the editor's own JPEGs aren't listed (the RAW's thumbnail shows the
+edit). ← and → go to the previous and next photo, ↑ and ↓ to the previous and next stack (past the
+rest of the open photo's stack) or single photo. With the culler it also shows stacks
+([Stacking](stacking.md)). **Cull…** in its header opens all the photos of the album or person
+(not only the ones the strip has room for), or from the timeline the photos taken within 12 hours
+of the open one, in the [cull view](cull.md).
 
-Each thumbnail shows the photo as edited: its draft's picture, else its saved JPEG, else the RAW.
+Each thumbnail shows the photo as edited: its draft's picture, else its saved JPEG, else the photo.
 Along its bottom: ✕ rejected, ♥ picked, its stars, ● a draft or ✎ a saved edit. Drag the strip's
 top edge to make the thumbnails bigger.
 
@@ -164,5 +180,16 @@ editor offers to apply its settings, masks included.
 ## Keyboard shortcuts
 
 On a computer, the editor lists its shortcuts at the bottom of the right-hand panel.
+
+Going to the editor and back to Immich uses Lightroom's keys:
+- **D** (Lightroom's Develop) in Immich's photo viewer opens the photo in the editor, like the
+  **Edit RAW** button. In Immich's timeline, D still moves by a day.
+- **G** (Lightroom's Library grid) opens the Immich page you came from without the photo: the
+  timeline, the album, the person or the search, scrolled to the photo.
+- **E** (Lightroom's Loupe) opens the photo itself in Immich, like the **Back to Immich** button.
+- **G** and **E** work from any tool, zoom or Compare, and while a photo is still opening. Esc goes
+  back too, but first closes what is open (a mask being drawn, a tool, the 1:1 zoom, Compare, a
+  selection).
+- With drafts, they ask first whether to save them.
 
 ![The shortcut list](images/workflow/shortcuts.jpg)

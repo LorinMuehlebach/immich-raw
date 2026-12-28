@@ -87,6 +87,9 @@ export const DECODER = { name: 'libraw-wasm', version: '1.6.0+nothread', libraw:
 interface RawWasmMeta {
   width: number;
   height: number;
+  /** The frame the visible area is cut from: never turned. */
+  raw_width?: number;
+  raw_height?: number;
   flip: number;
   camera_make: string;
   camera_model: string;
@@ -109,6 +112,26 @@ interface RawWasmMeta {
   };
 }
 
+/**
+ * The visible size in sensor orientation, as the decoded images are (userFlip 0). For a
+ * quarter turn (flip 5 or 6) LibRaw reports it turned upright: taken as the sensor's, a
+ * portrait's zoomed view came out stretched (its frame was turned twice).
+ */
+export function sensorSize(m: { width: number; height: number; flip?: number; raw_width?: number; raw_height?: number }): { width: number; height: number } {
+  // Turned upright, one side is longer than the raw frame's (unless LibRaw left out the frame).
+  const turned = ((m.flip ?? 0) & 4) !== 0 && (!m.raw_width || !m.raw_height || m.width > m.raw_width || m.height > m.raw_height);
+  return turned ? { width: m.height, height: m.width } : { width: m.width, height: m.height };
+}
+
+/**
+ * Meta of a photo whose half-size image is `half`, in sensor orientation: a decode kept in the
+ * browser before sensorSize() has the size turned upright.
+ */
+export function sensorMeta(meta: RawMeta, half: { width: number; height: number }): RawMeta {
+  if (!(meta.flip & 4) || meta.width === meta.height || meta.width > meta.height === half.width > half.height) return meta;
+  return { ...meta, width: meta.height, height: meta.width };
+}
+
 function toMeta(m: RawWasmMeta): RawMeta {
   const c = m.color_data;
   const noColor = 'This RAW file has no color information the editor can use.';
@@ -118,8 +141,7 @@ function toMeta(m: RawWasmMeta): RawMeta {
   const camXyz = hasCamXyz(c.cam_xyz) ? c.cam_xyz : camXyzFromRgbCam(c.rgb_cam, c.pre_mul ?? []);
   if (!camXyz) throw new Error(noColor);
   return {
-    width: m.width,
-    height: m.height,
+    ...sensorSize(m),
     flip: m.flip ?? 0,
     camMul: c.cam_mul,
     preMul: c.pre_mul,
@@ -286,7 +308,8 @@ export async function readExtraMeta(bytes: Uint8Array): Promise<Pick<SensorData,
   try {
     await raw.open(bytes.slice(), { ...BASE_SETTINGS, halfSize: true } as never);
     const m = (await raw.metadata(true)) as unknown as FullMeta;
-    return extraMeta(m, m.width, m.height);
+    const { width, height } = sensorSize(m);
+    return extraMeta(m, width, height);
   } finally {
     raw.dispose();
   }
@@ -373,7 +396,7 @@ export class RawSession implements PhotoSession {
    */
   static restore(bytes: Uint8Array, meta: RawMeta, half: LinearImage): RawSession {
     // The cached meta may predate the dynamic-range baseline.
-    return new RawSession(bytes, withHighlightBaseline(meta, bytes), { ...half, halfSize: true });
+    return new RawSession(bytes, withHighlightBaseline(sensorMeta(meta, half), bytes), { ...half, halfSize: true });
   }
 
   /** Full-resolution decode (5-10 s, X-Trans ~17 s). Started once, shared by all callers. */

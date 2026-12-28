@@ -634,3 +634,10 @@ export const colorLi = (points: [number, number][]) => `        <rdf:li>
          </crs:CorrectionRangeMask>
          </rdf:Description>
         </rdf:li>`;
+
+/** A Lightroom Depth Range (Mask/RangeMask, Type 3) component <rdf:li>. */
+export const depthLi = (attrs: string, mode = 0, inverted = false) => `        <rdf:li>
+         <rdf:Description crs:What="Mask/RangeMask" crs:MaskActive="true" crs:MaskName="Depth Range 1" crs:MaskBlendMode="${mode}" crs:MaskInverted="${inverted}" crs:MaskValue="${mode ? 0 : 1}">
+         <crs:CorrectionRangeMask crs:Version="3" crs:Type="3" crs:Invert="false" crs:SampleType="0" ${attrs}/>
+         </rdf:Description>
+        </rdf:li>`;

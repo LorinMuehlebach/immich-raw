@@ -94,6 +94,8 @@
   let actions: ReviewActions | null = null;
 
   const backUrl = $derived(handoff?.returnPath ?? '/');
+  /** Opened from the editor's filmstrip: back goes to the editor. */
+  const backLabel = $derived(backUrl.startsWith(import.meta.env.BASE_URL) ? 'Back to the editor' : 'Back to Immich');
   const entries = $derived(buildEntries(visible(items, filter)));
   const entryOf = $derived(new Map(entries.flatMap((e) => e.shots.map((i) => [i.capture.id, e] as const))));
   /** The shot a stack shows: the one on show, else the one last looked at, else its best. */
@@ -882,7 +884,7 @@
 
 <div class="page">
   <header>
-    <a class="back" href={backUrl} title="Back to Immich" onclick={leave}>
+    <a class="back" href={backUrl} title={backLabel} onclick={leave}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z" /></svg>
     </a>
     <span class="name">immich-raw</span>
@@ -951,7 +953,7 @@
       <div class="card">
         <h2>Can't cull</h2>
         <p>{error}</p>
-        <a class="button" href={backUrl}>Back to Immich</a>
+        <a class="button" href={backUrl}>{backLabel}</a>
       </div>
     </main>
   {:else}

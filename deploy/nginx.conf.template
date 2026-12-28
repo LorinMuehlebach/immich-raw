@@ -2,6 +2,7 @@
 #
 # - /immich-raw/          the editor (static files)
 # - /immich-raw/culler/   the optional culler service (CULLER_URL)
+# - /immich-raw/config.json  the editor's settings (HEIC_DECODER, LIBHEIF_URL)
 # - everything else       Immich (IMMICH_URL), with the "Edit RAW" button script added to its pages
 #
 # Behind immich-plugin-loader (the recommended setup), or your own reverse proxy sending only
@@ -10,7 +11,7 @@
 # Quick setup (until the next releases): the container takes Immich's port and passes everything
 # through. That pass-through will be removed (immich-plugins docs/plan.md, phase 6).
 #
-# ${IMMICH_URL} and ${CULLER_URL} are filled in from the environment when the container starts
+# ${IMMICH_URL}, ${CULLER_URL}, ${HEIC_DECODER} and ${LIBHEIF_URL} are filled in from the environment when the container starts
 # (the nginx image's template step; see deploy/Dockerfile).
 
 # sub_filter can't rewrite compressed responses, so Immich's HTML pages are requested without
@@ -69,6 +70,16 @@ server {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $forwarded_proto;
     proxy_read_timeout 120s;
+  }
+
+  # The editor's settings from the environment: how HEIC photos are decoded (HEIC_DECODER: device,
+  # libheif or off; LIBHEIF_URL: where libheif is downloaded from, for libheif). See deploy/README.md.
+  location = /immich-raw/config.json {
+    default_type application/json;
+    add_header Cross-Origin-Resource-Policy $corp always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Cache-Control "no-cache" always;
+    return 200 '{"heicDecoder":"${HEIC_DECODER}","libheifUrl":"${LIBHEIF_URL}"}';
   }
 
   # Hashed build output: cache for a year.

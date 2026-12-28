@@ -141,6 +141,13 @@
         <option value="custom">Custom</option>
       </select>
       <button
+        class="small auto"
+        onclick={() => editor.autoWhiteBalance()}
+        disabled={editor.readOnly}
+        aria-label="Auto white balance"
+        title="Auto white balance (Ctrl+Shift+U): sets Temp and Tint so the photo's near-grey surfaces come out grey"
+      >Auto</button>
+      <button
         class="icon picker"
         class:active={editor.tool === 'wb'}
         title="White balance selector (W): click something neutral"

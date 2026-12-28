@@ -138,6 +138,15 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   place in the stack, switching (menu, reload, unsaved changes), renaming, Escape and deleting. It
   saves to Immich, then removes its copies and their JPEGs again (and a stack made only for them);
   the original edit is not saved. Run it on `fuji` too, whose saved edit must stay in front.
+- Timeline filmstrip: `node e2e/probe-timeline.mjs <out-dir>` uploads 400 small JPEGs an hour
+  apart (in 1990), opens the middle one from the timeline and checks that the strip starts with 150
+  photos either side, past the photo's day, loads more when scrolled to either end (keeping its
+  place) and when a photo near the end opens. It deletes the JPEGs again.
+- History across visits: `node e2e/probe-history.mjs <out-dir> [file name part]` (`nikon-z7` by
+  default, a RAW with no edit and no stack) edits and saves over three visits and checks that the
+  history is stored, opens again where it was saved, grows with each visit, goes back to Open and
+  takes an edit saved without it as a step. It saves to Immich, then removes the edit, its history,
+  its JPEG and the stack again.
 - Photos that aren't RAWs: `node e2e/probe-non-raw.mjs <out-dir>` uploads a JPEG, a PNG and a TIFF
   it makes itself and checks:
   - the warning (the first time in the browser; for the TIFF, which the browser can't read and so
@@ -168,7 +177,7 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
 ## Screenshots
 
 `node e2e/screenshots.mjs [section ...]` takes the pictures of the guides in `docs/`, into
-`docs/images/<section>/`. The sections are getting-started, editing, upright, masks, polygon, workflow,
+`docs/images/<section>/`. The sections are getting-started, editing, upright, heal, masks, polygon, workflow,
 scopes, copies, export, upscale, dng, stacking, cull, mobile and readme (the README's pictures,
 each on another photo); without any, it takes them all.
 
@@ -184,7 +193,8 @@ each on another photo); without any, it takes them all.
   browser profile in `e2e/out/screenshots-profile`.
 - **What it changes:** it resets `venice-dawn` and saves an edit of it, makes the albums
   "immich-raw samples" and "immich-raw bursts" if missing, and stacks the bursts, then takes the
-  stacks apart again.
+  stacks apart again. It also turns off Immich's check for new versions, whose notice would cover
+  the pages.
 - **When a section fails:** the page it stopped on is saved as
   `e2e/out/screenshots-failed-<section>.png`. Rendering large RAWs needs a lot of memory; on a
   busy computer a section can fail and simply needs to run again.

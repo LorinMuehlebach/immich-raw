@@ -11,13 +11,14 @@
   "workspaces": [
     "apps/*",
     "packages/*",
+    "services/editor-mcp",
     "spikes/*"
   ],
   "scripts": {
     "dev": "npm run build -w @immich-raw/inject && npm run dev -w @immich-raw/editor",
     "build": "npm run build -w @immich-raw/inject && npm run build -w @immich-raw/editor",
     "test": "vitest run",
-    "check": "cd apps/editor && svelte-check --tsconfig ./tsconfig.json && cd ../.. && tsc -p tsconfig.json --noEmit"
+    "check": "cd apps/editor && svelte-check --tsconfig ./tsconfig.json && cd ../.. && tsc -p tsconfig.json --noEmit && tsc -p services/editor-mcp/tsconfig.json && node services/editor-mcp/src/main.ts --help > /dev/null"
   },
   "engines": {
     "node": ">=22"
@@ -25,6 +26,7 @@
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@tsconfig/svelte": "5.0.8",
+    "libheif-js": "1.23.5",
     "svelte": "5.57.3",
     "svelte-check": "4.7.8",
     "typescript": "6.0.3",

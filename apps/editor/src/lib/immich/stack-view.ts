@@ -4,6 +4,7 @@
 import { deleteAssets, getAssetInfo, getStack, type AssetResponseDto } from '@immich/sdk';
 import { RENDER_KEY } from '@immich-raw/recipe';
 import { isRawFilename } from '@immich-raw/inject/raw';
+import { isEditorRender } from './context.ts';
 import { lookupCull, recullGroup, waitForRun, type CullInfo } from './culler.ts';
 import { readMetadata } from './save.ts';
 
@@ -16,8 +17,10 @@ export interface StackFrame {
   assets: AssetResponseDto[];
   /** The file shown for the shot: its edit, else the camera JPEG, else the RAW. */
   face: AssetResponseDto;
-  /** The RAW to open in the editor, if the shot has one. */
+  /** The shot's RAW, if it has one. */
   raw: AssetResponseDto | null;
+  /** What "Open in editor" opens: the RAW, else the camera's photo (never the editor's JPEG). */
+  source: AssetResponseDto | null;
 }
 
 export interface StackView {
@@ -29,7 +32,7 @@ export interface StackView {
   unsorted: AssetResponseDto[];
 }
 
-const isRender = (a: Pick<AssetResponseDto, 'originalFileName'>) => a.originalFileName.toLowerCase().endsWith('.edit.jpg');
+const isRender = (a: Pick<AssetResponseDto, 'originalFileName'>) => isEditorRender(a.originalFileName);
 
 /** The culler's order for the front of a shot: its edit, the camera JPEG, the RAW. */
 function faceOf(assets: AssetResponseDto[], primaryId: string | null): AssetResponseDto {
@@ -74,13 +77,15 @@ export function buildStackView(
       unsorted.push(...assets);
       continue;
     }
+    const raw = assets.find((a) => isRawFilename(a.originalFileName)) ?? null;
     frames.push({
       frameId,
       info: cull[known.id]!,
       pickId: known.id,
       assets,
       face: faceOf(assets, stack.primaryAssetId),
-      raw: assets.find((a) => isRawFilename(a.originalFileName)) ?? null,
+      raw,
+      source: raw ?? assets.find((a) => !isRender(a)) ?? null,
     });
   }
   const rank = (f: StackFrame) => f.info.rank ?? Number.MAX_SAFE_INTEGER;

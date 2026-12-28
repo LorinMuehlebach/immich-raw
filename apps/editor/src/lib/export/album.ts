@@ -26,6 +26,7 @@ import { captureDate } from './metadata.ts';
 import { finishExport, outputColor, type OutputStep } from './output.ts';
 import type { Destination } from './destination.ts';
 import { RawRenderer, type RawStep } from './raw-render.ts';
+import { fallbackNotes, type PreviewFallback } from '../image-open.ts';
 
 const PAGE_SIZE = 1000;
 /** Metadata look-ups in flight at once while planning. */
@@ -189,6 +190,7 @@ async function decodeImage(blob: Blob): Promise<ImageData | null> {
  */
 export async function runAlbumExport(plan: AlbumPlan, o: AlbumRunOptions): Promise<AlbumResult> {
   const result: AlbumResult = { written: [], copied: [], failed: [], cancelled: false, notes: [] };
+  const fallbacks: PreviewFallback[] = [];
   const color = outputColor(o.preset);
   const wm = o.preset.watermark;
   // Decoded once for the whole run; every photo draws the same logo.
@@ -214,9 +216,10 @@ export async function runAlbumExport(plan: AlbumPlan, o: AlbumRunOptions): Promi
     const originalFileName = copy ? copyExportName(asset.originalFileName, copy.index) : asset.originalFileName;
     const names = { originalFileName, preset: o.presetId, date: captureDate(asset), seq: i + 1, seqDigits, album: plan.source.name, owner };
     let image: Pixels | ImageData | null;
+    let fallback: PreviewFallback | null = null;
     if (item.kind === 'raw') {
       // Rendered straight into the export's colour space and bit depth.
-      image = await raws.render(asset, copy ? copy.recipe : await loadRecipe(asset.id), (s, f) => report(s, f), color);
+      image = await raws.render(asset, copy ? copy.recipe : await loadRecipe(asset.id), (s, f) => report(s, f), color, undefined, (f) => (fallback = { ...f, fileName: originalFileName }));
     } else {
       report('download');
       const bytes = await downloadUncached(asset.id, (f) => report('download', f));
@@ -232,6 +235,7 @@ export async function runAlbumExport(plan: AlbumPlan, o: AlbumRunOptions): Promi
     for (const note of file.notes) if (!result.notes.includes(note)) result.notes.push(note);
     report('write');
     result.written.push(await o.destination.write(exportFilename(o.preset, names), file.bytes));
+    if (fallback) fallbacks.push(fallback);
   };
 
   const worker = async () => {
@@ -263,5 +267,6 @@ export async function runAlbumExport(plan: AlbumPlan, o: AlbumRunOptions): Promi
     raws.dispose();
     logo?.close();
   }
+  result.notes.push(...fallbackNotes(fallbacks));
   return result;
 }

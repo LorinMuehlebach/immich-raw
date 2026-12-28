@@ -1,7 +1,7 @@
 // Takes the screenshots of the guides in docs/ (docs/images/<section>/<name>.jpg) on a test Immich
 // with the demo's eight RAWs (deploy/demo/fetch-photos.mjs): the try-it demo (deploy/demo).
 // Usage: node e2e/screenshots.mjs [section ...]      (default: all sections)
-//   sections: getting-started editing upright masks polygon workflow scopes copies export upscale dng stacking cull mobile readme
+//   sections: getting-started editing upright heal masks polygon workflow scopes copies export upscale dng stacking cull mobile readme
 //   IMMICH_URL (default http://127.0.0.1:8088); HEADED=1 shows the browser; BROWSER_CHANNEL=chromium
 //   on Linux (Edge by default).
 // - Needs internet once, for the AI mask and upscale models and the Fujifilm looks. They stay in
@@ -9,7 +9,7 @@
 // - stacking and cull need the culler and the demo's bursts (deploy/demo with --profile culler).
 // - It changes the instance: it resets venice-dawn (e2e/reset.mjs) and saves an edit of it, makes the
 //   albums "immich-raw samples" and "immich-raw bursts" if missing, and stacks the bursts and takes
-//   the stacks apart again.
+//   the stacks apart again. It turns off Immich's check for new versions.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -32,6 +32,7 @@ const SECTIONS = {
   'getting-started': gettingStarted,
   editing,
   upright,
+  heal,
   masks,
   polygon,
   workflow,
@@ -73,6 +74,15 @@ async function launch() {
   });
   await ctx.addInitScript(noFujiBanner);
   await ctx.request.post(`${BASE}/api/auth/login`, { data: LOGIN });
+  await noVersionNotice();
+}
+
+/** Turns off Immich's check for new versions on the test instance: its notice covers the pages. */
+async function noVersionNotice() {
+  const config = await api('GET', '/system-config');
+  if (!config?.newVersionCheck?.enabled) return;
+  config.newVersionCheck.enabled = false;
+  await api('PUT', '/system-config', config);
 }
 
 // --- sections ---------------------------------------------------------------------------------------
@@ -232,6 +242,17 @@ async function upright() {
   await page.keyboard.press('Enter');
 }
 
+/** Spot removal (in the editing guide): the dark mark on the paving, healed. */
+async function heal() {
+  await openEditor(await find('venice-dawn'));
+  await page.keyboard.press('q');
+  await ed(() => globalThis.__editor.setSpotSetting({ r: 0.028 }, true));
+  await page.mouse.click(...(await at(0.21, 0.861)));
+  await settle(1500);
+  await shot('editing', 'heal');
+  await page.keyboard.press('Escape');
+}
+
 async function masks() {
   const main = await find('venice-dawn');
   await openEditor(main);
@@ -369,6 +390,14 @@ async function workflow() {
   await settle();
   await shot('workflow', 'before-after');
   await page.keyboard.press('Backslash');
+
+  // Zoomed in to 100 %, with the navigator.
+  await page.mouse.dblclick(...(await at(0.42, 0.19)));
+  await page.locator('.navigator').waitFor({ timeout: 10000 });
+  await settle(1500);
+  await shot('workflow', 'navigator');
+  await page.keyboard.press('z');
+  await settle();
 
   await setSlider('Exposure', 1.0);
   await blur();

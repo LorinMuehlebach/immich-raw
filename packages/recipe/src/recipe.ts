@@ -1,5 +1,6 @@
 // The edit recipe: everything needed to re-render a RAW. Stored on the RAW asset in
 // Immich under RECIPE_KEY; the rendered JPEG carries RENDER_KEY pointing back to it.
+import { normalizeSpots, type Spot } from './spots.ts';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { normalizeMasks, type Mask } from './masks.ts';
 import { ALL_PARAMS, LENS_BLUR_AMOUNT, LUT_AMOUNT, PARAMS, clampParam, getPath, setPath, type Band, type Wheel } from './params.ts';
@@ -320,6 +321,8 @@ export interface Recipe {
   lut?: CreativeLut;
   /** Lens Blur; absent when off. */
   lensBlur?: LensBlur;
+  /** Spot removal (heal and clone), in order; absent when none. */
+  spots?: Spot[];
   wb: WhiteBalance;
   basic: BasicParams;
   toneCurve: ToneCurveParams;
@@ -403,6 +406,8 @@ export function normalizeRecipe(input: unknown): Recipe {
   if (lut) r.lut = lut;
   const blur = normalizeLensBlur(src.lensBlur);
   if (blur) r.lensBlur = blur;
+  const spots = normalizeSpots(src.spots);
+  if (spots) r.spots = spots;
   const wb = isObject(src.wb) ? src.wb : {};
   if (wb.mode === 'custom' || wb.mode === 'asShot') r.wb.mode = wb.mode;
 

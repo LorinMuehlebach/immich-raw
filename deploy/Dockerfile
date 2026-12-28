@@ -16,9 +16,13 @@ RUN npm ci --no-audit --no-fund && npm run build
 FROM nginx:1.29-alpine
 # Where Immich and the optional culler are; the defaults are the container names from Immich's
 # docker-compose.yml and deploy/compose.example.yml.
+# HEIC_DECODER: device (the device's own HEVC decoder only), libheif (also libheif, downloaded
+# from LIBHEIF_URL by the browser when needed; empty: jsDelivr) or off. See deploy/README.md.
 ENV IMMICH_URL=http://immich-server:2283 \
     CULLER_URL=http://immich-culler:8080 \
-    NGINX_ENVSUBST_FILTER=IMMICH_URL|CULLER_URL
+    HEIC_DECODER=device \
+    LIBHEIF_URL= \
+    NGINX_ENVSUBST_FILTER=IMMICH_URL|CULLER_URL|HEIC_DECODER|LIBHEIF_URL
 COPY deploy/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/apps/editor/dist /usr/share/nginx/html/immich-raw
 EXPOSE 80

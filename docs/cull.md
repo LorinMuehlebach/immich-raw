@@ -13,6 +13,10 @@ this page.
 A stack selected in Immich comes whole: Immich's timeline shows a stack as its front photo, and the
 cull view loads its other shots too.
 
+**From the editor:** **Cull…** in the filmstrip's header opens every photo of the album or person
+you opened the photo from, otherwise every photo taken within 12 hours of it, without selecting
+them (up to 5000). The back arrow then goes back to the editor. Ctrl-click opens it in a new tab.
+
 - **One item per shot:** a RAW, its camera JPEG and the editor's JPEGs of it are one item (the
   same name, the same camera, at most 2 s apart, or in one Immich stack). Everything you do goes on
   all of its files.
@@ -164,7 +168,8 @@ each with what was measured ("brightest 1 %: 0.1 % of white (RAW)").
 
 ## Limits
 
-- The selection is what you selected in Immich; the page doesn't add the rest of a day or album.
+- From Immich, the page shows what you selected (Ctrl+A in an album selects all of it). From the
+  editor's filmstrip, **Cull…** takes up to 5000 photos.
 - Zooming in uses Immich's full-size image, which Immich only makes for RAW files when its
   "full-size image" setting is on; otherwise the preview is enlarged.
 - Documents, screenshots and photos without a subject aren't found yet

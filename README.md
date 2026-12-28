@@ -4,11 +4,11 @@ Lightroom-style RAW editing and culling for [Immich](https://immich.app), right 
 
 ![The editor on a Canon RAW of Table Mountain: Auto tone, a little clarity, dehaze and vibrance](docs/images/readme/editor.jpg)
 
-immich-raw adds two buttons to Immich:
+immich-raw adds these two buttons to Immich, among others:
 
-- **Edit RAW** in the photo viewer opens the RAW file in a full photo editor. **Save to Immich**
-  puts the result back as a JPEG, stacked with the original. The RAW is never changed, and the edit
-  is stored with it, so you can reopen the photo later and carry on.
+- **Edit RAW** (or the D key) in the photo viewer opens the RAW file in a full photo editor. **Save
+  to Immich** puts the result back as a JPEG, stacked with the original. The RAW is never changed,
+  and the edit and its history are stored with it, so you can reopen the photo later and carry on.
 - **Cull with immich-raw** in the selection bar opens the photos you selected in a cull view. Go
   through a shoot by key, let **Auto cull** stack the bursts and pick the best of each, compare
   shots side by side, and clear out what isn't worth keeping.
@@ -69,17 +69,19 @@ Each feature has a guide with screenshots.
 
 - **[Edit from Immich and save back](docs/getting-started.md):** the Edit RAW button, a JPEG of
   your edit stacked with the RAW (in front of it, or behind it) with its date, location, albums,
-  tags and rating, and the edit kept for later. JPEGs and other photos without a RAW can be edited
-  too, with a warning that they won't come out as well.
-- **[Lightroom-style editing](docs/editing.md):** white balance, tone, Auto tone, profiles
+  tags and rating, and the edit kept for later. JPEGs, HEICs and other photos without a RAW can be
+  edited too, with a warning that they won't come out as well. HEICs open at full size with their
+  Display P3 colours where the device decodes HEVC (Safari; Chrome and Edge on most hardware).
+- **[Lightroom-style editing](docs/editing.md):** white balance (with Auto), tone, Auto tone, profiles
   (including Fujifilm film looks), curves, Color Mixer, Color Grading, sharpening and noise
-  reduction, lens corrections (Lensfun), transform and Guided Upright, vignette and grain, crop.
+  reduction, lens corrections (Lensfun), transform and Guided Upright, vignette and grain, crop,
+  and spot removal (heal, clone, AI remove and red eye).
 - **[Masks](docs/masks.md):** linear and radial gradients, brush, polygon and lasso, colour and
   luminance ranges, and AI masks: subject, sky, background, people and their parts, landscape,
   objects. Edges can be grown, feathered and smoothed.
 - **[Workflow](docs/workflow.md):** histogram, waveform and vectorscope, clipping, before/after,
-  zoom to 800 %, history, snapshots, virtual copies, presets, copy and paste, a filmstrip and
-  keyboard shortcuts.
+  zoom to 800 % with a navigator, a history kept with the edit, snapshots, virtual copies, presets,
+  copy and paste, a filmstrip and keyboard shortcuts.
 - **[Lightroom import](docs/lightroom.md):** your Lightroom edits come along. A RAW's XMP sidecar
   in Immich is offered when you first open it: tone, colour, curves, detail, lens corrections,
   transform, effects, the crop and masks (AI masks are found again). Lightroom `.xmp` presets
@@ -90,8 +92,9 @@ Each feature has a guide with screenshots.
   in Immich.
 - **[AI Upscale and Denoise](docs/upscale.md):** 2× or 4× larger, or noise removed at the same
   size, in the browser, with a preview of a detail.
-- **[Cull view](docs/cull.md):** look through photos selected in Immich (grid, loupe, compare
-  with zoom, histogram and clipping), pick, reject, star, keep and mark them by key. **Auto cull**
+- **[Cull view](docs/cull.md):** look through photos selected in Immich, or a whole album or day
+  from the editor's filmstrip (grid, loupe, compare with zoom, histogram and clipping), pick,
+  reject, star, keep and mark them by key. **Auto cull**
   stacks bursts, picks the best and marks photos to delete in one step, as a preview to save to
   Immich ([in short](#culling-sort-a-shoot)).
 - **[Stacking and best pick](docs/stacking.md)** (optional culler): the same from the editor's
@@ -102,6 +105,8 @@ Each feature has a guide with screenshots.
   in front of the bracket; or bring out the range of a single RAW.
 - **[Convert to DNG](docs/dng.md):** replace a RAW with a lossless or a much smaller lossy DNG.
 - **[Phones and tablets](docs/mobile.md):** a touch layout.
+- **[MCP server](services/editor-mcp/README.md)** (optional): lets an AI agent edit and cull photos
+  in Immich with an Immich API key. Its edits show up in the editor like your own.
 
 **Your photos stay with you:** decoding, editing, AI masks and AI Upscale run in your browser, and
 only the optional culler looks at photos, on your own server ([Under the hood](docs/under-the-hood.md)).
