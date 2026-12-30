@@ -435,43 +435,54 @@ class Runner:
                 queue.append((job, pool.submit(fetch, job[1], job[2], job[3] is not None, job[4])))
                 if len(queue) >= DOWNLOAD_AHEAD:
                     break
-            while queue:
-                (f, a, source, old, from_file), fut = queue.popleft()
-                key = analyzer.raw_file_key if from_file else analyzer.cache_key
-                nxt = next(it, None)
-                if nxt:
-                    queue.append((nxt, pool.submit(fetch, nxt[1], nxt[2], nxt[3] is not None, nxt[4])))
-                with t.step("measure/wait for downloads"):
-                    data, raw_path = fut.result()
-                if data is not None:
-                    previews[f.id] = data
-                try:
-                    if data is not None and old is not None:
-                        feats = analyzer.upgrade(old, data)
-                        with t.step("measure/save"):
-                            self.store.put_features(feats, key, a.thumbhash)
-                        out[f.id] = feats
-                        t.count("upgraded")
-                        self._measured(f, feats, cfg)
-                    elif data is not None:
-                        feats = analyzer.analyse(data, a.id, source, raw_path)
-                        with t.step("measure/save"):
-                            self.store.put_features(feats, key, a.thumbhash)
-                        out[f.id] = feats
-                        t.count("measured")
-                        self._measured(f, feats, cfg)
+            try:
+                while queue:
+                    (f, a, source, old, from_file), fut = queue.popleft()
+                    key = analyzer.raw_file_key if from_file else analyzer.cache_key
+                    nxt = next(it, None)
+                    if nxt:
+                        queue.append((nxt, pool.submit(fetch, nxt[1], nxt[2], nxt[3] is not None, nxt[4])))
+                    with t.step("measure/wait for downloads"):
+                        data, raw_path = fut.result()
+                    if data is not None:
+                        previews[f.id] = data
+                    try:
+                        if data is not None and old is not None:
+                            feats = analyzer.upgrade(old, data)
+                            with t.step("measure/save"):
+                                self.store.put_features(feats, key, a.thumbhash)
+                            out[f.id] = feats
+                            t.count("upgraded")
+                            self._measured(f, feats, cfg)
+                        elif data is not None:
+                            feats = analyzer.analyse(data, a.id, source, raw_path)
+                            with t.step("measure/save"):
+                                self.store.put_features(feats, key, a.thumbhash)
+                            out[f.id] = feats
+                            t.count("measured")
+                            self._measured(f, feats, cfg)
+                            if raw_path:
+                                t.count("with RAW file")
+                    except Exception:
+                        log.exception("could not analyse %s", a.name)
+                    finally:
                         if raw_path:
-                            t.count("with RAW file")
-                except Exception:
-                    log.exception("could not analyse %s", a.name)
-                finally:
-                    if raw_path:
-                        with t.step("measure/delete RAW file"):
-                            raw_path.unlink(missing_ok=True)
-                    resolved(f)
-                done += 1
-                if progress:
-                    progress("measuring", done, total)
+                            with t.step("measure/delete RAW file"):
+                                raw_path.unlink(missing_ok=True)
+                        resolved(f)
+                    done += 1
+                    if progress:
+                        progress("measuring", done, total)
+            finally:
+                # Stopped half way (progress raised): the downloads still queued are dropped, with their RAW files.
+                for _, fut in queue:
+                    if not fut.cancel():
+                        try:
+                            raw = fut.result()[1]
+                        except Exception:
+                            raw = None
+                        if raw:
+                            raw.unlink(missing_ok=True)
         return out, pending
 
     def score_aesthetic(

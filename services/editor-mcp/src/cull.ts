@@ -42,7 +42,7 @@ export function cullSettings(c: CullChoices, extra: RunSettings = {}): RunSettin
 
 interface CullRun {
   id: string;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'stopped';
   dryRun: boolean;
   phase: string | null;
   done: number;
@@ -113,7 +113,7 @@ export class Culler {
     const until = Date.now() + timeoutMs;
     for (;;) {
       const run = await this.run(id);
-      if (run.status === 'done' || run.status === 'failed' || Date.now() >= until) return run;
+      if (run.status === 'done' || run.status === 'failed' || run.status === 'stopped' || Date.now() >= until) return run;
       await new Promise((r) => setTimeout(r, 1000));
     }
   }

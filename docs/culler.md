@@ -306,6 +306,13 @@ scores every photo again instead of taking them from the cache, so the parts sho
 (`timing`). Downloads run ahead on other threads, so the parts can add up to more than their step;
 `wait for downloads` is how long the work stood still for one.
 
+**Stopping a run.** The editor's **Stop** asks the culler to stop (`POST
+/api/v1/runs/<id>/stop`). A waiting run ends at once, a running one at its next photo; it ends as
+`stopped`, and what it measured so far stays cached. A run that is writing to Immich can't be
+stopped. An Auto cull from the cull view is *watched*: the culler stops it when its page has not
+asked about it for 30 seconds (the page was closed). Runs from the command line, the watcher and
+the MCP server are never stopped that way.
+
 `calibrate` helps tune the grouping. It lists each pair of neighbouring shots with their similarity and
 time gap. It marks the pairs that would be grouped, and where a new moment would start.
 

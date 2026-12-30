@@ -58,9 +58,9 @@ def create_app(service: Service, auth: Authenticator | None = None) -> FastAPI:
     def start_run(payload: Any = Body(...)) -> dict:
         p = body_dict(payload)
         dry_run, force, release = p.get("dryRun", True), p.get("force", False), p.get("release", False)
-        forget = p.get("forget", False)
-        if not all(isinstance(x, bool) for x in (dry_run, force, release, forget)):
-            raise ValueError("dryRun, force, release, forget: expected true/false")
+        forget, watched = p.get("forget", False), p.get("watched", False)
+        if not all(isinstance(x, bool) for x in (dry_run, force, release, forget, watched)):
+            raise ValueError("dryRun, force, release, forget, watched: expected true/false")
         if release and (p.get("edits") or force):
             raise ValueError("release: takes the culler's stacks apart; no edits or force with it")
         # release: every stack and verdict of the culler on these photos goes (marks for deletion
@@ -75,6 +75,7 @@ def create_app(service: Service, auth: Authenticator | None = None) -> FastAPI:
             release=release,
             edits=p.get("edits"),
             forget=forget,
+            watched=watched,
         )
         return {"runId": rid}
 
@@ -92,6 +93,11 @@ def create_app(service: Service, auth: Authenticator | None = None) -> FastAPI:
     @api.post("/runs/{run_id}/apply", status_code=202, dependencies=[Depends(writer)])
     def apply_run(run_id: str) -> dict:
         return {"runId": service.submit_apply(run_id)}
+
+    @api.post("/runs/{run_id}/stop", status_code=202, dependencies=[Depends(writer)])
+    def stop_run(run_id: str) -> dict:
+        service.stop_run(run_id)
+        return {"runId": run_id}
 
     @api.post("/runs/{run_id}/undo", status_code=202, dependencies=[Depends(writer)])
     def undo_run(run_id: str) -> dict:

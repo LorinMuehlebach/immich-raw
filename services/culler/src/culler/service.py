@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -21,6 +22,15 @@ from culler.suggest import summarize
 from culler.watcher import Watcher
 
 log = logging.getLogger(__name__)
+
+# A watched run (started by a page that keeps asking about it) stops when nobody has asked for this long.
+UNWATCHED_SECONDS = 30.0
+# Phases in which the run writes to Immich: it can't be stopped half way through them.
+WRITING_PHASES = ("applying", "checking tags")
+
+
+class RunStopped(Exception):
+    """Raised inside a run when it was asked to stop; the run ends as `stopped`."""
 
 
 @dataclass
@@ -59,7 +69,17 @@ class Service:
         # The running run's photos measured so far (Runner.run's `partial`), until it ends.
         self._partials: dict[str, list[dict[str, Any]]] = {}
         self._partials_lock = threading.Lock()
+        # Stopping: why each run was asked to stop, when a page last asked about each watched run,
+        # the runs still waiting in the queue, and the runs writing to Immich (they can't stop now).
+        self._stop_lock = threading.Lock()
+        self._stops: dict[str, str] = {}
+        self._watched: dict[str, float] = {}
+        self._queued: set[str] = set()
+        self._writing: set[str] = set()
+        self.clock: Callable[[], float] = time.monotonic
         self._worker = threading.Thread(target=self._work, name="worker", daemon=True)
+        self._reaper = threading.Thread(target=self._reap, name="reaper", daemon=True)
+        self._stopping = threading.Event()
         self.watcher = Watcher(
             cfg.watcher, self.client, self.store, lambda scope, dry: self.submit_run(scope, dry, None, "watcher")
         )
@@ -73,11 +93,13 @@ class Service:
         self.store.set("owner", self.owner_id)
         self.store.fail_unfinished_runs()
         self._worker.start()
+        self._reaper.start()
         if watch:
             self.watcher.start()
 
     def stop(self) -> None:
         self.watcher.stop()
+        self._stopping.set()
         self._jobs.put(None)
 
     # --- queueing -----------------------------------------------------------------------------------
@@ -94,7 +116,10 @@ class Service:
         after: Callable[[], None] | None = None,
         edits: dict | None = None,
         forget: bool = False,
+        watched: bool = False,
     ) -> str:
+        """`watched`: the caller keeps asking about the run (GET /runs/{id}); when it stops asking for
+        UNWATCHED_SECONDS (its page was closed), the run stops."""
         if forget and (not release or dry_run):
             raise ValueError("forget: only when taking the culler's stacks apart (release, not a dry run)")
         parsed = Scope.from_json(scope)
@@ -104,6 +129,10 @@ class Service:
         self.store.create_run(
             rid, origin, parsed.to_json(), options, dry_run, source_run, force=force, edits=parsed_edits.to_json()
         )
+        with self._stop_lock:
+            self._queued.add(rid)
+            if watched:
+                self._watched[rid] = self.clock()
         self._jobs.put(
             _Job("run", rid, parsed, dry_run, options, force, release, forget, parsed_edits, before=before, after=after)
         )
@@ -125,6 +154,8 @@ class Service:
             raise RunError("this run was already undone")
         rid = new_run_id()
         self.store.create_run(rid, "undo", run["scope"], None, False, source_run=run_id)
+        with self._stop_lock:
+            self._queued.add(rid)
         self._jobs.put(_Job("undo", rid, undo_of=run_id))
         return rid
 
@@ -153,6 +184,55 @@ class Service:
             after=lambda: self.store.set_excluded(frames, "ungrouped"),
         )
 
+    def stop_run(self, run_id: str, why: str = "Stopped") -> None:
+        """Stops a queued or running run. A queued run ends at once; a running one at its next photo
+        (what it measured so far stays cached). Not while it writes to Immich."""
+        with self._stop_lock:
+            run = self._run_or_fail(run_id)
+            if run["status"] not in ("queued", "running"):
+                raise RunError("this run has already ended")
+            if run_id in self._writing:
+                raise RunError("it is saving to Immich and can't be stopped now")
+            self._stop(run_id, why)
+
+    def _stop(self, run_id: str, why: str) -> None:
+        """With _stop_lock held."""
+        self._stops.setdefault(run_id, why)
+        if run_id in self._queued:
+            self._queued.discard(run_id)
+            self._watched.pop(run_id, None)
+            self.store.update_run(run_id, status="stopped", phase=None, error=self._stops[run_id], finished_at=utcnow())
+
+    def _unwatched(self, run_id: str) -> bool:
+        seen = self._watched.get(run_id)
+        return seen is not None and self.clock() - seen > UNWATCHED_SECONDS
+
+    def reap(self) -> None:
+        """Stops the watched runs nobody asked about for UNWATCHED_SECONDS (the reaper thread's step)."""
+        with self._stop_lock:
+            for rid in [r for r in self._watched if self._unwatched(r) and r not in self._writing]:
+                log.info("run %s: nobody is watching it any more, stopping it", rid)
+                self._stop(rid, "Stopped: the page that started it was closed")
+
+    def _reap(self) -> None:
+        while not self._stopping.wait(5):
+            try:
+                self.reap()
+            except Exception:
+                log.exception("reaper")
+
+    def _check_stop(self, run_id: str, phase: str) -> None:
+        """Called at each step of a run: raises RunStopped when it should stop (never once it writes)."""
+        with self._stop_lock:
+            if phase in WRITING_PHASES:
+                self._writing.add(run_id)
+            if run_id in self._writing:
+                return
+            if run_id not in self._stops and self._unwatched(run_id):
+                self._stops[run_id] = "Stopped: the page that started it was closed"
+            if why := self._stops.get(run_id):
+                raise RunStopped(why)
+
     def _run_or_fail(self, run_id: str) -> dict:
         run = self.store.run(run_id)
         if not run:
@@ -166,9 +246,15 @@ class Service:
             if job is None:
                 return
             rid = job.run_id
-            self.store.update_run(rid, status="running", phase="starting")
+            with self._stop_lock:
+                self._queued.discard(rid)
+                if rid in self._stops:  # stopped while it waited (already marked)
+                    self._stops.pop(rid)
+                    continue
+                self.store.update_run(rid, status="running", phase="starting")
 
             def progress(phase: str, done: int, total: int, rid: str = rid) -> None:
+                self._check_stop(rid, phase)
                 self.store.update_run(rid, phase=phase, done=done, total=total)
 
             def partial(item: dict[str, Any], rid: str = rid) -> None:
@@ -176,6 +262,7 @@ class Service:
                     self._partials.setdefault(rid, []).append(item)
 
             try:
+                self._check_stop(rid, "starting")
                 if job.kind == "run":
                     if job.before:
                         job.before()
@@ -200,16 +287,26 @@ class Service:
                 self.store.update_run(
                     rid, status="done", phase=None, report=report, summary=run_summary(report), finished_at=utcnow()
                 )
+            except RunStopped as e:
+                log.info("run %s: %s", rid, e)
+                self.store.update_run(rid, status="stopped", phase=None, error=str(e), finished_at=utcnow())
             except Exception as e:
                 log.exception("run %s failed", rid)
                 self.store.update_run(rid, status="failed", phase=None, error=str(e), finished_at=utcnow())
             finally:
                 with self._partials_lock:
                     self._partials.pop(rid, None)
+                with self._stop_lock:
+                    for d in (self._stops, self._watched):
+                        d.pop(rid, None)
+                    self._writing.discard(rid)
 
     def run(self, run_id: str, since: int | None = None) -> dict[str, Any] | None:
         """The stored run; with `since`, while it runs, also `partial`: the photos measured or
         scored after the first `since` (`items`), and where to go on from (`next`)."""
+        with self._stop_lock:
+            if run_id in self._watched:
+                self._watched[run_id] = self.clock()
         run = self.store.run(run_id)
         if run is None or since is None:
             return run

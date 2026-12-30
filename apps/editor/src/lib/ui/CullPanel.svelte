@@ -111,7 +111,7 @@
     result = null;
     try {
       const run = await waitForRun(await start(), (r) => (progress = r), controller.signal);
-      if (run.status === 'failed') {
+      if (run.status !== 'done') {
         error = run.error ?? 'The run failed';
         return null;
       }
