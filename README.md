@@ -14,7 +14,7 @@ immich-raw adds these two buttons to Immich, among others:
   shots side by side, and clear out what isn't worth keeping.
 
 It's an unofficial add-on: a small web app you run next to your own Immich. It isn't affiliated with
-Immich or Adobe. Tested with Immich 3.4.0 in Chromium-based browsers (Chrome, Edge); it also works on
+Immich or Adobe. Tested with Immich 3.4.0 and 4.0.1 in Chromium-based browsers (Chrome, Edge); it also works on
 phones and tablets. Both pages link to this manual: **?** at the top right.
 
 ## Try it
@@ -36,7 +36,7 @@ it again: [deploy/demo/](deploy/demo/README.md).
 | ![Classic Chrome on a foggy sunrise](docs/images/readme/film-look.jpg) | ![The AI sky mask on a lighthouse, the sky darker and bluer](docs/images/readme/sky-mask.jpg) |
 | **[Edit like in Lightroom](docs/editing.md):** tone, colour, curves, film looks, lens corrections, Guided Upright, crop. | **[Masks](docs/masks.md):** gradients, brush, polygon, colour ranges, and AI masks for sky, subject, people, landscape and objects. |
 | ![A night scene: brighter, the shadows up, the lamps' highlights down](docs/images/readme/night.jpg) | ![AI Upscale: the plain and the AI enlargement of a kitten's fur](docs/images/readme/upscale.jpg) |
-| **Recover a night shot** from the RAW's whole range: highlights, shadows, white balance. | **[AI Upscale and Denoise](docs/upscale.md)** in the browser, with a preview of a detail. |
+| **Recover a night shot** from the RAW's whole range: highlights, shadows, white balance. | **[AI Upscale](docs/upscale.md)** in the browser, with a preview of a detail. |
 | ![Auto cull: every shot of every stack with its verdict](docs/images/cull/open-stacks.jpg) | ![The waveform of a sunset](docs/images/workflow/waveform.jpg) |
 | **[Cull a shoot](docs/cull.md):** Auto cull stacks the bursts, picks the best and sets the weak shots aside. | **[Workflow](docs/workflow.md):** scopes, before/after, history, snapshots, virtual copies, presets. |
 
@@ -73,12 +73,13 @@ Each feature has a guide with screenshots.
   edited too, with a warning that they won't come out as well. HEICs open at full size with their
   Display P3 colours where the device decodes HEVC (Safari; Chrome and Edge on most hardware).
 - **[Lightroom-style editing](docs/editing.md):** white balance (with Auto), tone, Auto tone, profiles
-  (including Fujifilm film looks), curves, Color Mixer, Color Grading, sharpening and noise
-  reduction, lens corrections (Lensfun), transform and Guided Upright, vignette and grain, crop,
-  and spot removal (heal, clone, AI remove and red eye).
+  (including Fujifilm film looks and your own `.cube` LUTs), curves, Color Mixer, Color Grading,
+  sharpening and noise reduction, lens corrections (Lensfun and the DNG's own), transform and Guided
+  Upright, vignette, grain and AI Lens Blur, crop, and spot removal (heal, clone, AI remove and red
+  eye).
 - **[Masks](docs/masks.md):** linear and radial gradients, brush, polygon and lasso, colour and
-  luminance ranges, and AI masks: subject, sky, background, people and their parts, landscape,
-  objects. Edges can be grown, feathered and smoothed.
+  luminance ranges, depth ranges, and AI masks: subject, sky, background, people and their parts,
+  landscape, objects. Edges can be grown, feathered and smoothed.
 - **[Workflow](docs/workflow.md):** histogram, waveform and vectorscope, clipping, before/after,
   zoom to 800 % with a navigator, a history kept with the edit, snapshots, virtual copies, presets,
   copy and paste, a filmstrip and keyboard shortcuts.
@@ -90,8 +91,9 @@ Each feature has a guide with screenshots.
   Adobe RGB or ProPhoto RGB, 8 or 16 bits, at a size of your choice, with sharpening, a text or
   logo watermark, metadata and file name settings; one photo, a whole album, or the photos selected
   in Immich.
-- **[AI Upscale and Denoise](docs/upscale.md):** 2× or 4× larger, or noise removed at the same
-  size, in the browser, with a preview of a detail.
+- **[AI Upscale](docs/upscale.md):** 2× or 4× larger in the browser, with a preview of a detail.
+- **[AI Denoise](docs/editing.md#ai-denoise)** in the Detail panel: darktable's raw denoiser,
+  computed once per photo in the browser and kept, part of the edit and of every export.
 - **[Cull view](docs/cull.md):** look through photos selected in Immich, or a whole album or day
   from the editor's filmstrip (grid, loupe, compare with zoom, histogram and clipping), pick,
   reject, star, keep and mark them by key. **Auto cull**
@@ -104,17 +106,18 @@ Each feature has a guide with screenshots.
 - **[HDR](docs/hdr.md):** merge an exposure bracket into one HDR DNG, aligned and deghosted, stacked
   in front of the bracket; or bring out the range of a single RAW.
 - **[Convert to DNG](docs/dng.md):** replace a RAW with a lossless or a much smaller lossy DNG.
-- **[Phones and tablets](docs/mobile.md):** a touch layout.
+- **[Phones and tablets](docs/mobile.md):** a touch layout. With Immich installed as an app from the
+  browser, the editor opens in its window too.
 - **[MCP server](services/editor-mcp/README.md)** (optional): lets an AI agent edit and cull photos
   in Immich with an Immich API key. Its edits show up in the editor like your own.
 
-**Your photos stay with you:** decoding, editing, AI masks and AI Upscale run in your browser, and
+**Your photos stay with you:** decoding, editing, AI masks, AI Denoise and AI Upscale run in your browser, and
 only the optional culler looks at photos, on your own server ([Under the hood](docs/under-the-hood.md)).
 
 ## Installation
 
 You need:
-- Immich 3.4.x, run with Docker Compose;
+- Immich 3.4.x or 4.0.x, run with Docker Compose;
 - HTTPS or plain HTTP (over HTTPS the browser keeps recently opened RAWs, and AI Upscale can do
   whole photos);
 - a browser with WebGL2, and about 2 GB of memory in the tab for the largest RAWs.

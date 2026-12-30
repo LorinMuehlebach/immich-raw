@@ -7,6 +7,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { gpuLaunchOptions } from './browser.mjs';
 import { API_BASE, PAGE_BASE, browserArgs, expectedConsoleError, loginOnPageOrigin } from './insecure.mjs';
 
 const [outDir, namePart = 'nikon-z7'] = process.argv.slice(2);
@@ -22,11 +23,7 @@ const check = (name, ok, details = {}) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  ${JSON.stringify(details)}`);
 };
 
-const browser = await chromium.launch({
-  channel: process.env.BROWSER_CHANNEL ?? 'msedge',
-  headless: process.env.HEADED ? false : true,
-  args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist', ...browserArgs],
-});
+const browser = await chromium.launch(gpuLaunchOptions(browserArgs));
 const context = await browser.newContext({ viewport: { width: 1500, height: 950 } });
 await context.request.post(`${API_BASE}/api/auth/login`, { data: LOGIN });
 await loginOnPageOrigin(context, LOGIN);

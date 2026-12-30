@@ -62,6 +62,8 @@ export const PARAMS = {
   nrColor: p('detail.nrColor', 'Color', 0, 100, 25, 1, 0, false),
   nrColorDetail: p('detail.nrColorDetail', 'Detail', 0, 100, 50, 1, 0, false),
   nrColorSmoothness: p('detail.nrColorSmoothness', 'Smoothness', 0, 100, 50, 1, 0, false),
+  // AI Denoise: how much of the denoised photo (computed in the browser, before every edit) is used; 0 = off.
+  aiDenoise: p('detail.aiDenoise', 'AI Denoise', 0, 100, 0, 1, 0, false),
   // Tone Curve › parametric regions and split points (Lightroom: splits 25 / 50 / 75)
   curveHighlights: p('toneCurve.parametric.highlights', 'Highlights', -100, 100, 0),
   curveLights: p('toneCurve.parametric.lights', 'Lights', -100, 100, 0),

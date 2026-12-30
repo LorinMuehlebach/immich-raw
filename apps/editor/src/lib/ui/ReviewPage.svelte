@@ -14,8 +14,8 @@
   import { apiUrl, getSession, initApi } from '../immich/api.ts';
   import type { FlagAction } from '../immich/shot-flags.ts';
   import { badgeFor, describeMetrics, describeRun, metricRows, runPhase, shortWhy } from '../immich/cull-view.ts';
-  import { loadCullOptions, saveCullOptions, type CullerStatus, type CullFace, type CullOptions, type CullRun, type RunEdits, type RunSettings } from '../immich/culler.ts';
-  import { loadReview, makeBestOf, previewCull, removeAutoCullData, removeAutoStacks, ReviewActions, saveCull, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
+  import { listRuns, loadCullOptions, saveCullOptions, stopRun, type CullerStatus, type CullFace, type CullOptions, type CullRun, type RunEdits, type RunSettings } from '../immich/culler.ts';
+  import { loadReview, makeBestOf, previewCull, removeAutoCullData, removeAutoStacks, ReviewActions, RunStoppedError, saveCull, stackEntries, takeOut, undoCull, unstackEntry, type StackChange } from '../review/immich.ts';
   import {
     buildEntries,
     counts,
@@ -74,6 +74,9 @@
   let busy = $state(false);
   /** A culler run going on: where it is. */
   let running = $state<string | null>(null);
+  /** The Auto cull preview going on (Stop stops it), and whether it still waits for another run. */
+  let activeRun = $state.raw<{ id: string; queued: boolean } | null>(null);
+  let stopping = $state(false);
   let options = $state<CullOptions>(loadCullOptions());
   /** Auto cull also stacks the shots taken out of a stack before. */
   let force = $state(false);
@@ -175,11 +178,13 @@
       await work();
       notice = label;
     } catch (e) {
-      notice = `${label} failed: ${e instanceof Error ? e.message : String(e)}`;
+      notice = e instanceof RunStoppedError ? `${label} stopped. ${e.message === 'Stopped' ? 'Nothing changed in Immich.' : e.message}` : `${label} failed: ${e instanceof Error ? e.message : String(e)}`;
       await refresh();
     } finally {
       busy = false;
       running = null;
+      activeRun = null;
+      stopping = false;
     }
   }
 
@@ -297,6 +302,7 @@
       edits,
       (r) => {
         running = `Auto cull: ${runPhase(r)}`;
+        activeRun = r.status === 'queued' || r.status === 'running' ? { id: r.id, queued: r.status === 'queued' } : null;
         // Each shot's own measurements as soon as the culler has them; the report replaces them.
         if (r.partial?.items.length) items = withLiveStacks(withMeasured(items, r.partial.items), r.partial.items, cullerStacked);
       },
@@ -307,6 +313,29 @@
     preview = { run, ids, force, edits };
     if (run.report) items = previewItems(items, run.report, cullerStacked);
     return run;
+  }
+
+  /** Stops the Auto cull preview going on; what it measured so far stays with the culler for the next one. */
+  async function stopActive() {
+    if (!activeRun || stopping) return;
+    stopping = true;
+    try {
+      await stopRun(activeRun.id);
+    } catch (e) {
+      stopping = false;
+      notice = `Couldn't stop: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
+
+  /** While this preview waits: stops the culler's run ahead of it (another page's, or the watcher's). */
+  async function stopAhead() {
+    const mine = activeRun?.id;
+    try {
+      const ahead = (await listRuns(20)).filter((r) => r.status === 'running' && r.id !== mine);
+      await Promise.all(ahead.map((r) => stopRun(r.id)));
+    } catch (e) {
+      notice = `Couldn't stop the other run: ${e instanceof Error ? e.message : String(e)}`;
+    }
   }
 
   /** Auto cull: stack, pick the best, set aside and mark for deletion, as a preview to save or discard. */
@@ -968,7 +997,12 @@
     <div class="bar">
       <span class="dim">{seq.length ? `${index + 1} of ${seq.length}` : 'Nothing here'} · {tally.all - tally.unreviewed} of {tally.all} decided</span>
       {#if handoff && handoff.expected > found}<span class="dim">· {handoff.expected - found} selected photos could not be read</span>{/if}
-      {#if running}<span class="progress" role="status">{running}</span>{:else if notice}<span class="notice" role="status">{notice}</span>{/if}
+      {#if running}<span class="progress" role="status">{running}</span>
+        {#if activeRun}
+          <button class="small" onclick={stopActive} disabled={stopping} title="Stop this Auto cull. Nothing changes in Immich; what it measured so far is kept for the next one">{stopping ? 'Stopping…' : 'Stop'}</button>
+          {#if activeRun.queued}<button class="small" onclick={stopAhead} title="Stop the culler's run this one waits for (another page's Auto cull, or one started for new uploads)">Stop the other run</button>{/if}
+        {/if}
+      {:else if notice}<span class="notice" role="status">{notice}</span>{/if}
       {#if lastTrash}<button class="small" onclick={undoTrash} disabled={busy}>Undo trash</button>{/if}
       <span class="spacer"></span>
       {#if selected.size}

@@ -1,6 +1,6 @@
 // Develop presets, stored in this browser (IndexedDB). Immich has no per-user storage the
 // editor could use, so presets travel between browsers via JSON export/import.
-import { applyPatch, patchGroups, pickGroups, type GroupId, type Recipe, type SettingsPatch } from '@immich-raw/recipe';
+import { RECIPE_VERSION, applyPatch, migrateSettingsPatch, patchGroups, pickGroups, type GroupId, type Recipe, type SettingsPatch } from '@immich-raw/recipe';
 import { newId } from '../id.ts';
 
 export const DEFAULT_FOLDER = 'User Presets';
@@ -16,6 +16,12 @@ export interface Preset {
   groups: GroupId[];
   createdAt: string;
   source: 'user' | 'lightroom' | 'import';
+  /**
+   * The edit version (RECIPE_VERSION) its settings were written for; missing on presets saved before
+   * it was kept, which count as version 1. Older ones are converted like recipes when listed.
+   * Lightroom presets hold Lightroom's own values and are never converted.
+   */
+  version?: number;
 }
 
 export interface PresetStorage {
@@ -138,9 +144,15 @@ function isObject(v: unknown): v is Record<string, unknown> {
 export class PresetStore {
   constructor(private readonly storage: PresetStorage = new IndexedDbPresetStorage()) {}
 
-  /** All presets, sorted by folder then name. */
+  /** All presets, sorted by folder then name; presets of an older edit version are converted (and saved) first. */
   async list(): Promise<Preset[]> {
     const all = await this.storage.list();
+    for (const p of all) {
+      if (p.source === 'lightroom' || (p.version ?? 1) >= RECIPE_VERSION) continue;
+      p.patch = migrateSettingsPatch(p.patch, p.version ?? 1);
+      p.version = RECIPE_VERSION;
+      await this.storage.put(p);
+    }
     return all.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
 
@@ -154,6 +166,7 @@ export class PresetStore {
       groups: patchGroups(patch),
       createdAt: new Date().toISOString(),
       source: 'user',
+      version: RECIPE_VERSION,
     };
     await this.storage.put(preset);
     return preset;
@@ -215,7 +228,10 @@ export class PresetStore {
       let added = 0;
       for (const entry of entries) {
         if (!isObject(entry) || typeof entry.name !== 'string') continue;
-        const patch = sanitizePatch(entry.patch);
+        // Exports before edit versions were kept are version 1, except Lightroom presets (Lightroom's values).
+        const lightroom = entry.group === LIGHTROOM_FOLDER;
+        const version = typeof entry.version === 'number' ? entry.version : 1;
+        const patch = sanitizePatch(lightroom ? entry.patch : migrateSettingsPatch(isObject(entry.patch) ? entry.patch : {}, version));
         if (!Object.keys(patch).length) continue;
         result.imported.push(
           await this.add({
@@ -241,6 +257,7 @@ export class PresetStore {
       groups: patchGroups(p.patch),
       createdAt: new Date().toISOString(),
       source: p.source,
+      version: RECIPE_VERSION,
     };
     await this.storage.put(preset);
     return preset;
@@ -251,7 +268,7 @@ export class PresetStore {
       format: EXPORT_FORMAT,
       version: 1,
       exportedAt: new Date().toISOString(),
-      presets: presets.map(({ name, group, patch, groups, createdAt }) => ({ name, group, patch, groups, createdAt })),
+      presets: presets.map(({ name, group, patch, groups, createdAt }) => ({ name, group, patch, groups, createdAt, version: RECIPE_VERSION })),
     };
     return new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   }

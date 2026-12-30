@@ -16,18 +16,16 @@ export const DEFAULT_UPSCALE: UpscaleSettings = { style: 'sharp', scale: 2, form
 export const STYLE_LABELS: Record<UpscaleStyle, { name: string; hint: string }> = {
   sharp: { name: 'Sharp', hint: 'Real-ESRGAN: crisp edges, smooths fine texture; fast' },
   natural: { name: 'Natural', hint: 'RealPLKSR: keeps texture, softer edges; about 5× slower' },
-  denoise: { name: 'Denoise', hint: 'SCUNet: removes noise at the same size, keeps detail; slow without a GPU' },
 };
 
-/** Denoise keeps the size; the others enlarge 2x or 4x. Settings always pair them that way. */
-export function normalizeScale(style: UpscaleStyle, scale: number): UpscaleScale {
-  if (style === 'denoise') return 1;
+/** Both styles enlarge 2x or 4x. */
+export function normalizeScale(_style: UpscaleStyle, scale: number): UpscaleScale {
   return scale === 4 ? 4 : 2;
 }
 
-/** "AI Denoise" or "AI Upscale 2×": what the progress and notices call a run. */
+/** "AI Upscale 2×": what the progress and notices call a run. */
 export function runLabel(s: { style: UpscaleStyle; scale: UpscaleScale }): string {
-  return s.style === 'denoise' ? 'AI Denoise' : `AI Upscale ${s.scale}×`;
+  return `AI Upscale ${s.scale}×`;
 }
 
 /** JPEG quality of the upscaled file. */
@@ -44,14 +42,11 @@ export function maxOutputPixels(o: { compact: boolean; deviceMemory?: number }):
 
 /**
  * Seconds per megapixel of model input, measured on a Ryzen 7 7840U with Radeon 780M graphics
- * (docs/spike-results.md); used until a preview has been timed in this browser.
+ * with onnxruntime-web 1.31.1; used until a preview has been timed in this browser.
  */
 const PRIOR_SECONDS_PER_MP: Record<UpscaleStyle, { gpu: number; cpu1: number; cpuN: number }> = {
   sharp: { gpu: 6, cpu1: 80, cpuN: 25 },
   natural: { gpu: 30, cpu1: 700, cpuN: 240 },
-  // CPU: 2.4 s per 256 px tile on 4 threads (docs/spike-results.md); GPU not measured yet, a guess
-  // until a preview has been timed here.
-  denoise: { gpu: 10, cpu1: 110, cpuN: 37 },
 };
 
 export function priorRate(style: UpscaleStyle, backend: BackendInfo): number {

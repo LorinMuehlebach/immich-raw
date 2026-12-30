@@ -90,6 +90,6 @@ has it) and MediaPipe.
 - The photo is not uploaded anywhere.
 - Like Lightroom, an edit stores what an AI mask selects (Subject, Sky, which People parts), not its
   pixels. The mask is found again when the photo is opened, and on another photo when it is copied
-  or saved in a preset.
-- How the models were chosen:
-  [docs/spike-results.md](spike-results.md#ai-masks-model-choice-2026-11-11).
+  or saved in a preset. The browser keeps the masks it found, so a photo opened again has them
+  at once.
+- Which models, and why: [Development → AI models](development.md#ai-models).

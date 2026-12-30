@@ -406,7 +406,7 @@
     cullError = null;
     try {
       const run = await waitForRun(await makeBest(gid, assetId));
-      if (run.status === 'failed') cullError = run.error ?? 'Could not change the best photo';
+      if (run.status !== 'done') cullError = run.error ?? 'Could not change the best photo';
       await refreshCull();
     } catch (e) {
       cullError = e instanceof Error ? e.message : String(e);

@@ -13,9 +13,11 @@ import {
   type Affine,
   type AiSpec,
   type ModelId,
+  type RasterResult,
 } from '@immich-raw/ai';
 import { lensBlurOn, type AiMaskMap, type Renderer } from '@immich-raw/pipeline';
 import { aiComponents, type AiComponent, type Recipe } from '@immich-raw/recipe';
+import { keepMask, maskKey, readMask } from './mask-store.ts';
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -23,6 +25,8 @@ export const aiClient = new AiClient({
   createWorker: () => new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' }),
   ortBase: `${BASE}ort/`,
   mediapipeBase: `${BASE}mediapipe/`,
+  // AI Denoise's model ships with the editor (scripts/fetch-rawnind.mjs).
+  modelBase: `${BASE}models/`,
 });
 
 /** Size of all models together (shown when asking). */
@@ -87,15 +91,31 @@ class AiConsent {
 
 export const aiConsent = new AiConsent();
 
-/** The image the models look at for one photo, and how it maps to the decoded image. */
-export interface AiPhoto {
+/** Where the image the models look at lies in one photo (known without rendering it). */
+export interface AiFrame {
   key: string;
-  image: ImageData;
   /** Analysis image (0..1) -> decoded image (0..1), and back. */
   tToS: Affine;
   sToT: Affine;
   /** Mask frame scale (see the renderer's maskFrame). */
   frame: [number, number];
+}
+
+/** The image the models look at for one photo, and how it maps to the decoded image. */
+export interface AiPhoto extends AiFrame {
+  image: ImageData;
+}
+
+/** Where the analysis image of the photo loaded in `renderer` lies. key: asset id and checksum. */
+export function photoFrame(renderer: Renderer, key: string): AiFrame {
+  // The frame renderSmall() draws the analysis image in.
+  const tToS = renderer.frameFor(analysisRecipe(), 'edit').tToS as Affine;
+  return { key: `${key}:a${ANALYSIS_IMAGE_VERSION}`, tToS, sToT: invertAffine(tToS), frame: renderer.maskFrame() };
+}
+
+/** Renders the analysis image for the photo loaded in `renderer` (a GPU readback of up to 2048 px). */
+export function analysisImage(renderer: Renderer): ImageData {
+  return renderer.renderSmall(analysisRecipe(), ANALYSIS_SIDE).image;
 }
 
 /** Renders the analysis image for the photo loaded in `renderer`. key: asset id and checksum. */
@@ -105,7 +125,7 @@ export function preparePhoto(renderer: Renderer, key: string): AiPhoto {
 }
 
 /** What the worker computes for component `c` of `recipe` (its points go through the lens corrections). */
-export function componentSpec(c: AiComponent, photo: AiPhoto, renderer: Renderer, recipe: Recipe): AiSpec {
+export function componentSpec(c: AiComponent, photo: AiFrame, renderer: Renderer, recipe: Recipe): AiSpec {
   return specFor(c, (mx, my) => {
     const s = renderer.maskToSource(mx, my, recipe);
     return applyAffine(photo.sToT, s[0], s[1]);
@@ -113,39 +133,44 @@ export function componentSpec(c: AiComponent, photo: AiPhoto, renderer: Renderer
 }
 
 /** Analysis image point (0..1) -> mask frame (close enough for picking a person). */
-export function imageToMask(photo: AiPhoto, at: [number, number]): { x: number; y: number } {
+export function imageToMask(photo: AiFrame, at: [number, number]): { x: number; y: number } {
   const s = applyAffine(photo.tToS, at[0], at[1]);
   return { x: Math.round(s[0] * photo.frame[0] * 1e5) / 1e5, y: Math.round(s[1] * photo.frame[1] * 1e5) / 1e5 };
 }
 
-export function rasterOut(photo: AiPhoto): { width: number; height: number; sToT: Affine } {
+export function rasterOut(photo: AiFrame): { width: number; height: number; sToT: Affine } {
   return { width: Math.max(1, Math.round(photo.frame[0] * RASTER_SIDE)), height: Math.max(1, Math.round(photo.frame[1] * RASTER_SIDE)), sToT: photo.sToT };
 }
 
 /**
  * Computes every AI map of `recipe` for the photo in `renderer` and hands them to it
- * (the album export, which renders photos that aren't open).
+ * (the album export, which renders photos that aren't open). Maps kept from an earlier open are
+ * used as they are (mask-store.ts).
  */
 export async function prepareAiMasks(renderer: Renderer, key: string, recipe: Recipe): Promise<void> {
-  const comps = aiComponents(recipe.masks);
+  const frame = photoFrame(renderer, key);
+  let image: ImageData | null = null;
+  const map = async (spec: AiSpec): Promise<RasterResult> => {
+    const out = rasterOut(frame);
+    const kept = maskKey(frame.key, spec, out);
+    const hit = await readMask(kept);
+    if (hit) return hit;
+    await aiConsent.permit(spec);
+    image ??= analysisImage(renderer);
+    if (!aiClient.hasPhoto(frame.key)) aiClient.setPhoto(frame.key, image);
+    const r = await aiClient.raster(frame.key, spec, out);
+    void keepMask(kept, r);
+    return r;
+  };
   const maps = new Map<string, AiMaskMap>();
-  if (comps.length) {
-    const photo = preparePhoto(renderer, key);
-    aiClient.setPhoto(photo.key, photo.image);
-    for (const c of comps) {
-      const spec = componentSpec(c, photo, renderer, recipe);
-      await aiConsent.permit(spec);
-      const r = await aiClient.raster(photo.key, spec, rasterOut(photo));
-      maps.set(c.id, { width: r.width, height: r.height, data: r.data, version: `${photo.key}:${c.id}` });
-    }
+  for (const c of aiComponents(recipe.masks)) {
+    const r = await map(componentSpec(c, frame, renderer, recipe));
+    maps.set(c.id, { width: r.width, height: r.height, data: r.data, version: `${frame.key}:${c.id}` });
   }
   renderer.setAiMasks(maps);
   // Lens Blur: the photo's depth map.
   if (lensBlurOn(recipe)) {
-    const photo = preparePhoto(renderer, key);
-    aiClient.setPhoto(photo.key, photo.image);
-    await aiConsent.permit(DEPTH_MAP_SPEC);
-    const r = await aiClient.raster(photo.key, DEPTH_MAP_SPEC, rasterOut(photo));
-    renderer.setDepthMap({ width: r.width, height: r.height, data: r.data, version: `${photo.key}:depth` });
+    const r = await map(DEPTH_MAP_SPEC);
+    renderer.setDepthMap({ width: r.width, height: r.height, data: r.data, version: `${frame.key}:depth` });
   }
 }

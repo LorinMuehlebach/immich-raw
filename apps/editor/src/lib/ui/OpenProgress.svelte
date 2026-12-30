@@ -2,15 +2,19 @@
   // The loading screen's progress: the step opening the photo is on, the time left for all of
   // them, and each step with how long it took or should take (estimates from earlier opens).
   // Shown only for an open expected to take more than a second (progressWorthShowing).
+  // `compact`: one line and the bar, as a note under the editor's own picture of the photo
+  // (App.svelte); `note`: what the open photo still waits for, in the same note.
   import { activeStep, overallFraction, progressWorthShowing, remainingText, stepDetail, type OpenStep } from '../state/open-progress.ts';
 
   interface Props {
     steps: OpenStep[];
     /** Shown before there are steps (while the Immich session is checked). */
     fallback: string;
+    compact?: boolean;
+    note?: string | null;
   }
 
-  let { steps, fallback }: Props = $props();
+  let { steps, fallback, compact = false, note = null }: Props = $props();
 
   const since = performance.now();
   let now = $state(since);
@@ -30,8 +34,12 @@
   const active = $derived(activeStep(steps));
 </script>
 
-{#if visible}
-<div class="open-progress">
+{#if note}
+<div class="open-progress compact">
+  <div class="head"><span class="now" aria-live="polite"><span class="spinner"></span>{note}</span></div>
+</div>
+{:else if visible}
+<div class="open-progress" class:compact>
   {#if steps.length}
     <div class="head">
       <span class="now" aria-live="polite">{active ? `${active.label}…` : 'Opening the photo…'}</span>
@@ -40,6 +48,7 @@
     <div class="bar" role="progressbar" aria-label="Opening the photo" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
       <i style:width="{(fraction * 100).toFixed(1)}%"></i>
     </div>
+    {#if !compact}
     <ol>
       {#each steps as s (s.id)}
         {@const state = s.endedAt !== null ? 'done' : s.startedAt !== null ? 'active' : 'waiting'}
@@ -56,6 +65,7 @@
         </li>
       {/each}
     </ol>
+    {/if}
   {:else}
     <div class="head"><span class="now">{fallback}</span></div>
   {/if}
@@ -72,6 +82,23 @@
     padding: 12px 14px;
     color: var(--text);
     font-size: 13px;
+  }
+  .compact {
+    width: 300px;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+  .compact .bar {
+    height: 3px;
+    margin: 6px 0 0;
+  }
+  .compact .now {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .compact .spinner {
+    flex: none;
   }
   .head {
     display: flex;

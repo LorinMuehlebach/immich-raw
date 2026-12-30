@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { gpuLaunchOptions } from './browser.mjs';
 import { API_BASE, INSECURE, PAGE_BASE, browserArgs, expectedConsoleError, loginOnPageOrigin } from './insecure.mjs';
 
 const [outDir] = process.argv.slice(2);
@@ -176,11 +177,7 @@ const longEdge = (s) => (s ? Math.max(s.width, s.height) : 0);
 
 // --- test ------------------------------------------------------------------------------
 
-const browser = await chromium.launch({
-  channel: process.env.BROWSER_CHANNEL ?? 'msedge',
-  headless: process.env.HEADED ? false : true,
-  args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist', ...browserArgs],
-});
+const browser = await chromium.launch(gpuLaunchOptions(browserArgs));
 let albumId = null;
 let renderId = null;
 const context = await browser.newContext({ viewport: { width: 1500, height: 950 }, acceptDownloads: true });
@@ -465,7 +462,7 @@ try {
   const renderPath = join(outDir, `render-${renderZip.suggestedFilename()}`);
   await renderZip.saveAs(renderPath);
   const renderEntries = zipEntries(readFileSync(renderPath)) ?? [];
-  check('saved edit: rendered again from its RAW', !!renderId && /1 photo to export: 1 RAW/.test(renderSummary) && /rendered again from its RAW/.test(renderSummary) && renderEntries.length === 1 && renderEntries[0]?.name === `${base}-low.png`, {
+  check('saved edit: rendered again from its RAW', !!renderId && /1 photo to export: 1 RAW/.test(renderSummary) && /rendered again from its (RAW|original)/.test(renderSummary) && renderEntries.length === 1 && renderEntries[0]?.name === `${base}-low.png`, {
     summary: renderSummary.replace(/\s+/g, ' ').trim(),
     entries: renderEntries.map((e) => e.name),
   });

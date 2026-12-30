@@ -74,6 +74,7 @@
   const STEP: Record<PhotoStep, string> = {
     download: 'Downloading',
     decode: 'Decoding',
+    denoise: 'AI Denoise',
     queued: 'Waiting to render',
     render: 'Rendering',
     resize: 'Resizing',
@@ -88,6 +89,8 @@
         return 0.1 * p.fraction;
       case 'decode':
         return 0.15;
+      case 'denoise':
+        return 0.15 + 0.15 * p.fraction;
       case 'queued':
         return 0.3;
       case 'render':

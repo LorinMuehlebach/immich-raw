@@ -104,6 +104,12 @@ are; P or U takes a verdict back, for good.
   🗑? if it will likely be marked for deletion. Once every shot of a burst is measured and scored,
   its shots move together into their stack with their verdicts (best, runner-up, rejected and why),
   so the grid fills in burst by burst. The finished preview replaces it all.
+- **Stop** (next to the progress) stops Auto cull. Nothing changes in Immich, and what it measured
+  so far is kept, so the next Auto cull is faster. The culler does one run at a time: while yours
+  shows **waiting for another run…**, **Stop the other run** stops the run ahead of it (another
+  page's Auto cull, or one for new uploads). A run that is saving to Immich can't be stopped.
+- **Closing or reloading the page** stops its Auto cull 30 seconds later. On a phone, leaving the
+  browser for more than 30 seconds can stop it too.
 - **Changing the preview:** Ctrl+G, Ctrl+Shift+G and O change the preview's stacks (the culler runs
   it again with your changes) and are saved with it. ★ Make best works once the preview is saved.
 - **Remove AI stacks** takes every stack the culler made on these photos apart in Immich, with
@@ -173,4 +179,4 @@ each with what was measured ("brightest 1 %: 0.1 % of white (RAW)").
 - Zooming in uses Immich's full-size image, which Immich only makes for RAW files when its
   "full-size image" setting is on; otherwise the preview is enlarged.
 - Documents, screenshots and photos without a subject aren't found yet
-  ([roadmap](roadmap.md#4-auto-cull-documents-screenshots-no-subject)).
+  ([roadmap](roadmap.md#2-auto-cull-documents-screenshots-no-subject)).

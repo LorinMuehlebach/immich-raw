@@ -14,6 +14,7 @@
 // The analysis (guided-filter coefficients, dehaze) runs at low resolution, cached.
 import { EFFECTS_GLSL } from './effects.ts';
 import { HDR_GLSL } from './hdr-tone.ts';
+import { TONE_WINDOWS } from './tone-windows.ts';
 
 export const VS_FULLSCREEN = /* glsl */ `#version 300 es
 void main() {
@@ -582,6 +583,7 @@ uniform vec2 uToneHighlights;
 uniform vec2 uToneWhites;
 uniform vec2 uToneBlacks;
 uniform vec2 uToneContrast;   // Contrast: stretch per unit of the slider, and the pivot in stops from middle grey
+const float TONE_KNEE = ${TONE_WINDOWS.knee.toFixed(4)}; // past this amount the sliders grow linearly (toneStops() in tone-windows.ts)
 uniform float uContrast;      // -1..1
 uniform float uHdr;           // HDR range compression, 0..1 (hdr-tone.ts)
 uniform vec2 uPresence;       // vibrance, saturation (-1..1)
@@ -661,7 +663,10 @@ float toneBase(float B, vec4 tone, float contrast) {
   float x = hdrCompress(B - MID, uHdr);
   float cs = max(1.0 + uToneContrast.x * contrast, 0.05);
   x = (x - uToneContrast.y) * cs + uToneContrast.y;
-  vec4 t = sign(tone) * 0.5 * pow(abs(tone) / 0.5, uToneExp) * uToneGain;
+  vec4 a = abs(tone);
+  vec4 t = 0.5 * pow(a / 0.5, uToneExp) * uToneGain;
+  vec4 lin = 0.5 * pow(vec4(TONE_KNEE / 0.5), uToneExp) * uToneGain * a / TONE_KNEE;
+  t = sign(tone) * mix(t, min(t, lin), step(TONE_KNEE, a));
   vec3 v = vec3(x, (hdrCompress(uToneAnchor.x, uHdr) - uToneContrast.y) * cs + uToneContrast.y, (hdrCompress(uToneAnchor.y, uHdr) - uToneContrast.y) * cs + uToneContrast.y); // tone, black point, white point
   v += t.x * (1.0 - smoothstep(vec3(v.y + uToneShadows.x), vec3(v.y + uToneShadows.y), v));
   v += t.y * smoothstep(vec3(v.z - uToneHighlights.x), vec3(v.z + uToneHighlights.y), v);

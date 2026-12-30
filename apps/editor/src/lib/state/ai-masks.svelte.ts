@@ -1,10 +1,13 @@
 // The open photo's AI masks: computes the map of every AI component in the background, hands
 // finished maps to the renderer, and tells the Masking panel how each one is doing. Maps are
-// kept by what they select, so undo, redo and switching masks don't recompute anything.
+// kept by what they select, so undo, redo and switching masks don't recompute anything, and
+// finished maps are kept in the browser (mask-store.ts), so a photo opened again has its AI masks
+// in its first frame (preload).
 import { DEPTH_MAP_SPEC, specKey, type AiSpec, type PersonInfo, type Progress } from '@immich-raw/ai';
 import { lensBlurOn, type AiMaskMap, type Renderer } from '@immich-raw/pipeline';
 import { AI_TARGET_LABELS, aiComponents, type AiComponent, type Recipe } from '@immich-raw/recipe';
-import { aiClient, aiConsent, componentSpec, preparePhoto, rasterOut, type AiPhoto } from '../ai.svelte.ts';
+import { aiClient, aiConsent, analysisImage, componentSpec, photoFrame, rasterOut, type AiFrame, type AiPhoto } from '../ai.svelte.ts';
+import { keepMask, maskKey, readMask } from '../mask-store.ts';
 
 export type AiState = 'working' | 'ready' | 'empty' | 'failed';
 
@@ -16,6 +19,14 @@ export interface AiStatus {
 interface Raster extends AiMaskMap {
   empty: boolean;
 }
+
+/** The open photo's analysis image: where it lies, and the image once rendered (only to compute a map). */
+interface PhotoState extends AiFrame {
+  image: ImageData | null;
+}
+
+/** How long opening a photo waits for its kept maps (they normally take a few tens of ms). */
+const PRELOAD_MS = 400;
 
 /** Maps kept per photo (by what they select). */
 const KEEP = 32;
@@ -39,8 +50,11 @@ export class AiMasks {
   people = $state<PersonInfo[] | null>(null);
   peopleError = $state<string | null>(null);
 
-  private photo: AiPhoto | null = null;
+  private photo: PhotoState | null = null;
+  /** Reads of kept maps under way, by photo and spec key. */
+  private reads = new Map<string, Promise<unknown>>();
   private rasters = new Map<string, Raster>();
+  /** Maps being read or computed, by photo and spec key (jobKey). */
   private jobs = new Map<string, Promise<void>>();
   private failed = new Map<string, string>();
   /** What the renderer was last given (component id and map version). */
@@ -63,18 +77,50 @@ export class AiMasks {
     this.peopleError = null;
   }
 
-  /** The analysis image of the open photo (rendered on first use). */
-  current(): AiPhoto | null {
+  /** Where the open photo's analysis image lies (nothing rendered). */
+  private frame(): PhotoState | null {
     const r = this.host.renderer();
     const key = this.host.photoKey();
     if (!r || !key) return null;
     if (!this.photo || !this.photo.key.startsWith(`${key}:`)) {
-      this.photo = preparePhoto(r, key);
+      this.photo = { ...photoFrame(r, key), image: null };
       this.rasters.clear();
       this.failed.clear();
     }
-    if (!aiClient.hasPhoto(this.photo.key)) aiClient.setPhoto(this.photo.key, this.photo.image);
     return this.photo;
+  }
+
+  /** The analysis image of the open photo (rendered on first use), in the worker. */
+  current(): AiPhoto | null {
+    const photo = this.frame();
+    const r = this.host.renderer();
+    return photo && r ? this.withImage(photo, r) : null;
+  }
+
+  private withImage(photo: PhotoState, r: Renderer): AiPhoto {
+    photo.image ??= analysisImage(r);
+    if (!aiClient.hasPhoto(photo.key)) aiClient.setPhoto(photo.key, photo.image);
+    return photo as AiPhoto;
+  }
+
+  /**
+   * Gets the kept maps of `recipe` (and Lens Blur's depth map) ready for the first render of a
+   * photo just opened; maps not kept start computing. Waits PRELOAD_MS at most.
+   */
+  async preload(recipe: Recipe): Promise<void> {
+    this.sync(recipe);
+    const prefix = this.photo ? `${this.photo.key}|` : '';
+    const reads = [...this.reads].filter(([k]) => k.startsWith(prefix)).map(([, p]) => p);
+    if (!reads.length) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.allSettled(reads), new Promise((resolve) => (timer = setTimeout(resolve, PRELOAD_MS)))]);
+    clearTimeout(timer);
+  }
+
+  /** The open photo's maps being read or computed. */
+  private photoJobs(): Promise<void>[] {
+    const prefix = this.photo ? `${this.photo.key}|` : null;
+    return prefix ? [...this.jobs].filter(([k]) => k.startsWith(prefix)).map(([, p]) => p) : [];
   }
 
   /** Lens Blur's depth map: null while Lens Blur is off. */
@@ -86,7 +132,7 @@ export class AiMasks {
       if (this.depth) this.depth = null;
       return;
     }
-    const photo = this.current();
+    const photo = this.frame();
     if (!photo) return;
     const key = specKey(DEPTH_MAP_SPEC);
     const raster = this.rasters.get(key);
@@ -115,7 +161,7 @@ export class AiMasks {
       if (Object.keys(this.status).length) this.status = {};
       return;
     }
-    const photo = this.current();
+    const photo = this.frame();
     if (!photo) return;
     const maps = new Map<string, AiMaskMap>();
     const status: Record<string, AiStatus> = {};
@@ -147,11 +193,25 @@ export class AiMasks {
     if (JSON.stringify(status) !== JSON.stringify($state.snapshot(this.status))) this.status = status;
   }
 
-  private start(key: string, spec: AiSpec, photo: AiPhoto, renderer: Renderer): void {
-    if (this.jobs.has(key)) return;
+  private start(key: string, spec: AiSpec, photo: PhotoState, renderer: Renderer): void {
+    // Per photo: a map still computing for the photo left doesn't hold up this one's.
+    const jobKey = `${photo.key}|${key}`;
+    if (this.jobs.has(jobKey)) return;
+    const out = rasterOut(photo);
+    const kept = maskKey(photo.key, spec, out);
+    const read = readMask(kept);
+    this.reads.set(jobKey, read);
     const job = (async () => {
-      await aiConsent.permit(spec);
-      const res = await aiClient.raster(photo.key, spec, rasterOut(photo));
+      let res = await read;
+      this.reads.delete(jobKey);
+      if (!res) {
+        await aiConsent.permit(spec);
+        if (this.photo !== photo || this.host.renderer() !== renderer) return;
+        const image = this.withImage(photo, renderer);
+        res = await aiClient.raster(image.key, spec, out);
+        // Kept even when another photo is open by now: it is ready for the next visit.
+        void keepMask(kept, res);
+      }
       if (this.photo !== photo || this.host.renderer() !== renderer) return;
       this.rasters.set(key, { width: res.width, height: res.height, data: res.data, version: `${++this.seq}`, empty: res.empty });
       while (this.rasters.size > KEEP) this.rasters.delete(this.rasters.keys().next().value!);
@@ -160,11 +220,13 @@ export class AiMasks {
         if (this.photo === photo) this.failed.set(key, e instanceof Error ? e.message : String(e));
       })
       .finally(() => {
-        this.jobs.delete(key);
+        this.reads.delete(jobKey);
+        this.jobs.delete(jobKey);
         if (!this.jobs.size) this.progress = null;
-        this.host.requestRender();
+        // A photo left meanwhile: nothing changes on screen.
+        if (this.photo === photo) this.host.requestRender();
       });
-    this.jobs.set(key, job);
+    this.jobs.set(jobKey, job);
   }
 
   /** Tries the failed maps again (and asks again about downloads). */
@@ -182,8 +244,9 @@ export class AiMasks {
       const bad = comps.find((c) => this.status[c.id]?.state === 'failed');
       if (bad) throw new Error(`${AI_TARGET_LABELS[bad.target]} mask: ${this.status[bad.id]!.message}`);
       if (this.depth?.state === 'failed') throw new Error(`Lens Blur: ${this.depth.message}`);
-      if (!this.jobs.size) return;
-      await Promise.allSettled([...this.jobs.values()]);
+      const jobs = this.photoJobs();
+      if (!jobs.length) return;
+      await Promise.allSettled(jobs);
     }
   }
 

@@ -44,6 +44,12 @@ describe('timeline filmstrip', () => {
     expect(calls.map((c) => c.filter.takenAt)).toEqual([{ lte: at(500) }, { gte: at(500) }]);
   });
 
+  it('leaves archived photos out, as Immich\'s timeline does', async () => {
+    const f = await loadFilmstrip('timeline', library[500]!);
+    await extendFilmstrip(f, 'newer', library[500]!);
+    for (const c of calls) expect(c.filter.visibility).toEqual({ notIn: ['locked', 'hidden', 'archive'] });
+  });
+
   it('goes on a page at a time each way, to the ends of the library', async () => {
     let f = await loadFilmstrip('timeline', library[500]!);
     const cur = library[500]!;

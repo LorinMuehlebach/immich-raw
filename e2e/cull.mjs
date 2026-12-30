@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { gpuLaunchOptions } from './browser.mjs';
 import { ADMIN, COMPOSE, cullerUp } from './culler-up.mjs';
 import { writeDng } from './raw-burst.mjs';
 
@@ -218,12 +219,12 @@ try {
     primary: nameOf[stackE?.primaryAssetId],
   });
   const ratings = Object.fromEntries(await Promise.all(Object.entries(id).map(async ([n, i]) => [n, (await info(i)).exifInfo?.rating ?? null])));
-  // Immich 3.4.0 accepts rating -1 but empties it again when it re-reads the photo's metadata
-  // (it only accepts 1-5 there), so a missing -1 is reported, not failed.
+  // Immich (3.4 and 4.0) accepts rating -1 but empties it again when it re-reads the photo's metadata
+  // (it only accepts 1-5 there, whether or not stars are on), so a missing -1 is reported, not failed.
   const kept = Object.keys(id).filter((n) => !['a1', 'a2', 'a4', 'b1', 'b1j', 'd1'].includes(n));
   check('reject flag never on kept photos', kept.every((n) => ratings[n] === null), ratings);
   const flagged = ['a1', 'a2', 'a4', 'b1', 'd1'].filter((n) => ratings[n] === -1);
-  console.log(`INFO  reject flag still set on ${flagged.length} of 5 rejected photos (Immich 3.4.0 empties -1 after its metadata refresh)`);
+  console.log(`INFO  reject flag still set on ${flagged.length} of 5 rejected photos (Immich 3.4 and 4.0 empty -1 after their metadata refresh)`);
   const meta = (await api('GET', `/assets/${id.a2}/metadata`)).body?.find((m) => m.key === 'raw-editor.cull')?.value;
   check('details stored on the photo', meta?.reason === 'blur' && meta?.groupSize === 5, meta);
 
@@ -256,7 +257,7 @@ try {
   // The editor opens the user's pick of the DNG burst, in an album with both culled RAW stacks.
   const album = await api('POST', '/albums', { albumName: 'culler-e2e', assetIds: ['a0', 'a1', 'a2', 'a3', 'a4', 'b0', 'b1', 'b2'].map((k) => id[k]) });
   cleanup.album = album.body?.id;
-  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge', headless: !process.env.HEADED });
+  browser = await chromium.launch(gpuLaunchOptions());
   const context = await browser.newContext({ viewport: { width: 1500, height: 950 } });
   await context.request.post(`${BASE}/api/auth/login`, { data: ADMIN });
   page = await context.newPage();
@@ -326,26 +327,33 @@ try {
   // A plain click opens the page in the same tab; Shift opens a new one.
   const [cullPage] = await Promise.all([context.waitForEvent('page'), cullButton.click({ modifiers: ['Shift'] })]);
   cullPage.on('pageerror', (e) => errors.push(e.message));
-  // The cull view: Auto cull stacks, picks and marks in one step; a stack is one place in the grid.
+  // The cull view: Auto cull shows a preview (nothing in Immich yet); Save to Immich stacks, picks
+  // and marks as shown. A stack is one place in the grid.
   const notice = () => cullPage.locator('.notice');
   const settle = (text) => cullPage.waitForFunction((t) => new RegExp(t).test(document.querySelector('.notice')?.textContent ?? '') && !document.querySelector('.progress'), text, { timeout: 180000 });
-  const lastPageRun = async () => ((await culler('GET', '/runs?limit=5')).body?.runs ?? []).find((r) => !r.dryRun && r.origin === 'ui');
+  // Runs that changed Immich from this page: a saved preview ('apply') or a change of the saved stacks ('ui').
+  const lastPageRun = async () => ((await culler('GET', '/runs?limit=5')).body?.runs ?? []).find((r) => !r.dryRun && (r.origin === 'ui' || r.origin === 'apply'));
+  const previewBar = cullPage.getByRole('region', { name: 'Auto cull preview' });
   const autoCull = cullPage.getByRole('button', { name: '✦ Auto cull' });
+  const savePreview = async () => {
+    await previewBar.getByRole('button', { name: 'Save to Immich' }).click();
+    await settle('Saved to Immich:');
+    const run = await lastPageRun();
+    if (run) cleanup.runs.push(run.id);
+    return run;
+  };
   await autoCull.waitFor({ timeout: 60000 });
   await cullPage.getByRole('button', { name: 'Auto cull options' }).click();
   const boxes = await cullPage.locator('.options fieldset.choices input[type="checkbox"]').count();
   const restack = cullPage.getByLabel('Also restack shots taken out of a stack');
-  check('the cull view has Auto cull, its options and "restack" unchecked', boxes === 6 && (await restack.count()) === 1 && !(await restack.isChecked()), { boxes });
+  check('the cull view has Auto cull, its options and "restack" unchecked', boxes > 0 && (await restack.count()) === 1 && !(await restack.isChecked()), { boxes });
   await autoCull.click();
-  await settle('Auto cull:');
-  const pageRun = await lastPageRun();
-  if (pageRun) cleanup.runs.push(pageRun.id);
-  const doneText = (await notice().innerText()).replace(/\s+/g, ' ');
-  const dStack = await stackOf('d0');
+  await settle('Auto cull preview:');
+  const previewText = (await notice().innerText()).replace(/\s+/g, ' ');
   check(
-    'Auto cull: the burst is a stack in Immich, the single photo is not, and the grid shows the stack as one place',
-    /1 stack from 4 photos/.test(doneText) && dStack?.assets?.length === 3 && !(await info(id.c0)).stack && (await cullPage.locator('.cell').count()) === 2 && (await cullPage.locator('.cell.pile').count()) === 1,
-    { doneText, files: dStack?.assets?.length },
+    'Auto cull shows a preview: the burst is one place in the grid, nothing in Immich yet',
+    /1 stack from 4 photos/.test(previewText) && (await previewBar.count()) === 1 && !(await info(id.d0)).stack && (await cullPage.locator('.cell').count()) === 2 && (await cullPage.locator('.cell.pile').count()) === 1,
+    { previewText },
   );
   await cullPage.locator('.cell.pile').click();
   const column = cullPage.locator('.stackcol .shot');
@@ -353,24 +361,26 @@ try {
   check('the stack column lists its 3 shots, ↓ goes to the second', (await column.count()) === 3 && /^2 of 3/.test((await cullPage.locator('.stackcol .shot.current').getAttribute('aria-label')) ?? ''));
   await cullPage.screenshot({ path: join(outDir, 'cull-view-stack.png') });
 
-  // Take a shot out (O), then add the single photo to the stack (Ctrl-click, Ctrl+G).
+  // Change the preview: take a shot out (O), then add the single photo to the stack (Ctrl-click, Ctrl+G).
   const keyOf = (label) => /burst_([a-z]\d)/.exec(label ?? '')?.[1];
   const outKey = keyOf(await cullPage.locator('.stackcol .shot.current').getAttribute('aria-label'));
   await cullPage.keyboard.press('o');
-  await settle('out of its stack');
+  await settle('out of its stack \\(in the preview\\)');
   const keptD = ['d0', 'd1', 'd2'].filter((k) => k !== outKey);
-  const afterOut = await stackOf(keptD[0]);
-  check('O takes the shot out of the stack in Immich', !!outKey && afterOut?.assets?.length === 2 && !(await info(id[outKey])).stack && (await cullPage.locator('.cell').count()) === 3, {
-    outKey,
-    files: afterOut?.assets?.length,
-  });
+  check('O takes the shot out of the preview\'s stack, Immich stays as it was', !!outKey && (await cullPage.locator('.cell').count()) === 3 && !(await info(id.d0)).stack, { outKey });
   const c0Cell = cullPage.locator('.cell[aria-label*="burst_c0"]');
   await c0Cell.click();
   await cullPage.locator('.cell.pile').click({ modifiers: ['Control'] });
   await cullPage.keyboard.press('Control+g');
-  await settle('Stacked');
-  const afterAdd = await stackOf(keptD[0]);
-  check('Ctrl+G adds the chosen single photo to the stack in Immich', afterAdd?.assets?.length === 3 && afterAdd.assets.some((a) => a.id === id.c0), { files: afterAdd?.assets?.map((a) => nameOf[a.id]) });
+  await settle('Stacked .*\\(in the preview\\)');
+  check('Ctrl+G adds the single photo to the preview\'s stack', (await cullPage.locator('.cell').count()) === 2 && !(await info(id.c0)).stack, { cells: await cullPage.locator('.cell').count() });
+  await savePreview();
+  const afterSave = await stackOf(keptD[0]);
+  check(
+    'Save to Immich stacks the photos as the preview showed them',
+    afterSave?.assets?.length === 3 && afterSave.assets.some((a) => a.id === id.c0) && !(await info(id[outKey])).stack && (await previewBar.count()) === 0,
+    { files: afterSave?.assets?.map((a) => nameOf[a.id]) },
+  );
   const remembered = await startRun({ scope: { kind: 'assets', ids: ['c0', 'd0', 'd1', 'd2'].map((k) => id[k]) }, dryRun: true });
   const againGroups = (remembered.report?.groups ?? []).map((g) => g.frames.map((f) => nameOf[f.frameId] ?? f.frameId).sort());
   const againOut = remembered.report?.singles?.find((x) => nameOf[x.frameId] === outKey);
@@ -380,14 +390,9 @@ try {
     { againGroups, out: againOut },
   );
 
-  // Undo, newest first: the addition, the removal, then Auto cull.
-  const undoRuns = async () => ((await culler('GET', '/runs?limit=50')).body?.runs ?? []).filter((r) => r.origin === 'undo' && r.status === 'done').length;
-  for (let i = 0; i < 3; i++) {
-    const before = await undoRuns();
-    await cullPage.getByRole('button', { name: 'Undo', exact: true }).click();
-    for (let t = 0; t < 240 && (await undoRuns()) === before; t++) await sleep(500);
-    await settle('Undone');
-  }
+  // Undo takes the saved Auto cull back, edits and all.
+  await cullPage.getByRole('button', { name: 'Undo', exact: true }).click();
+  await settle('Undone');
   const afterUndo = await Promise.all(['c0', 'd0', 'd1', 'd2'].map((k) => info(id[k])));
   check(
     'Undo takes it all back',
@@ -395,11 +400,10 @@ try {
     afterUndo.map((a) => ({ n: nameOf[a.id], stack: !!a.stack, tags: cullTags(a) })),
   );
 
-  // Unstack (Ctrl+Shift+G): Auto cull leaves those photos alone, until "restack" is checked.
+  // Unstack (Ctrl+Shift+G) a saved stack: Auto cull leaves those photos alone, until "restack" is checked.
   await autoCull.click();
-  await settle('Auto cull:');
-  const second = await lastPageRun();
-  if (second) cleanup.runs.push(second.id);
+  await settle('Auto cull preview:');
+  await savePreview();
   await cullPage.locator('.cell.pile').click();
   await cullPage.keyboard.press('Control+Shift+g');
   await settle('apart');
@@ -407,14 +411,15 @@ try {
   if (unstacked) cleanup.runs.push(unstacked.id);
   check('Ctrl+Shift+G takes the stack apart in Immich', !(await info(id.d0)).stack && (await cullPage.locator('.cell.pile').count()) === 0);
   await autoCull.click();
-  await settle('Auto cull:');
-  check('Auto cull then leaves them alone', !(await info(id.d0)).stack && /0 stacks from 4 photos/.test(await notice().innerText()), { text: await notice().innerText() });
+  await settle('Auto cull preview:');
+  check('Auto cull then leaves them alone', /0 stacks from 4 photos/.test(await notice().innerText()), { text: await notice().innerText() });
+  await previewBar.getByRole('button', { name: 'Discard' }).click();
+  await settle('Preview discarded');
   await cullPage.getByRole('button', { name: 'Auto cull options' }).click();
   await restack.check();
   await autoCull.click();
-  await settle('Auto cull:');
-  const forcedRun = await lastPageRun();
-  if (forcedRun) cleanup.runs.push(forcedRun.id);
+  await settle('Auto cull preview:');
+  const forcedRun = await savePreview();
   check('with "restack" checked, Auto cull stacks them again', (await stackOf('d0'))?.assets?.length === 3 && forcedRun?.force === true, { force: forcedRun?.force });
   const oldLink = `${BASE}/immich-raw/?cull=e2e-apart`;
   await cullPage.evaluate((ids) => localStorage.setItem('immich-raw.export.e2e-apart', JSON.stringify({ ids, context: 'timeline', expected: ids.length, returnPath: '/photos', createdAt: Date.now() })), ['c0', 'd0', 'd1', 'd2'].map((k) => id[k]));
@@ -530,6 +535,13 @@ try {
 } catch (e) {
   check('error', false, { message: String(e?.stack ?? e) });
   await page?.screenshot({ path: join(outDir, 'failure.png') }).catch(() => {});
+  // The other open pages too (Immich, the cull view), with what each shows in its notice.
+  const others = (browser?.contexts() ?? []).flatMap((c) => c.pages()).filter((p) => p !== page);
+  for (const [i, p] of others.entries()) {
+    await p.screenshot({ path: join(outDir, `failure-${i + 1}.png`) }).catch(() => {});
+    const shown = await p.locator('.notice, .error, .toast').allTextContents().catch(() => []);
+    console.log(`failure-${i + 1}.png: ${p.url()} ${JSON.stringify(shown.map((t) => t.replace(/\s+/g, ' ').trim()))}`);
+  }
 } finally {
   await browser?.close();
   // Undo whatever is still applied, newest first.

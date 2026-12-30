@@ -1,7 +1,7 @@
 import { defaultRecipe } from '@immich-raw/recipe';
 import { describe, expect, it } from 'vitest';
 import { CAMERAS } from './color/fixtures.ts';
-import { DEFAULT_ANCHORS, MID, TONE_WINDOWS, applyTone, bentAnchors, toneAnchors, toneStops, toneWeight, toneWindowUniforms, type ToneAmounts } from './tone-windows.ts';
+import { DEFAULT_ANCHORS, MID, TONE_WINDOWS, applyTone, bentAnchors, toneAnchors, toneAmount, toneStops, toneWeight, toneWindowUniforms, type ToneAmounts } from './tone-windows.ts';
 import { cameraInfo, developUniforms } from './uniforms.ts';
 
 const none: ToneAmounts = { shadows: 0, highlights: 0, whites: 0, blacks: 0 };
@@ -49,9 +49,39 @@ describe('what a slider does', () => {
       expect(toneStops(-0.5, w)).toBeCloseTo(-w.gain / 2, 9);
       expect(toneStops(0, w)).toBe(0);
     }
-    // Whites grows much faster than linearly (Lightroom's does).
-    expect(toneStops(0.8, TONE_WINDOWS.whites) / toneStops(0.5, TONE_WINDOWS.whites)).toBeGreaterThan(4);
+    // Whites grows much faster than linearly up to ±50 (Lightroom's does), then linearly.
     expect(toneStops(0.2, TONE_WINDOWS.whites) / toneStops(0.5, TONE_WINDOWS.whites)).toBeLessThan(0.1);
+    expect(toneStops(0.8, TONE_WINDOWS.whites) / toneStops(0.5, TONE_WINDOWS.whites)).toBeCloseTo(1.6, 9);
+  });
+
+  it('stops accelerating past the knee (±50): ±100 is twice ±50, not about seven times', () => {
+    const k = TONE_WINDOWS.knee;
+    expect(k).toBe(0.5);
+    for (const key of ['whites', 'blacks'] as const) {
+      const w = TONE_WINDOWS[key];
+      const curve = (a: number) => 0.5 * (a / 0.5) ** w.exponent * w.gain;
+      // The fitted curve is kept up to the knee: every Lightroom export of the portraits lies there.
+      for (const a of [0.2, 0.4, 0.49, k]) expect(toneStops(a, w)).toBeCloseTo(curve(a), 12);
+      expect(toneStops(1, w)).toBeCloseTo(2 * toneStops(k, w), 9);
+      expect(toneStops(-1, w)).toBeCloseTo(-2 * toneStops(k, w), 9);
+      expect(toneStops(0.75, w)).toBeCloseTo(1.5 * toneStops(k, w), 9);
+      expect(toneStops(1, w)).toBeLessThan(3);
+      // Still growing, and continuous at the knee.
+      expect(toneStops(0.9, w)).toBeGreaterThan(toneStops(0.8, w));
+      expect(toneStops(k + 1e-9, w)).toBeCloseTo(toneStops(k, w), 6);
+    }
+    // Shadows and Highlights already slow down: their curve is unchanged above the knee too.
+    for (const key of ['shadows', 'highlights'] as const) {
+      const w = TONE_WINDOWS[key];
+      expect(toneStops(1, w)).toBeCloseTo(0.5 * 2 ** w.exponent * w.gain, 12);
+    }
+  });
+
+  it('is inverted by toneAmount on both sides of the knee', () => {
+    for (const key of ['shadows', 'highlights', 'whites', 'blacks'] as const) {
+      const w = TONE_WINDOWS[key];
+      for (const a of [-1.3, -1, -0.9, -0.5, -0.1, 0.1, 0.3, 0.8, 0.95, 1, 1.5]) expect(toneAmount(toneStops(a, w), w)).toBeCloseTo(a, 9);
+    }
   });
 
   it('works on a band of the photo\'s own range, not on fixed brightness', () => {

@@ -30,6 +30,9 @@ and no photo is sent anywhere else: the AI models are downloaded to the browser 
   - their decoded half-size images, packed (never a full-resolution one), so it isn't decoded
     again either;
   - a JPEG of how each looked in the editor, shown while the photo opens again;
+  - the finished AI masks of each edit (compressed, with the models' results), so a reopened
+    photo has its masks in its first frame;
+  - AI Denoise's result for each photo it was computed for;
   - how long the last opens took, per camera, for the loading screen's estimates.
 
   The originals and the decoded images share 800 MB, about 5–10 photos of 45–61 MP. The photos
@@ -40,6 +43,9 @@ and no photo is sent anywhere else: the AI models are downloaded to the browser 
   browser: it is the same data Immich already serves.
 - **AI masks** run small models in a background worker (ONNX Runtime and MediaPipe):
   [Masks → How AI masks work](masks.md#how-ai-masks-work).
+- **AI Denoise** runs darktable's raw denoiser in the same worker, on the decoded photo before
+  every other edit. Its model comes with immich-raw and loads from your server; the result is kept
+  in the browser (about 1 GB): [Editing → AI Denoise](editing.md#ai-denoise).
 - **AI Upscale** runs a super-resolution model the same way:
   [AI Upscale → How it works](upscale.md#how-it-works).
 - **Fujifilm film looks** are community look tables, downloaded on request:

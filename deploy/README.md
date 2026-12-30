@@ -9,7 +9,9 @@ behind it:
 
 - **[Dockerfile](Dockerfile):** the immich-raw image. Published as `ghcr.io/lorinmuehlebach/immich-raw`
   by [.github/workflows/images.yml](../.github/workflows/images.yml). To build it yourself, run
-  `docker build -f deploy/Dockerfile -t immich-raw .` from the repository root.
+  `docker build -f deploy/Dockerfile -t immich-raw .` from the repository root. The build
+  downloads AI Denoise's model (darktable's RawNIND, 58 MB archive, GPL-3.0) from github.com and
+  ships it in the image: browsers load it from the editor, not from the internet.
 - **[nginx.conf.template](nginx.conf.template):** nginx inside the container. Its routes:
   - `/immich-raw/`: the editor;
   - `/immich-raw/culler/`: the culler (`CULLER_URL`, default `http://immich-culler:8080`);
@@ -76,8 +78,9 @@ proxy sends `/immich-raw/` to the container, it works the same.
   loader's userscript (below) for the button.
 
 The editor sends `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy` and
-`Cross-Origin-Resource-Policy` headers. The editor no longer needs them (it also runs on plain HTTP),
-but leave them in: a future multi-threaded decoder would.
+`Cross-Origin-Resource-Policy` headers. Keep them: on HTTPS they make the page cross-origin
+isolated, which lets the AI models (masks, AI Denoise, AI Upscale) use up to 4 CPU threads when the
+browser has no WebGPU. The editor works without them, on one thread.
 
 ### Button without proxy changes: the loader's userscript
 
@@ -96,8 +99,8 @@ appears.
 
 Open a RAW in Immich's viewer. An iris icon appears at the left of the toolbar. Clicking it opens
 `/immich-raw/?asset=…` and shows the photo after a few seconds. On HTTPS the editor page is also
-cross-origin isolated (`crossOriginIsolated` is `true` in the developer tools). Nothing needs that
-yet, but it shows the headers come through.
+cross-origin isolated (`crossOriginIsolated` is `true` in the developer tools), which shows the
+headers come through.
 
 ## Optional: the culler
 

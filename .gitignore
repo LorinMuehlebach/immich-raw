@@ -2,7 +2,7 @@ node_modules/
 dist/
 .vite/
 *.log
-# Sample RAW files are downloaded outside the repo (see spikes/README.md)
+# Sample RAW files are downloaded outside the repo (scripts/fetch-samples.mjs)
 samples/
 # Python (services/culler)
 .venv/
@@ -10,6 +10,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 services/culler/models/
+# AI Denoise's model, fetched by scripts/fetch-rawnind.mjs (darktable's, GPL-3.0; shipped in the image)
+apps/editor/public/models/
 *.sqlite
 *.sqlite-*
 # Secrets: deploy/compose.example.yml has the culler read its API key from culler.env

@@ -44,8 +44,8 @@ update `DECODER` in `packages/decoder/src/libraw.ts`; it is stored with every re
 LibRaw can spread parts of a decode, mainly the demosaic of the full-resolution image, over several
 CPU cores with OpenMP. In the browser those threads need shared memory, so such a build would
 only run on cross-origin isolated pages (HTTPS or localhost). It would be a second build next to this
-one, picked when `crossOriginIsolated` is true. The editor keeps sending the COOP/COEP headers for
-that reason.
+one, picked when `crossOriginIsolated` is true. The editor already sends the COOP/COEP headers (the
+AI models use them for CPU threads).
 
 - **Gain:** mostly the full-resolution decode, which 100 % zoom, saving and DNG export wait for. The
   half-size decode that editing starts on would gain little. Upstream's draft

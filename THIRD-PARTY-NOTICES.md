@@ -18,6 +18,7 @@ This software is based in part on the work of the Independent JPEG Group.
 | Little CMS (inside `libraw.wasm`) | 2.19.1 | MIT | https://github.com/mm2/Little-CMS/tree/lcms2.19.1 | [little-cms.txt](licenses/little-cms.txt) |
 | IJG libjpeg (inside `libraw.wasm`) | 9f | IJG | https://www.ijg.org/ | [ijg-libjpeg.txt](licenses/ijg-libjpeg.txt) |
 | @immich-frontend-plugins/kit (the button runtime in `inject.js`; same author) | 0.1.0 | AGPL-3.0 | https://github.com/LorinMuehlebach/immich-plugins/tree/main/packages/kit | [LICENSE](LICENSE) |
+| RawNIND UtNet2, linear variant (AI Denoise's model, `/immich-raw/models/rawnind/`; Benoit Brummer, UCLouvain), unchanged | darktable-ai release-5.6.0, `rawdenoise-nind.dtmodel` | GPL-3.0 | https://github.com/darktable-org/darktable-ai/releases/tag/release-5.6.0 (fetched at build time by [scripts/fetch-rawnind.mjs](scripts/fetch-rawnind.mjs)); training code and weights https://github.com/trougnouf/rawnind_jddc | [GPL-3.0.txt](licenses/GPL-3.0.txt) |
 | @immich/sdk | 3.4.0 | AGPL-3.0 | https://github.com/immich-app/immich/tree/v3.4.0/packages/sdk | [LICENSE](LICENSE) |
 | @oazapfts/runtime (used by @immich/sdk) | 1.2.0 | MIT | https://github.com/oazapfts/oazapfts | [oazapfts.txt](licenses/oazapfts.txt) |
 | Svelte | 5.57.3 | MIT | https://github.com/sveltejs/svelte | [svelte.txt](licenses/svelte.txt) |
@@ -41,7 +42,7 @@ This software is based in part on the work of the Independent JPEG Group.
 
 ## AI models (downloaded at run time, not shipped)
 
-AI masks, AI Upscale, Denoise and Remove (AI) download these models from their public hosts the first time they are
+AI masks, AI Upscale and Remove (AI) download these models from their public hosts the first time they are
 needed (after asking) and keep them in the browser. They are not part of immich-raw or its image.
 
 | Model | Used for | Licence | Source |
@@ -49,7 +50,6 @@ needed (after asking) and keep them in the browser. They are not part of immich-
 | IS-Net (DIS), general use, int8 | Subject, Background, Objects (box) | MIT (int8 conversion); IS-Net Apache-2.0 | https://huggingface.co/xrds/isnet-general-onnx-int8, https://github.com/xuebinqin/DIS |
 | UperNet + ConvNeXt-Tiny, ADE20K | Sky, Landscape, where people are | MIT | https://huggingface.co/JElvis/upernet-convnext-tiny-ade-onnx (export of openmmlab/upernet-convnext-tiny) |
 | SlimSAM-77 (Segment Anything), int8 | Objects (clicked) | Apache-2.0 | https://huggingface.co/Xenova/slimsam-77-uniform |
-| SCUNet, color real (PSNR) | AI Denoise | Apache-2.0 | https://huggingface.co/Heliosoph/scunet-onnx (ONNX export of https://github.com/cszn/SCUNet) |
 | Depth Anything V2 Small, int8 | Depth Range | Apache-2.0 | https://huggingface.co/onnx-community/depth-anything-v2-small (ONNX export of https://huggingface.co/depth-anything/Depth-Anything-V2-Small) |
 | MediaPipe Selfie Multiclass 256 x 256 | People: hair, skin, clothes | Apache-2.0 | https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter |
 | MediaPipe Face Landmarker | People: eyes, brows, lips, teeth | Apache-2.0 | https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker |

@@ -12,6 +12,8 @@ export interface RuntimeConfig {
   ortBase: string;
   /** URL prefix of the MediaPipe files (ends with /). */
   mediapipeBase: string;
+  /** URL prefix of the models the editor ships (ends with /). */
+  modelBase: string;
 }
 
 /** ONNX Runtime's CPU threads: more than one needs cross-origin isolation (HTTPS with the editor's headers). */
@@ -45,7 +47,7 @@ export class Runtime {
     let n = 0;
     for (const id of new Set(ids)) {
       const m = MODELS[id];
-      if (!(await cacheHas('models', m.url))) n += m.bytes;
+      if (!(await cacheHas('models', this.url(m)))) n += m.bytes;
       if (m.data && !(await cacheHas('models', m.data.url))) n += m.data.bytes;
     }
     return n;
@@ -64,7 +66,12 @@ export class Runtime {
 
   private async download(id: ModelId): Promise<Uint8Array> {
     const m = MODELS[id];
-    return this.fetchFile(m.label, m.url, m.bytes);
+    return this.fetchFile(m.label, this.url(m), m.bytes);
+  }
+
+  /** Where model `m` is downloaded from (a model the editor ships: from its own model folder). */
+  private url(m: (typeof MODELS)[ModelId]): string {
+    return m.local ? `${this.cfg.modelBase}${m.url}` : m.url;
   }
 
   /** The model's external weights (ONNX external data), from the cache or downloaded. */

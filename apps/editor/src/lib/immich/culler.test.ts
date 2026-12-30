@@ -11,6 +11,7 @@ import {
   saveCullOptions,
   setCullerFetch,
   startRun,
+  stopRun,
   waitForRun,
 } from './culler.ts';
 
@@ -207,6 +208,31 @@ describe('culler client', () => {
     const run = await waitForRun('r1', (r) => seen.push(r.status), undefined, 1);
     expect(run.status).toBe('done');
     expect(seen).toEqual(['queued', 'running', 'done']);
+  });
+
+  it('stops a run, and waiting ends when it was stopped', async () => {
+    const calls: [string, RequestInit | undefined][] = [];
+    const states = ['queued', 'running', 'stopped'];
+    setCullerFetch(async (url, init) => {
+      calls.push([url, init]);
+      if (init?.method === 'POST') return json(202, { runId: 'r1' });
+      return json(200, { id: 'r1', status: states.shift(), error: 'Stopped' });
+    });
+    await stopRun('r/1');
+    expect(calls[0]![0]).toBe(`${import.meta.env.BASE_URL}culler/api/v1/runs/r%2F1/stop`);
+    expect((calls[0]![1]!.headers as Record<string, string>)['X-Raw-Editor']).toBe('1');
+    const run = await waitForRun('r1', undefined, undefined, 1);
+    expect(run.status).toBe('stopped');
+  });
+
+  it('asks the culler to watch a run only when wanted', async () => {
+    const f = vi.fn(async () => json(202, { runId: 'r7' }));
+    setCullerFetch(f);
+    await startRun({ kind: 'assets', ids: ['a'] }, true, { watched: true });
+    await startRun({ kind: 'assets', ids: ['a'] }, true);
+    const bodies = f.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)));
+    expect(bodies[0].watched).toBe(true);
+    expect(bodies[1].watched).toBeUndefined();
   });
 
   it('asks to forget the measurements only together with taking the stacks apart', async () => {

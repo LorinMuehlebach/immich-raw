@@ -11,6 +11,8 @@ WORKDIR /src
 ARG IMMICH_RAW_VERSION=dev
 ENV IMMICH_RAW_VERSION=$IMMICH_RAW_VERSION
 COPY . .
+# npm run build also fetches AI Denoise's model from darktable-ai's GitHub release (pinned and
+# checked, scripts/fetch-rawnind.mjs): the image ships it.
 RUN npm ci --no-audit --no-fund && npm run build
 
 FROM nginx:1.29-alpine

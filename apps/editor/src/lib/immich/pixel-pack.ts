@@ -1,6 +1,6 @@
 // Packs a decoded image's 16-bit pixels for the photo cache: the low bytes of all values, then the
 // high bytes, gzipped. Linear camera RGB has noisy low bytes but high bytes that repeat a lot, so
-// apart they compress 1.5–1.8× (as they are, 1.2–1.4×); docs/spike-results.md has the numbers.
+// apart they compress 1.5–1.8× (as they are, 1.2–1.4×; RAW files themselves only 1–3 %).
 // Runs in pixel-pack.worker.ts, off the page's thread.
 
 const FORMAT = 'gzip';

@@ -6,7 +6,7 @@
 // The slider effects come from tone-windows.ts, the same maths as toneBase() in shaders.ts.
 import type { BasicParams, ParamSpec } from '@immich-raw/recipe';
 import { hdrCurve } from './hdr-tone.ts';
-import { MID, TONE_WINDOWS, applyTone, bentAnchors, toneAnchors, toneWeight, type ToneAmounts, type ToneAnchors } from './tone-windows.ts';
+import { MID, TONE_WINDOWS, applyTone, bentAnchors, toneAmount, toneAnchors, toneWeight, type ToneAmounts, type ToneAnchors } from './tone-windows.ts';
 
 /** Brightness the image's key (typical tone) is moved to: a little under middle grey. */
 const TARGET_KEY = Math.log2(0.16);
@@ -74,9 +74,7 @@ type Stage = keyof ToneAmounts;
 function sliderFor(stage: Stage, stops: number, x: number, anchors: ToneAnchors, cap: number): number {
   const weight = toneWeight(stage, x, anchors.black, anchors.white);
   if (Math.abs(stops) < 1e-6 || weight < 0.3) return 0;
-  const w = TONE_WINDOWS[stage];
-  // Invert toneStops(): stops = sign * 0.5 * (|a| / 0.5) ^ exponent * gain, for the weight-scaled move.
-  const amount = Math.sign(stops) * 0.5 * (Math.abs(stops) / weight / (0.5 * w.gain)) ** (1 / w.exponent);
+  const amount = toneAmount(stops / weight, TONE_WINDOWS[stage]);
   return clamp(amount * 100, -cap, cap);
 }
 

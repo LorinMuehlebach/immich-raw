@@ -3,7 +3,7 @@
 // - 0-5: the rating (0 clears it).
 // - pick: favourite; a reject goes.
 // - reject: the tag `<root>/Rejected` (the culler leaves it alone), no favourite, and rating -1 on
-//   photos without stars (Immich 3.4 empties a -1 again; the tag is what lasts).
+//   photos without stars (Immich 3.4 and 4.0 empty a -1 again; the tag is what lasts).
 // - clear: no favourite, no reject (also the culler's `<root>/Rejected/...` tags).
 import { getAllTags, getAssetInfo, getStack, tagAssets, untagAssets, updateAssets, upsertTags, type AssetResponseDto } from '@immich/sdk';
 import type { PhotoFacts } from './strip-view.ts';
@@ -130,7 +130,7 @@ export function immichFlags(root: () => string, changes = new FlagChanges()): Fl
     async tag(tagId, ids) {
       const at = changes.note(ids);
       await tagAssets({ id: tagId, bulkIdsDto: { ids } });
-      // Immich 3.4 sometimes loses a new tag a moment later (it writes the photo's sidecar in a
+      // Immich 3.4 and 4.0 sometimes lose a new tag a moment later (it writes the photo's sidecar in a
       // background job and reads it back): look again, and put back what went missing, unless
       // the flags changed since (U or P took the reject off).
       setTimeout(() => void settleTag(tagId, () => changes.untouchedSince(at, ids)), 4000);

@@ -16,7 +16,7 @@ export const RECIPE_SCHEMA = 1;
  * version so the new code renders it exactly as before, plus a fixture of the old version in
  * packages/recipe/src/fixtures/versions/ (see CLAUDE.md).
  */
-export const RECIPE_VERSION = 1;
+export const RECIPE_VERSION = 2;
 
 /** A stored recipe (plain JSON) as an older version wrote it. */
 export type StoredRecipe = Record<string, unknown>;
@@ -24,11 +24,47 @@ export type StoredRecipe = Record<string, unknown>;
 /**
  * Migration steps: RECIPE_MIGRATIONS[n] turns a recipe of version n into one of version n + 1
  * that renders the same. Each step gets its own copy and returns plain JSON (normalizeRecipe
- * validates the result). Never change a step once released: saved recipes depend on it.
+ * validates the result). Never change a step once released: saved recipes depend on it. Presets
+ * run the same steps (migrateSettingsPatch), so a step must cope with fields that are missing.
  */
 export const RECIPE_MIGRATIONS: Readonly<Record<number, (src: StoredRecipe) => StoredRecipe>> = {
-  // 1: (src) => ({ ...src, ... }),
+  1: (src) => {
+    // 2: Whites and Blacks grow linearly past ±50 (TONE_WINDOWS.knee in @immich-raw/pipeline):
+    // ±100 is twice ±50 instead of about seven times. Up to ±50 nothing changes. A value past ±50
+    // is raised, to a whole number, to the one that moves the tones as far on the new scale; one
+    // that would need more than ±100 (past about ±60) becomes ±100 and looks gentler than before.
+    // The global sliders and each mask's are converted on their own (the renderer adds them before
+    // the curve, so a pixel where both are past ±50 comes out a little different).
+    const v1 = { whites: 3.37, blacks: 3.75 }; // the exponents version 1 used, frozen here
+    const convert = (adjust: unknown) => {
+      if (!adjust || typeof adjust !== 'object') return;
+      const o = adjust as Record<string, unknown>;
+      for (const [key, exponent] of Object.entries(v1)) {
+        const v = o[key];
+        if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) <= 50) continue;
+        o[key] = Math.sign(v) * Math.min(100, Math.round(50 * (Math.abs(v) / 50) ** exponent));
+      }
+    };
+    convert(src.basic);
+    if (Array.isArray(src.masks)) for (const m of src.masks) if (m && typeof m === 'object') convert((m as Record<string, unknown>).adjust);
+    return src;
+  },
 };
+
+/**
+ * Brings a settings patch (a preset, `SettingsPatch` in groups.ts) written for edit version `from`
+ * up to RECIPE_VERSION with the same steps as recipes: a patch holds only some of a recipe's
+ * fields, and every step leaves out what is missing.
+ */
+export function migrateSettingsPatch<T extends Record<string, unknown>>(patch: T, from: number): T {
+  let out = patch;
+  for (let v = Math.max(1, Math.floor(from) || 1); v < RECIPE_VERSION; v++) {
+    const step = RECIPE_MIGRATIONS[v];
+    if (!step) throw new Error(`No recipe migration from version ${v} to ${v + 1}`);
+    out = step(structuredClone(out)) as T;
+  }
+  return out;
+}
 export const RECIPE_KEY = 'raw-editor.recipe';
 export const RENDER_KEY = 'raw-editor.render';
 export const HISTORY_KEY = 'raw-editor.history';
@@ -201,6 +237,11 @@ export interface DetailParams {
   nrColor: number;
   nrColorDetail: number;
   nrColorSmoothness: number;
+  /**
+   * AI Denoise, 0..100: how much of the photo denoised by RawNIND (before every edit, computed in
+   * the browser) replaces the decode. 0 = off.
+   */
+  aiDenoise: number;
 }
 
 /** Lightroom's post-crop vignette styles (crs:PostCropVignetteStyle 1, 2, 3). */

@@ -4,3 +4,4 @@ export * from './spec.ts';
 export { applyAffine, invertAffine } from './image.ts';
 export type * from './types.ts';
 export { CANCELLED } from './upscale/run.ts';
+export { RAWNIND_SIDE, rawnindTiles } from './denoise/rawnind.ts';

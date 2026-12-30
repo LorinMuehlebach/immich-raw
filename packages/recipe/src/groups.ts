@@ -56,7 +56,7 @@ export const GROUPS: SettingGroup[] = [
   {
     id: 'noise',
     label: 'Noise Reduction',
-    paths: ['detail.nrLuminance', 'detail.nrLuminanceDetail', 'detail.nrLuminanceContrast', 'detail.nrColor', 'detail.nrColorDetail', 'detail.nrColorSmoothness'],
+    paths: ['detail.nrLuminance', 'detail.nrLuminanceDetail', 'detail.nrLuminanceContrast', 'detail.nrColor', 'detail.nrColorDetail', 'detail.nrColorSmoothness', 'detail.aiDenoise'],
     defaultOn: true,
   },
   { id: 'lens', label: 'Lens Corrections', paths: ['lens'], defaultOn: true },

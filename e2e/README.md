@@ -1,7 +1,7 @@
 # Test Immich
 
 A throwaway Immich v3.4.0 (with Postgres and Valkey, no machine learning) behind nginx, set up like a
-real deployment:
+real deployment. The same stack on Immich 4.0.1 is a variant ([Immich 4.0](#immich-40)):
 
 - `/immich-raw/` serves the built editor (`apps/editor/dist`) with the same cross-origin isolation
   headers as production.
@@ -9,8 +9,8 @@ real deployment:
 
 Photos and the database live in Docker volumes, not in this folder. Don't put real photos in here.
 
-The try-it demo ([deploy/demo/](../deploy/demo/README.md)) is the same instance made from the
-published images, with its own eight photos ([deploy/demo/fetch-photos.mjs](../deploy/demo/fetch-photos.mjs))
+The try-it demo ([deploy/demo/](../deploy/demo/README.md)) is the same instance on Immich 4.0
+([Immich 4.0](#immich-40)) made from the published images, with its own eight photos ([deploy/demo/fetch-photos.mjs](../deploy/demo/fetch-photos.mjs))
 and the culler's bursts already uploaded. It has the same address
 and login, so the scripts here run against it too.
 
@@ -24,8 +24,8 @@ docker compose -f e2e/docker-compose.immich.yml up -d
 node e2e/seed.mjs <samples-dir>                       # admin account + uploads every RAW in the folder
 ```
 
-Sample RAWs: `node spikes/decode-bench/fetch-samples.mjs <samples-dir>` downloads five CC0 files from
-raw.pixls.us (~320 MB). Keep that folder outside OneDrive.
+Sample RAWs: `node scripts/fetch-samples.mjs <samples-dir>` downloads five CC0 files from
+raw.pixls.us (~320 MB). Keep that folder outside the repository and outside synced folders.
 
 Open http://127.0.0.1:8088 and log in as `admin@example.com` / `raw-editor-e2e`. Open a RAW and click
 the iris icon at the left of the viewer toolbar.
@@ -53,19 +53,24 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
 - **Command line:**
   `docker compose -f e2e/docker-compose.immich.yml exec culler python -m culler run --day YYYY-MM-DD`
   prints what it would do. The commands are in [docs/culler.md](../docs/culler.md#using-it).
+- **Only the documented permissions:** `CULLER_PERMISSIONS=asset.read,asset.view,…` (the list in
+  [docs/culler.md](../docs/culler.md#settings)) gives the culler's key just those instead of all.
 - **Stopping it:** `docker compose -f e2e/docker-compose.immich.yml --profile culler stop culler`.
 
 ## Variants
 
 - Immich's optional Content-Security-Policy:
   `IMMICH_HELMET_FILE=true docker compose -f e2e/docker-compose.immich.yml up -d`
+  (Immich 4.0 has it on by default: see [Immich 4.0](#immich-40)).
 - Serve another folder at `/immich-raw/`:
   `RAW_EDITOR_DIR=/some/dir docker compose -f e2e/docker-compose.immich.yml up -d`
 - The published image in front of Immich (the README's quick setup), built from this checkout, on
-  http://127.0.0.1:8089:
+  http://127.0.0.1:8089 (`E2E_GATEWAY_PORT` picks another port):
   `docker compose -f e2e/docker-compose.immich.yml --profile gateway up -d --build gateway`.
   The test scripts run against it with `IMMICH_URL=http://127.0.0.1:8089`, e.g.
-  `IMMICH_URL=http://127.0.0.1:8089 node e2e/smoke.mjs <out-dir>`.
+  `IMMICH_URL=http://127.0.0.1:8089 node e2e/smoke.mjs <out-dir>`. It needs no bind mounts, so it
+  also works when Docker runs elsewhere (a dev container on the host's Docker). The culler behind
+  it: `E2E_FRONT=gateway IMMICH_URL=http://127.0.0.1:8089 node e2e/culler-up.mjs`.
 - Plain HTTP without a secure context, like `http://192.168.x.x:2283` at home: `INSECURE=1` makes
   `smoke.mjs` and `probe-dng.mjs` open the pages as `http://immich.test:<port>`, which the browser maps to
   127.0.0.1 (127.0.0.1 itself always counts as secure). Works with `IMMICH_URL` for the gateway, too:
@@ -95,11 +100,10 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   time until the photo shows, plus the editor's own `immich-raw:*` step timings. Nothing is saved.
   Each RAW is opened three ways:
   - `download`: in a fresh browser profile;
-  - `cached`: again, so the original (and the decoded image, in builds that keep it) comes from the
-    browser's cache;
-  - `next`: the filmstrip's next photo, with →, after the editor got it ready in the background.
-    Builds that switch photos inside the page do so without loading it again. Only RAWs with a
-    neighbour have this; `canon-lr` and the `DSCF…` series do.
+  - `cached`: again, so the original and its decoded image come from the browser's cache;
+  - `next`: the filmstrip's next photo, with →, after the editor got it ready in the background,
+    switched inside the page. Only RAWs with a neighbour have this; `canon-lr` and the `DSCF…`
+    series do.
   To compare two editor builds, serve the second one at another address (for example a second
   nginx container on the e2e network with `-p 127.0.0.1:8087:80` and that build mounted at
   `/usr/share/nginx/immich-raw`), then pass both:
@@ -173,6 +177,42 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   Against the dev server, start Vite on 127.0.0.1 so that `immich.test` reaches it:
   `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=immich.test npx vite --port 5180 --host 127.0.0.1`
   (in `apps/editor`), then use `IMMICH_URL=http://127.0.0.1:5180`.
+
+## Immich 4.0
+
+[docker-compose.immich4.yml](docker-compose.immich4.yml) swaps in Immich 4.0.1's images (server,
+Postgres 19, Valkey). Run it as its own project, so its volumes stay apart from the 3.4 stack's, with
+Immich's security headers on (4.0's default, and what real installs run), and the gateway in front:
+
+```sh
+export COMPOSE_FILE=e2e/docker-compose.immich.yml:e2e/docker-compose.immich4.yml   # ; on Windows
+export COMPOSE_PROJECT_NAME=immich-raw-e2e-v4 IMMICH_HELMET_FILE=true E2E_GATEWAY_PORT=8094
+export E2E_FRONT=gateway IMMICH_URL=http://127.0.0.1:8094
+docker compose --profile gateway up -d --build immich-server database redis gateway
+node e2e/seed.mjs <samples-dir>
+node e2e/culler-up.mjs                # optional; smoke.mjs counts its 502s as console errors
+node e2e/smoke.mjs <out-dir>
+docker compose down -v                # delete everything
+```
+
+`culler-up.mjs` and `cull.mjs` follow `COMPOSE_FILE` and `COMPOSE_PROJECT_NAME`. The proxy (port 8088)
+works on 4.0 too, without `E2E_FRONT`.
+
+**Upgrading a 3.4 stack.** Postgres 19 can't open the 3.4 stack's database. To check an upgrade on
+the same data, copy the 3.4 project's volumes (`<project>_library`, `<project>_postgres`) into a new
+project's and start it with only the server image changed (Immich 4.0 accepts the Postgres 14 image):
+an override with just the `immich-server` part of `docker-compose.immich4.yml`.
+
+## Browsers
+
+`smoke.mjs`, `export.mjs`, `cull.mjs`, `probe-copies.mjs`, `probe-history.mjs`, `probe-sidecar.mjs`
+and `probe-non-raw.mjs` launch the browser with [browser.mjs](browser.mjs), which renders on the GPU:
+
+- **Windows:** Microsoft Edge (`BROWSER_CHANNEL` picks another) on Direct3D 11.
+- **Linux:** Playwright's Chromium (or `BROWSER_CHANNEL`), headless on EGL, without `DISPLAY` and
+  `WAYLAND_DISPLAY`. With them, Chromium falls back to software rendering and the first slider
+  times out.
+- `HEADED=1` shows the window.
 
 ## Screenshots
 

@@ -1,7 +1,7 @@
 // Checks the AI masks on one seeded RAW: Sky, Subject, Landscape, an object (box), People;
 // then exports a JPEG with them. Needs internet: the models download on first use.
 // Usage: node e2e/probe-ai-masks.mjs <out-dir> <asset-id>
-// (a CC0 sample with sky and water works best, e.g. leica-q2.DNG from fetch-samples.mjs)
+// (a CC0 sample with sky and water works best, e.g. leica-q2.DNG from scripts/fetch-samples.mjs)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';

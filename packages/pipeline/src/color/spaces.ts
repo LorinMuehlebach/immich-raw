@@ -22,6 +22,17 @@ export function cameraToProPhoto(rgbCam: readonly (readonly number[])[]): Mat3 {
   return mul3(XYZ_D50_TO_PROPHOTO, mul3(BRADFORD_D65_TO_D50, mul3(SRGB_TO_XYZ_D65, fromRows(rgbCam))));
 }
 
+/** XYZ (D65) -> linear Rec.2020 (ITU-R BT.2020 primaries, D65 white). */
+const XYZ_D65_TO_REC2020: Mat3 = [1.7166511880, -0.3556707838, -0.2533662814, -0.6666843518, 1.6164812366, 0.0157685458, 0.0176398574, -0.0427706133, 0.9421031212];
+
+/**
+ * White-balanced camera RGB (as decoded) -> linear Rec.2020, row-major: what AI Denoise's model
+ * takes (rgb_cam to linear sRGB, then to Rec.2020; both D65).
+ */
+export function cameraToRec2020(rgbCam: readonly (readonly number[])[]): Mat3 {
+  return mul3(XYZ_D65_TO_REC2020, mul3(SRGB_TO_XYZ_D65, fromRows(rgbCam)));
+}
+
 export const PROPHOTO_TO_SRGB: Mat3 = mul3(XYZ_D65_TO_SRGB, mul3(BRADFORD_D50_TO_D65, PROPHOTO_TO_XYZ_D50));
 
 /** Luminance (Y) weights of linear ProPhoto. */
