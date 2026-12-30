@@ -30,6 +30,8 @@ and no photo is sent anywhere else: the AI models are downloaded to the browser 
   - their decoded half-size images, packed (never a full-resolution one), so it isn't decoded
     again either;
   - a JPEG of how each looked in the editor, shown while the photo opens again;
+  - the finished AI masks of each edit (compressed, with the models' results), so a reopened
+    photo has its masks in its first frame;
   - how long the last opens took, per camera, for the loading screen's estimates.
 
   The originals and the decoded images share 800 MB, about 5–10 photos of 45–61 MP. The photos

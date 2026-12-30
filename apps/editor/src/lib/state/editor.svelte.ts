@@ -125,7 +125,7 @@ import { describeDraftsSaved, saveDraftPhoto, saveEach } from '../drafts/save-dr
 import { syncInto } from '../drafts/sync.ts';
 import { RawRenderer } from '../export/raw-render.ts';
 import { watchEmbeddedPreview } from '../immich/embedded-preview.ts';
-import { draftSource, embeddedSource, looks, previewSource, viewShows, viewSource, type LookHint } from '../immich/looks.ts';
+import { draftSource, embeddedSource, isEditorLook, looks, previewSource, viewShows, viewSource, type LookHint } from '../immich/looks.ts';
 import { downloadOriginal, hasOriginal, type DownloadProgress } from '../immich/download.ts';
 import { pinPhoto, unpinPhotos } from '../immich/photo-cache.ts';
 import { canPrefetch, decodeNeighbour, fetchNeighbour, resetPrefetch } from '../immich/prefetch.ts';
@@ -629,7 +629,21 @@ export class Editor {
   /** The photo and saved state whose look was last kept for the loading screen (keepViewIfPlain). */
   private viewKept = '';
   /** Which picture `previewUrl` shows (looks.ts), so the same one isn't fetched and swapped in again. */
-  private previewSource: string | null = null;
+  private previewSource = $state<string | null>(null);
+  /**
+   * The picture shown while the photo opens is the editor's own (a kept view or a draft's
+   * picture): it shows without the loading screen, and stays over the photo until the photo is
+   * fully drawn (covered).
+   */
+  keptLook = $derived(isEditorLook(this.previewSource));
+  /**
+   * The photo is open but the editor's picture of it still stands in: its AI masks, lens profile
+   * or spot fills are on their way, so the canvas would show it half drawn. Ends once it is fully
+   * drawn, or as soon as the edit or the view changes (uncover).
+   */
+  covered = $state(false);
+  /** The edit the cover shows. */
+  private coverJson = '';
   /** The open photo's draft, kept in this browser while it has unsaved changes (drafts/). */
   private draftKeeper = new DraftKeeper(
     {
@@ -796,6 +810,7 @@ export class Editor {
     if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
     this.previewUrl = null;
     this.previewSource = null;
+    this.covered = false;
     this.draftConflict = null;
     this.draftKeeper.opened(null);
     this.recipe = defaultRecipe();
@@ -1095,6 +1110,11 @@ export class Editor {
         this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft, steps);
         this.loadLens(bytes);
         this.syncHistory();
+        // The AI maps kept from the last visit go into the first frame (a few tens of ms).
+        await this.ai.preload(this.currentRecipe());
+        live();
+        this.covered = this.keptLook && !!this.previewUrl;
+        this.coverJson = editableJson(this.recipe);
         this.status = 'ready';
         done = startMeasure('first render');
         this.renderNow();
@@ -1380,6 +1400,33 @@ export class Editor {
     canvas.toBlob((b) => b && void keepView(checksum, shows, b), 'image/jpeg', 0.85);
   }
 
+  /** The cover goes once the photo is fully drawn, or the edit shown changed. */
+  private uncoverIfDrawn(): void {
+    if (!this.covered) return;
+    if (editableJson(this.currentRecipe()) !== this.coverJson || this.drawn()) this.covered = false;
+  }
+
+  /** The view changed (a tool, Before, zoom…): the photo shows as it is now, cover or not. */
+  uncover(): void {
+    this.covered = false;
+  }
+
+  /** Nothing the photo needs is still on its way: AI maps, Lens Blur's depth, lens profile, spot fills. */
+  private drawn(): boolean {
+    return !this.lensInfo.searching && !this.fills.working && this.ai.depth?.state !== 'working' && !Object.values(this.ai.status).some((s) => s.state === 'working');
+  }
+
+  /** What the photo still waits for while covered, for the note under it. */
+  get finishing(): string {
+    if (Object.values(this.ai.status).some((s) => s.state === 'working') || this.ai.depth?.state === 'working') {
+      const p = this.ai.progress;
+      return p?.kind === 'download' && p.total > 0 ? `${p.label} ${Math.round((p.loaded / p.total) * 100)} %` : (p?.label ?? 'Applying AI masks…');
+    }
+    if (this.lensInfo.searching) return 'Looking up the lens profile…';
+    if (this.fills.working) return 'Removing spots…';
+    return 'Drawing the photo…';
+  }
+
   /** The canvas shows the whole photo as edited: no before view, overlay, zoom, or work still to come in. */
   private plainView(): boolean {
     if (this.previewRecipe || this.before || this.clipping || this.maskView !== 'none') return false;
@@ -1638,6 +1685,7 @@ export class Editor {
         if (f.width !== this.frame.width || f.height !== this.frame.height) this.frame = { width: f.width, height: f.height };
         this.keepViewIfPlain();
       }
+      this.uncoverIfDrawn();
       this.viewVersion++;
       this.scheduleHistogram();
     } catch (e) {

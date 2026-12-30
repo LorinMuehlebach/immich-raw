@@ -58,3 +58,9 @@ export function analysisRecipe(): Recipe {
 
 /** Bump with any change to analysisRecipe() or the analysis image size (part of the photo key). */
 export const ANALYSIS_IMAGE_VERSION = 1;
+
+/**
+ * Bump when a finished map changes for the same analyses (compose.ts, the worker's working size or
+ * brightness normalisation): the editor keeps finished maps in the browser (mask-store.ts).
+ */
+export const MASK_VERSION = 1;
