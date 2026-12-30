@@ -12,8 +12,8 @@ next to your Immich, the same editor is at `/immich-raw/?local`, and the login p
 
 The first page lists the photos in this browser. **Add photos…** at the top right, or drop files
 anywhere on the page, adds them:
-- RAWs from most cameras (ARW, CR2, CR3, NEF, RAF, ORF, RW2, DNG, …), and JPEG, PNG, WebP, AVIF
-  and HEIC;
+- RAWs from most cameras (ARW, CR2, CR3, NEF, RAF, ORF, RW2, DNG, …), phones' DNGs too (also those
+  compressed with JPEG XL), and JPEG, PNG, WebP, AVIF and HEIC;
 - one photo opens in the editor straight away; several stay in the list;
 - the same file added again isn't stored twice: it opens the one already there.
 

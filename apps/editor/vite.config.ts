@@ -11,6 +11,8 @@ import { defineConfig, type Plugin } from 'vite';
 const BASE = process.env.IMMICH_RAW_BASE ?? '/immich-raw/';
 const here = dirname(fileURLToPath(import.meta.url));
 const librawDist = resolve(here, '../../packages/libraw/lib');
+// The JPEG XL decoder for DNG 1.7 raws (packages/jxl): its worker loads jxl.js and jxl.wasm next to it.
+const jxlDist = resolve(here, '../../packages/jxl/lib');
 const injectJs = resolve(here, '../../packages/inject/dist/inject.js');
 const nodeModules = resolve(here, '../../node_modules');
 /**
@@ -122,6 +124,9 @@ function staticRuntimeFiles(standalone: boolean): Plugin {
     ...readdirSync(librawDist)
       .filter((f) => !f.endsWith('.map') && !f.endsWith('.d.ts'))
       .map((f) => ({ name: `libraw/${f}`, path: join(librawDist, f) })),
+    ...readdirSync(jxlDist)
+      .filter((f) => /\.(js|wasm)$/.test(f))
+      .map((f) => ({ name: `jxl/${f}`, path: join(jxlDist, f) })),
     ...(existsSync(injectJs) && !standalone ? [{ name: 'inject.js', path: injectJs }] : []),
     ...aiRuntime,
   ];

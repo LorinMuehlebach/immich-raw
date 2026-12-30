@@ -34,6 +34,8 @@ This software is based in part on the work of the Independent JPEG Group.
 | libaom, the AV1 encoder (inside @jsquash/avif) | 3.7.0 | BSD-2-Clause, with the Alliance for Open Media Patent License 1.0 | https://aomedia.googlesource.com/aom/+/refs/tags/v3.7.0 | [libaom.txt](licenses/libaom.txt) |
 | libjxl (inside @jsquash/jxl) | commit 9f544641 | BSD-3-Clause, with Google's additional patent grant | https://github.com/libjxl/libjxl/tree/9f544641ec83f6abd9da598bdd08178ee8a003e0 | [libjxl.txt](licenses/libjxl.txt) |
 | Highway, Brotli, skcms (built into libjxl) | as vendored by libjxl 9f544641 | Apache-2.0; MIT; BSD-3-Clause | https://github.com/google/highway, https://github.com/google/brotli, https://skia.googlesource.com/skcms | [Apache-2.0.txt](licenses/Apache-2.0.txt), [brotli.txt](licenses/brotli.txt), [skcms.txt](licenses/skcms.txt) |
+| libjxl (the JPEG XL decoder for DNG 1.7 raws, `jxl.wasm`) | 0.13.0 (commit 5a7da834), decoding only, built by [packages/jxl/build](packages/jxl/build) | BSD-3-Clause, with Google's additional patent grant | https://github.com/libjxl/libjxl/tree/v0.13.0 | [libjxl.txt](licenses/libjxl.txt) |
+| Highway, Brotli, skcms (built into that libjxl) | as vendored by libjxl 0.13.0 | Apache-2.0; MIT; BSD-3-Clause | https://github.com/google/highway, https://github.com/google/brotli, https://skia.googlesource.com/skcms | [Apache-2.0.txt](licenses/Apache-2.0.txt), [brotli.txt](licenses/brotli.txt), [skcms.txt](licenses/skcms.txt) |
 | Lensfun lens database (`lensfun/lensfun.json`) | commit 52cf1a7b | CC BY-SA 3.0 | https://github.com/lensfun/lensfun/tree/52cf1a7b0e82e07e0ecaa3391ee5106a6dd1ee54/data/db | [LICENSE.md](apps/editor/public/lensfun/LICENSE.md) |
 | Material Icons (back, undo, redo, edit, delete) | | Apache-2.0 | https://github.com/google/material-design-icons | [icons.txt](licenses/icons.txt), [Apache-2.0.txt](licenses/Apache-2.0.txt) |
 | Material Design Icons: "camera-iris", "camera-burst", "export-variant", "star-box-multiple-outline" (Immich buttons) | | Apache-2.0 | https://github.com/Templarian/MaterialDesign | [icons.txt](licenses/icons.txt), [Apache-2.0.txt](licenses/Apache-2.0.txt) |
@@ -100,6 +102,11 @@ Corporation, used here only to name the looks. immich-raw is not affiliated with
   `applyLook` in `packages/pipeline/src/shaders.ts`) follow `RefBaselineHueSatMap` in
   `dng_reference.cpp` and the HSV conversion in `dng_utils.h`. Copyright 2006 Adobe Systems
   Incorporated, used under the DNG SDK License Agreement ([dng-sdk.txt](licenses/dng-sdk.txt)).
+- **Open Raw Editor** (`packages/jxl/build/decode.c`, `packages/dng/src/jxl.ts` and the fixture
+  generator `packages/dng/src/fixtures/jxl/make_jxl_dngs.py`): decoding a DNG 1.7 raw's JPEG XL
+  tiles with libjxl, its stored units for lossless payloads and linear sRGB for lossy (XYB) ones,
+  follows its `wasm/jxl/jxl_dec.cpp`, `wasm/jxl/make-test-dng.py` and `src/decode/dng.js`.
+  Copyright (c) 2026 Joel Thoms, MIT ([open-raw-editor.txt](licenses/open-raw-editor.txt)).
 - **LibRaw** (`packages/dng/src/lossy.test.ts`, test code only): `librawCurves` re-implements how
   LibRaw 0.22.1 reads the lossy-DNG opcode list, as a reference for the tests. Copyright (C) 2008-2026
   LibRaw LLC, LGPL-2.1 ([LGPL-2.1.txt](licenses/LGPL-2.1.txt)).

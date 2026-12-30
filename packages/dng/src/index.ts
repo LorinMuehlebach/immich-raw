@@ -6,3 +6,4 @@ export { readDng, decodeRawImage, imageSegments, tagValue, tagValues, tagText, t
 export { parseOpcodeList, buildOpcodeList, parseMapPolynomial, mapPolynomialOpcodes, type Opcode, type MapPolynomial } from './opcodes.ts';
 export { TAG, EXIF_TAG, GPS_TAG } from './tags.ts';
 export { encodeRgbTiff, type RgbTiffMetadata, type RgbTiffOptions } from './rgb-tiff.ts';
+export { COMPRESSION_JXL, UnsupportedJxlDng, decompressJxlDng, interleavedIndex, jxlRawIfd, type DecodeJxlTiles, type JxlTile } from './jxl.ts';

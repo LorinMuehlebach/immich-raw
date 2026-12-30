@@ -243,6 +243,17 @@ What's different from a RAW:
 Saving works as for a RAW: the edit is stored with the photo, and the JPEG of your edit is stacked
 on top of it.
 
+## DNGs compressed with JPEG XL
+
+Recent Samsung and Apple phones, and Adobe's DNG Converter, can store a DNG's raw image as JPEG XL
+(DNG 1.7). These open like any other DNG. The editor decodes the JPEG XL in the browser first, which
+adds a few seconds to the first open of a large photo.
+
+- Lossless ones keep everything the RAW has: white balance, colour, the black and white levels.
+- Lossy ones store colours already, not the sensor's values. They open with white balance As Shot
+  at about 6500 K (daylight), like a JPEG; the colours are the ones the phone stored.
+- A layout the editor doesn't handle (planar samples, sub-tile blocks) says so instead of opening.
+
 ## Next
 
 - [Masks](masks.md): apply most of these to part of the photo.
