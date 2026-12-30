@@ -33,6 +33,12 @@ describe('filmstripFilter', () => {
     const f = filmstripFilter({ kind: 'timeline' }, current);
     expect(f.takenAt).toEqual({ gte: '2024-06-01T00:00:00.000Z', lte: '2024-06-02T00:00:00.000Z' });
   });
+
+  it('leaves archived photos out of the timeline, as Immich does, but not out of albums or people', () => {
+    expect(filmstripFilter({ kind: 'timeline' }, current).visibility).toEqual({ notIn: ['locked', 'hidden', 'archive'] });
+    expect(filmstripFilter({ kind: 'album', id: ALBUM }, current).visibility).toEqual({ notIn: ['locked', 'hidden'] });
+    expect(filmstripFilter({ kind: 'person', id: ALBUM }, current).visibility).toEqual({ notIn: ['locked', 'hidden'] });
+  });
 });
 
 describe('arrangeFilmstrip', () => {
