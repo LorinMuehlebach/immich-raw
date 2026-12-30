@@ -15,7 +15,7 @@ export function denoiseKey(photoKey: string, decoder: Pick<DecoderInfo, 'name' |
 
 /**
  * Seconds AI Denoise takes for a photo of width x height. Per 512 px tile: 0.12 s on WebGPU and
- * 2.3 s on 4 CPU threads (docs/spike-results.md, a Radeon 780M laptop), one thread about 3 times
+ * 2.3 s on 4 CPU threads (measured on a Radeon 780M laptop), one thread about 3 times
  * that; plus the colour and local-mean work around each tile.
  */
 export function denoiseSeconds(width: number, height: number, backend: { gpu: boolean; threads: number }): number {

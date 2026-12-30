@@ -1,4 +1,4 @@
-"""In-memory Immich with the stack behaviour measured in M0 (docs/spike-results.md), exposing the
+"""In-memory Immich with the stack behaviour of the real one (see culler.planner), exposing the
 same methods as culler.immich.ImmichClient."""
 
 from __future__ import annotations

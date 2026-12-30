@@ -179,4 +179,4 @@ each with what was measured ("brightest 1 %: 0.1 % of white (RAW)").
 - Zooming in uses Immich's full-size image, which Immich only makes for RAW files when its
   "full-size image" setting is on; otherwise the preview is enlarged.
 - Documents, screenshots and photos without a subject aren't found yet
-  ([roadmap](roadmap.md#4-auto-cull-documents-screenshots-no-subject)).
+  ([roadmap](roadmap.md#2-auto-cull-documents-screenshots-no-subject)).

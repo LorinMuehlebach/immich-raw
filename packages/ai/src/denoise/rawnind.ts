@@ -4,7 +4,7 @@
 // It works on the photo as decoded (white balanced camera RGB, linear, before any edit), so no
 // edit ever makes its result out of date. The model takes linear Rec.2020 in 0..1 in 512 x 512
 // tiles; each tile carries 64 px of mirrored context on every side that is cut off again
-// (docs/spike-results.md, "AI Denoise on the RAW").
+// (why this model: docs/development.md, "AI models").
 //
 // The model's output comes at an arbitrary, negative scale (about -3.2e-10 of its input; darktable
 // matches the gain to the input's mean). One fixed gain is close everywhere but drifts by a few

@@ -92,5 +92,4 @@ has it) and MediaPipe.
   pixels. The mask is found again when the photo is opened, and on another photo when it is copied
   or saved in a preset. The browser keeps the masks it found, so a photo opened again has them
   at once.
-- How the models were chosen:
-  [docs/spike-results.md](spike-results.md#ai-masks-model-choice-2026-11-11).
+- Which models, and why: [Development → AI models](development.md#ai-models).

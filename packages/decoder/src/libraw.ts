@@ -63,7 +63,7 @@ async function takeLibRaw(): Promise<LibRawType> {
   return new LibRaw();
 }
 
-// Settings proven in M0 (docs/spike-results.md):
+// Settings checked on Canon, Nikon, Sony, Fujifilm and Leica samples (docs/development.md, "Decoding"):
 // - linear camera RGB, 16-bit, as-shot WB, no auto brightening, no rotation
 // - highlight 1: WB multipliers are normalised by their maximum, so no channel clips;
 //   channel c saturates at 65535 * mul_c / max(mul)

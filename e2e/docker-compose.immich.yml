@@ -1,4 +1,4 @@
-# Throwaway Immich for spikes and end-to-end tests. Not for real photos.
+# Throwaway Immich for end-to-end tests. Not for real photos.
 #   docker compose -f e2e/docker-compose.immich.yml up -d
 #   IMMICH_HELMET_FILE=true docker compose -f e2e/docker-compose.immich.yml up -d   # CSP-on variant
 #   docker compose -f e2e/docker-compose.immich.yml down -v                          # delete everything

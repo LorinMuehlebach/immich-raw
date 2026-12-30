@@ -1,6 +1,5 @@
 // What each model contributes to a photo's analysis (runs in the AI worker). Inputs and
-// sizes follow the models' own preprocessing; see docs/spike-results.md for how they were
-// chosen.
+// sizes follow the models' own preprocessing; why these models: docs/development.md, "AI models".
 import { ADE_CLASSES, ADE_GROUPS } from './ade.ts';
 import { faceBox, LANDMARKS } from './faces.ts';
 import { cropRgba, fitSize, resizeMap, resizeRgba, toBytes, toTensor } from './image.ts';

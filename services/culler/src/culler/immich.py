@@ -1,6 +1,6 @@
 """Thin Immich REST client. Every route the service uses is here, so a change in Immich's API
 (e.g. PUT routes moving to PATCH, deprecated in 3.x) is a change in this file only.
-Checked against Immich 3.4.0 (spikes/immich-api/cull-check.mjs)."""
+Checked against Immich 3.4.0; the behaviour it relies on is listed in docs/development.md."""
 
 from __future__ import annotations
 
