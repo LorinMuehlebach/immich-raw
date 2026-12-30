@@ -48,7 +48,7 @@ export function shotSettings(x: Pick<ExifResponseDto, 'iso' | 'focalLength' | 'f
  * `originalFileName.endsWith` is case-insensitive.
  */
 export function filmstripFilter(ctx: FilmstripContext, current: Pick<AssetResponseDto, 'fileCreatedAt'>): SearchFilter {
-  const filter = photosFilter();
+  const filter = photosFilter(ctx.kind === 'timeline');
   if (ctx.kind === 'album') filter.albumIds = { any: [ctx.id] };
   else if (ctx.kind === 'person') filter.personIds = { any: [ctx.id] };
   else {
@@ -60,11 +60,15 @@ export function filmstripFilter(ctx: FilmstripContext, current: Pick<AssetRespon
   return filter;
 }
 
-/** Every photo the filmstrip may show: images, not trashed, hidden or locked. */
-function photosFilter(): SearchFilter {
+/**
+ * Every photo the filmstrip may show: images, not trashed, hidden or locked. From the timeline
+ * also not archived, as Immich's timeline leaves them out; its albums and people's pages show them.
+ */
+function photosFilter(timeline: boolean): SearchFilter {
+  const hidden = [AssetVisibility.Locked, AssetVisibility.Hidden, ...(timeline ? [AssetVisibility.Archive] : [])];
   return {
     trashedAt: { eq: null },
-    visibility: { notIn: [AssetVisibility.Locked, AssetVisibility.Hidden] },
+    visibility: { notIn: hidden },
     type: { eq: AssetTypeEnum.Image },
   };
 }
@@ -155,7 +159,7 @@ export interface Filmstrip {
 async function timelinePage(edge: TimelineEdge): Promise<{ items: AssetResponseDto[]; next: TimelineEdge | null }> {
   const res = await searchAssets({
     metadataSearchDto: {
-      filter: { ...photosFilter(), takenAt: edge.dir === 'older' ? { lte: edge.from } : { gte: edge.from } },
+      filter: { ...photosFilter(true), takenAt: edge.dir === 'older' ? { lte: edge.from } : { gte: edge.from } },
       size: TIMELINE_PAGE,
       withExif: true,
       orderBy: { field: SearchOrderField.FileCreatedAt, direction: edge.dir === 'older' ? AssetOrder.Desc : AssetOrder.Asc },
@@ -205,7 +209,7 @@ export async function loadTagged(ctx: string | null, current: AssetResponseDto, 
   if (c.kind === 'timeline') {
     const times = photos.map((a) => Date.parse(a.fileCreatedAt)).filter(Number.isFinite);
     if (!times.length) return new Set();
-    filter = { ...photosFilter(), takenAt: { gte: new Date(Math.min(...times)).toISOString(), lte: new Date(Math.max(...times)).toISOString() } };
+    filter = { ...photosFilter(true), takenAt: { gte: new Date(Math.min(...times)).toISOString(), lte: new Date(Math.max(...times)).toISOString() } };
   } else filter = filmstripFilter(c, current);
   const ids = new Set(photos.map((a) => a.id));
   const found = await searchAll({ ...filter, tagIds: { any: tagIds } }, CULL_LIMIT);

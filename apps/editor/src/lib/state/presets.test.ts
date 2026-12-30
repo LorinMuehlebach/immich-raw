@@ -1,4 +1,4 @@
-import { applyPatch, defaultRecipe, DEFAULT_GROUPS } from '@immich-raw/recipe';
+import { applyPatch, defaultRecipe, DEFAULT_GROUPS, RECIPE_VERSION } from '@immich-raw/recipe';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_FOLDER, LIGHTROOM_FOLDER, MemoryPresetStorage, PresetStore, presetFolders, sanitizePatch, type XmpParser } from './presets.ts';
 
@@ -60,6 +60,34 @@ describe('PresetStore', () => {
     expect(two.group).toBe('Travel');
     expect(two.source).toBe('import');
     expect(applyPatch(defaultRecipe(), two.patch).wb.temp).toBe(4300);
+  });
+
+  it('converts presets of an older edit version once, but never Lightroom presets', async () => {
+    const storage = new MemoryPresetStorage();
+    const base = { group: DEFAULT_FOLDER, groups: ['tone' as const], createdAt: '2026-01-01T00:00:00.000Z' };
+    await storage.put({ ...base, id: 'old', name: 'Old', patch: { basic: { blacks: -55, whites: 40 } }, source: 'user' });
+    await storage.put({ ...base, id: 'lr', name: 'LR', group: LIGHTROOM_FOLDER, patch: { basic: { blacks: -55 } }, source: 'lightroom' });
+    const s = new PresetStore(storage);
+    const listed = await s.list();
+    const old = listed.find((p) => p.id === 'old')!;
+    // Version 2: Whites and Blacks grow linearly past ±50, so -55 becomes the value that darkens as much.
+    expect(old.patch).toEqual({ basic: { blacks: -71, whites: 40 } });
+    expect(old.version).toBe(RECIPE_VERSION);
+    expect(listed.find((p) => p.id === 'lr')!.patch).toEqual({ basic: { blacks: -55 } });
+    // Saved converted: listing again changes nothing.
+    expect((await s.list()).find((p) => p.id === 'old')!.patch).toEqual({ basic: { blacks: -71, whites: 40 } });
+    // New presets and exports carry the current version, so they are not converted again.
+    const made = await s.create('New', edited(), ['tone']);
+    expect(made.version).toBe(RECIPE_VERSION);
+    const exported = JSON.parse(await s.exportJson([old]).text());
+    expect(exported.presets[0].version).toBe(RECIPE_VERSION);
+  });
+
+  it('converts imported presets exported by an older version', async () => {
+    const s = store();
+    const file = new File([JSON.stringify({ format: 'immich-raw-presets', version: 1, presets: [{ name: 'Old', patch: { basic: { whites: 55 } } }, { name: 'Now', version: RECIPE_VERSION, patch: { basic: { whites: 55 } } }, { name: 'LR', group: LIGHTROOM_FOLDER, patch: { basic: { whites: 55 } } }] })], 'presets.json');
+    const res = await s.importFiles([file]);
+    expect(res.imported.map((p) => (p.patch.basic as { whites: number }).whites)).toEqual([69, 55, 55]);
   });
 
   it('imports a single preset object or a bare array too', async () => {
