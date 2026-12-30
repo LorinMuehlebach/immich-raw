@@ -1,7 +1,9 @@
 // Takes the screenshots of the guides in docs/ (docs/images/<section>/<name>.jpg) on a test Immich
 // with the demo's eight RAWs (deploy/demo/fetch-photos.mjs): the try-it demo (deploy/demo).
 // Usage: node e2e/screenshots.mjs [section ...]      (default: all sections)
-//   sections: getting-started editing upright heal masks polygon workflow scopes copies export upscale dng stacking cull mobile readme
+//   sections: getting-started editing upright heal masks polygon workflow scopes copies export upscale dng stacking cull mobile readme standalone
+//   standalone needs no Immich: it starts the editor's dev server and adds the demo's files from
+//   DEMO_PHOTOS_DIR (the folder deploy/demo/fetch-photos.mjs wrote).
 //   IMMICH_URL (default http://127.0.0.1:8088); HEADED=1 shows the browser; BROWSER_CHANNEL=chromium
 //   on Linux (Edge by default).
 // - Needs internet once, for the AI mask and upscale models and the Fujifilm looks. They stay in
@@ -45,6 +47,7 @@ const SECTIONS = {
   cull,
   mobile,
   readme,
+  standalone,
 };
 const chosen = process.argv.slice(2);
 for (const s of chosen) if (!SECTIONS[s]) throw new Error(`unknown section "${s}"; the sections are: ${Object.keys(SECTIONS).join(' ')}`);
@@ -55,7 +58,8 @@ let ctx;
 /** @type {import('playwright-core').Page} */
 let page;
 let editorsOpened = 0;
-await launch();
+// Only the standalone section works without Immich.
+if (!chosen.length || chosen.some((s) => s !== 'standalone')) await launch();
 
 /**
  * (Re)starts the browser. A kept profile: the AI models, the upscale model and the film looks
@@ -719,6 +723,42 @@ async function undoCullerRuns() {
  * The README's pictures (docs/images/readme): each on another photo, cropped to the photo and the
  * panel on the right, so that they look different side by side.
  */
+/** The standalone editor's list of photos (docs/standalone.md), without Immich. */
+async function standalone() {
+  const dir = process.env.DEMO_PHOTOS_DIR;
+  if (!dir) throw new Error('standalone: set DEMO_PHOTOS_DIR to the folder with the demo photos (deploy/demo/fetch-photos.mjs)');
+  const { startEditor } = await import('./offline.mjs');
+  const server = await startEditor();
+  const browser = await chromium.launch({ channel: CHANNEL, headless: HEADLESS, args: ARGS });
+  const before = page;
+  try {
+    // A fresh browser: no photos in it yet.
+    page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`${server.base}?local`);
+    const files = ['venice-dawn.ARW', 'lighthouse.NEF', 'fog-sunrise.RAF', 'signal-hill.DNG', 'kitten.CR2', 'sky-on-fire.DNG', 'night-piazza.ARW', 'cat.ARW'];
+    await page.locator('input[type=file]').setInputFiles(files.map((f) => join(dir, f)));
+    await page.waitForFunction((n) => document.querySelectorAll('li img').length === n, files.length, { timeout: 300000 });
+    // An edit of one, so the list shows a photo edited (with its look).
+    const id = (await page.locator('li', { hasText: 'signal-hill' }).getAttribute('id')).slice(2);
+    await page.goto(`${server.base}?local&asset=${id}&debug`);
+    await ready();
+    await page.getByRole('button', { name: 'Auto', exact: true }).click();
+    await settle();
+    await page.keyboard.press('Control+s');
+    await page.waitForFunction(() => globalThis.__editor.saved && !globalThis.__editor.saving, null, { timeout: 60000 });
+    await settle(1500);
+    await page.goto(`${server.base}?local`);
+    await page.locator('li img[data-look=edit]').waitFor({ timeout: 30000 });
+    await page.waitForFunction(() => [...document.querySelectorAll('li img')].every((i) => i.complete));
+    await shot('standalone', 'list', undefined, { clip: { x: 0, y: 0, width: 1600, height: 540 } });
+  } finally {
+    page = before;
+    await browser.close();
+    await server.close();
+  }
+}
+
 async function readme() {
   const TILE = { x: 232, y: 48, width: 1368, height: 852 };
   // The first picture: the whole editor.
@@ -1019,4 +1059,4 @@ for (const name of chosen.length ? chosen : Object.keys(SECTIONS)) {
   }
 }
 if (errors.length) console.log('\npage errors:', errors);
-await ctx.close();
+await ctx?.close();

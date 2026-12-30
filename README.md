@@ -13,13 +13,20 @@ immich-raw adds these two buttons to Immich, among others:
   through a shoot by key, let **Auto cull** stack the bursts and pick the best of each, compare
   shots side by side, and clear out what isn't worth keeping.
 
+No Immich? The editor also runs on its own as **RAW editor**: open a RAW from your device, edit it
+and export it, all in the browser ([without Immich](docs/standalone.md)).
+
 It's an unofficial add-on: a small web app you run next to your own Immich. It isn't affiliated with
 Immich or Adobe. Tested with Immich 3.4.0 and 4.0.1 in Chromium-based browsers (Chrome, Edge); it also works on
 phones and tablets. Both pages link to this manual: **?** at the top right.
 
 ## Try it
 
-A throwaway Immich with immich-raw and eight RAW photos, with nothing but Docker:
+**In the browser, without installing anything:** https://lorinmuehlebach.github.io/immich-raw/ is
+the editor without Immich. Add a RAW from your device; it stays in the browser
+([RAW editor without Immich](docs/standalone.md)).
+
+**With Immich:** a throwaway Immich with immich-raw and eight RAW photos, with nothing but Docker:
 
 ```sh
 docker compose -f oci://ghcr.io/lorinmuehlebach/immich-raw-demo up -d
@@ -72,6 +79,9 @@ Each feature has a guide with screenshots.
   tags and rating, and the edit kept for later. JPEGs, HEICs and other photos without a RAW can be
   edited too, with a warning that they won't come out as well. HEICs open at full size with their
   Display P3 colours where the device decodes HEVC (Safari; Chrome and Edge on most hardware).
+- **[Without Immich](docs/standalone.md):** the editor as a static site (GitHub Pages, or your
+  own): RAWs and photos opened from your device stay in the browser, with their edits, stars and
+  picks; Export downloads them.
 - **[Lightroom-style editing](docs/editing.md):** white balance (with Auto), tone, Auto tone, profiles
   (including Fujifilm film looks and your own `.cube` LUTs), curves, Color Mixer, Color Grading,
   sharpening and noise reduction, lens corrections (Lensfun and the DNG's own), transform and Guided

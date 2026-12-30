@@ -142,6 +142,11 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   place in the stack, switching (menu, reload, unsaved changes), renaming, Escape and deleting. It
   saves to Immich, then removes its copies and their JPEGs again (and a stack made only for them);
   the original edit is not saved. Run it on `fuji` too, whose saved edit must stay in front.
+- Without Immich: `node e2e/probe-standalone.mjs [out-dir]` adds three of the sample RAWs (from
+  `samples/`) to the standalone editor (`?local`), edits, saves and reloads one, downloads its XMP
+  and JSON, checks the photo list, the filmstrip, stars and reject, saving a draft on the way out
+  and an export, and that no request reaches Immich's API. `--site <url>` runs it on a built site
+  (`npm run build:standalone`, served as GitHub Pages would) instead of the dev server.
 - Timeline filmstrip: `node e2e/probe-timeline.mjs <out-dir>` uploads 400 small JPEGs an hour
   apart (in 1990), opens the middle one from the timeline and checks that the strip starts with 150
   photos either side, past the photo's day, loads more when scrolled to either end (keeping its

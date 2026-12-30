@@ -1,6 +1,9 @@
 <script lang="ts">
   // Asked when leaving the editor (back to Immich) while photos have drafts: they live only as
-  // long as the page, so they are saved to Immich or dropped.
+  // long as the page, so they are saved to Immich or dropped. Standalone (standalone/mode.ts):
+  // back to the photo list, saving in this browser.
+  import { STANDALONE } from '../standalone/mode.ts';
+
   interface Props {
     /** Photos with unsaved changes. */
     count: number;
@@ -33,12 +36,12 @@
     <h2 id="leave-title">Save the drafts?</h2>
     <p id="leave-text">
       {what}
-      {count === 1 ? 'has' : 'have'} unsaved changes. They are kept only while the editor is open: save them to Immich before going back?
+      {count === 1 ? 'has' : 'have'} unsaved changes. They are kept only while the editor is open: save them {STANDALONE ? 'in this browser' : 'to Immich'} before going back?
     </p>
     <div class="buttons">
       <button onclick={onCancel}>Cancel</button>
       <span class="spacer"></span>
-      <button onclick={onDiscard} title="Go back to Immich; the unsaved changes are lost">Discard</button>
+      <button onclick={onDiscard} title="Go back to {STANDALONE ? 'your photos' : 'Immich'}; the unsaved changes are lost">Discard</button>
       <button class="primary" onclick={onSave} use:autofocus>{count === 1 ? 'Save' : `Save ${count}`}</button>
     </div>
   </div>

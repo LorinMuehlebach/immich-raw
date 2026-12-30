@@ -18,6 +18,18 @@ Below them:
   the browser no longer counts the tap: a **Share** button with the file's name then shares it with
   one more tap.
 
+## The edit's settings
+
+Also below the presets, for the edit itself rather than a picture of it:
+- **XMP sidecar** downloads the settings as a Lightroom sidecar named like the photo
+  (`DSC01234.xmp`, `DSC01234-copy-2.xmp` for a virtual copy). Put it next to the RAW: Lightroom,
+  Camera Raw and darktable read its global settings and the crop. Masks and spot removal aren't in
+  it; the editor says so when the edit has them.
+- **Edit as JSON** downloads the whole edit as the editor stores it, masks and spot removal
+  included (`DSC01234.edit.json`).
+
+Both take the edit as it shows, saved or not.
+
 ## Settings
 
 The gear sets, for each preset:

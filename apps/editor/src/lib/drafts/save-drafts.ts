@@ -1,6 +1,7 @@
 // "Save drafts": the drafts of photos that aren't open go into Immich like a Save of each, rendered
 // at full resolution with the Immich copy's preset and put in the RAW's stack. One photo at a time:
-// each full-resolution decode needs up to ~2.4 GB (61 MP).
+// each full-resolution decode needs up to ~2.4 GB (61 MP). In the standalone editor (`local`) only
+// the settings are stored, as its Save does.
 import { getAssetInfo, getAssetMetadata, type AssetResponseDto } from '@immich/sdk';
 import { APP_ID, type Recipe } from '@immich-raw/recipe';
 import type { RawRenderer, RawStep } from '../export/raw-render.ts';
@@ -8,6 +9,7 @@ import { fallbackWarning, type PreviewFallback } from '../image-open.ts';
 import { finishExport, outputColor } from '../export/output.ts';
 import { copiesIn, storedEdit } from '../immich/copies.ts';
 import { errorMessage, saveRender, writeMetadata, type SaveStep } from '../immich/save.ts';
+import { saveEditLocally } from '../standalone/save-local.ts';
 import type { ExportPreset, SaveSettings } from '../state/export-settings.ts';
 import { History, type HistoryEntries } from '../state/history.ts';
 import { packHistory, stepsKeyFor, unpackHistory } from '../state/history-store.ts';
@@ -51,9 +53,9 @@ export async function saveEach(list: readonly Draft[], saveOne: (draft: Draft, i
   return result;
 }
 
-/** "3 drafts saved · 1 failed (DSCF7815.RAF: …) · stopped" */
-export function describeDraftsSaved(r: DraftsSaved): string {
-  const parts = [`${r.saved} ${r.saved === 1 ? 'draft' : 'drafts'} saved to Immich`];
+/** "3 drafts saved to Immich · 1 failed (DSCF7815.RAF: …) · stopped" */
+export function describeDraftsSaved(r: DraftsSaved, where = 'to Immich'): string {
+  const parts = [`${r.saved} ${r.saved === 1 ? 'draft' : 'drafts'} saved ${where}`];
   if (r.failed.length) parts.push(`${r.failed.length} failed (${r.failed.map((f) => `${f.name}: ${f.error}`).join('; ')})`);
   if (r.cancelled) parts.push('stopped before the rest');
   return [parts.join(' · ') + '.', ...r.warnings].join(' ');
@@ -69,6 +71,8 @@ export interface SavePhotoOptions {
   onStep: (step: RawStep | SaveStep | string, fraction: number, name: string) => void;
   /** The draft's undo history from this page, if it has one that ends on the draft. */
   historyFor?: (draft: Draft) => HistoryEntries | null;
+  /** Standalone editor: keep the settings in this browser, make no JPEG. */
+  local?: boolean;
 }
 
 /** Saves one draft of a photo that isn't open: its JPEG into the RAW's stack, its settings on the RAW. Warnings come back. */
@@ -100,21 +104,30 @@ async function savePhoto(draft: Draft, raw: AssetResponseDto, o: SavePhotoOption
   const input = !stored && draft.patch ? (defaults: Recipe) => make(withDraft(defaults, draft)) : make(recipe);
   let decoder: Recipe['decoder'];
   let fallback: PreviewFallback | null = null;
-  const image = await o.raws.render(raw, input, (s, f) => step(s, f ?? 0), outputColor(o.preset, true), (d) => (decoder = d), (f) => (fallback = f));
-  recipe.decoder = decoder;
-  recipe.app = APP_ID;
-  const file = await finishExport(image, raw, o.preset, { copyright: o.copyright, owner: raw.owner?.name ?? o.fallbackOwner, forImmich: true, logo: null, onStep: (s) => step(s) });
   const warnings: string[] = [];
-  if (fallback) warnings.push(fallbackWarning(fallback));
-  await saveRender({
-    raw,
-    recipe,
-    jpeg: new Blob([file.bytes as BlobPart], { type: 'image/jpeg' }),
-    copy: copy && { id: copy.id, name: copy.name, index: copy.index, createdAt: copy.createdAt },
-    settings: o.settings,
-    onProgress: (s, f) => step(s, f),
-    onWarning: (w) => warnings.push(`${name}: ${w}`),
-  });
+  const copyMeta = copy && { id: copy.id, name: copy.name, index: copy.index, createdAt: copy.createdAt };
+  if (o.local) {
+    // Settings synced onto a photo without an edit go on its starting settings, known once it is
+    // decoded: such a photo is opened (and rendered) for them; nothing else is.
+    if (typeof input === 'function') await o.raws.render(raw, input, (s, f) => step(s, f ?? 0), outputColor(o.preset, true));
+    step('recipe', 0);
+    await saveEditLocally(raw.id, recipe, copyMeta);
+  } else {
+    const image = await o.raws.render(raw, input, (s, f) => step(s, f ?? 0), outputColor(o.preset, true), (d) => (decoder = d), (f) => (fallback = f));
+    recipe.decoder = decoder;
+    recipe.app = APP_ID;
+    const file = await finishExport(image, raw, o.preset, { copyright: o.copyright, owner: raw.owner?.name ?? o.fallbackOwner, forImmich: true, logo: null, onStep: (s) => step(s) });
+    if (fallback) warnings.push(fallbackWarning(fallback));
+    await saveRender({
+      raw,
+      recipe,
+      jpeg: new Blob([file.bytes as BlobPart], { type: 'image/jpeg' }),
+      copy: copyMeta,
+      settings: o.settings,
+      onProgress: (s, f) => step(s, f),
+      onWarning: (w) => warnings.push(`${name}: ${w}`),
+    });
+  }
   // Its undo history: the one from this page, else the stored one with the draft as a step.
   try {
     let steps = o.historyFor?.(draft) ?? null;

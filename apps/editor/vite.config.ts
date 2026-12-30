@@ -6,7 +6,9 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type Plugin } from 'vite';
 
 // URL path the editor is served under, next to Immich (the proxy configs in deploy/ use the same).
-const BASE = '/immich-raw/';
+// IMMICH_RAW_BASE changes it for the standalone site (GitHub Pages serves a project's site under
+// /<repository>/; a site of its own domain is at /).
+const BASE = process.env.IMMICH_RAW_BASE ?? '/immich-raw/';
 const here = dirname(fileURLToPath(import.meta.url));
 const librawDist = resolve(here, '../../packages/libraw/lib');
 const injectJs = resolve(here, '../../packages/inject/dist/inject.js');
@@ -105,17 +107,22 @@ function licensesText(): string {
   );
 }
 
+/** The HEIC settings (heic-config.ts) from HEIC_DECODER and LIBHEIF_URL, as the container's nginx writes them. */
+function heicConfig(): string {
+  return JSON.stringify({ heicDecoder: process.env.HEIC_DECODER ?? 'device', libheifUrl: process.env.LIBHEIF_URL ?? '' });
+}
+
 /**
  * Ships libraw-wasm (packages/libraw/lib) unbundled under /immich-raw/libraw/ (it resolves its
  * worker and libraw.wasm relative to itself), the Immich button script as /immich-raw/inject.js
  * and the plugin manifest as /immich-raw/plugin.json.
  */
-function staticRuntimeFiles(): Plugin {
+function staticRuntimeFiles(standalone: boolean): Plugin {
   const files = (): { name: string; path: string }[] => [
     ...readdirSync(librawDist)
       .filter((f) => !f.endsWith('.map') && !f.endsWith('.d.ts'))
       .map((f) => ({ name: `libraw/${f}`, path: join(librawDist, f) })),
-    ...(existsSync(injectJs) ? [{ name: 'inject.js', path: injectJs }] : []),
+    ...(existsSync(injectJs) && !standalone ? [{ name: 'inject.js', path: injectJs }] : []),
     ...aiRuntime,
   ];
   return {
@@ -131,7 +138,7 @@ function staticRuntimeFiles(): Plugin {
         if (url === `${BASE}config.json`) {
           // In the container nginx writes this from the same variables (deploy/nginx.conf.template).
           res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ heicDecoder: process.env.HEIC_DECODER ?? 'device', libheifUrl: process.env.LIBHEIF_URL ?? '' }));
+          res.end(heicConfig());
           return;
         }
         if (url === `${BASE}licenses.txt`) {
@@ -150,17 +157,25 @@ function staticRuntimeFiles(): Plugin {
       });
     },
     generateBundle() {
-      if (!existsSync(injectJs)) this.warn('packages/inject/dist/inject.js missing: run `npm run build -w @immich-raw/inject` first');
       for (const f of files()) this.emitFile({ type: 'asset', fileName: f.name, source: readFileSync(f.path) });
       this.emitFile({ type: 'asset', fileName: 'licenses.txt', source: licensesText() });
+      if (standalone) {
+        // A static site has no proxy to write the HEIC settings: they are fixed at build time.
+        this.emitFile({ type: 'asset', fileName: 'config.json', source: heicConfig() });
+        return;
+      }
+      if (!existsSync(injectJs)) this.warn('packages/inject/dist/inject.js missing: run `npm run build -w @immich-raw/inject` first');
       this.emitFile({ type: 'asset', fileName: 'plugin.json', source: manifest() });
     },
   };
 }
 
-export default defineConfig({
+// `--mode standalone` (npm run build:standalone): the editor without Immich, as a static site
+// (apps/editor/src/lib/standalone/mode.ts). Without the Immich button script and plugin manifest.
+export default defineConfig(({ mode }) => ({
   base: BASE,
-  plugins: [svelte(), staticRuntimeFiles()],
+  plugins: [svelte(), staticRuntimeFiles(mode === 'standalone')],
+  define: mode === 'standalone' ? { 'import.meta.env.VITE_STANDALONE': JSON.stringify('1') } : {},
   server: {
     port: 5173,
     headers: isolation,
@@ -176,4 +191,4 @@ export default defineConfig({
   optimizeDeps: { exclude: ['@jsquash/jpeg', '@jsquash/webp', '@jsquash/avif', '@jsquash/jxl'] },
   worker: { format: 'es' },
   build: { target: 'es2022', assetsInlineLimit: 0, chunkSizeWarningLimit: 1500 },
-});
+}));

@@ -60,7 +60,7 @@
       <option value="tiff">TIFF</option>
     </select>
   </div>
-  {#if !editor.readOnly}
+  {#if !editor.readOnly && !editor.standalone}
     <button class="wide" onclick={() => editor.upscalePhoto('immich')} disabled={busy || !check || !!check.blocked} title={`Upscale the edit and save it to Immich as a JPEG, stacked with the ${editor.sourceWord} (the ${editor.sourceWord} and your saved edit stay as they are)`}>
       Save to Immich
     </button>

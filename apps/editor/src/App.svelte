@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AssetResponseDto } from '@immich/sdk';
   import { MANUAL_URL } from './lib/manual.ts';
+  import { APP_NAME, libraryUrl } from './lib/standalone/mode.ts';
   import { DEFAULT_GROUPS, type GroupId, type Recipe } from '@immich-raw/recipe';
   import { onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -668,18 +669,18 @@
 
 <div class="app {layout}" class:folded={layout === 'stacked' && panelFolded}>
   <header class="top">
-    <button class="icon back" onclick={goBack} title="Back to Immich (E)" aria-label="Back to Immich">
+    <button class="icon back" onclick={goBack} title={editor.standalone ? 'Your photos (E)' : 'Back to Immich (E)'} aria-label={editor.standalone ? 'Your photos' : 'Back to Immich'}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z" /></svg>
     </button>
     <div class="title">
-      <div class="name">{editor.asset?.originalFileName ?? 'immich-raw'}</div>
+      <div class="name">{editor.asset?.originalFileName ?? APP_NAME}</div>
       <div class="sub">
         {camera}
         {#if editor.asset && !editor.isRaw}<span class="not-raw" title={notRawExplanation(editor.asset.originalFileName)}>· {notRawTag(editor.asset.originalFileName)}</span>{/if}
         {#if editor.status === 'ready'}
           {#if editor.fullStatus === 'decoding'}· decoding full resolution{fullLeft >= 1500 ? ` (about ${Math.round(fullLeft / 1000)} s)` : ''}…{/if}
           {#if editor.readOnly}· view only{/if}
-          {#if editor.recipe.render && !editor.dirty}· saved{/if}
+          {#if editor.saved}· saved{/if}
           {#if editor.dirty}
             · unsaved changes
             {#if !editor.readOnly}<button class="discard" onclick={() => editor.discardDraft()} title="Back to the saved edit; the draft kept in this browser goes">Discard</button>{/if}
@@ -709,7 +710,7 @@
       <button class="icon" class:active={editor.before} onclick={() => editor.toggleBefore()} disabled={editor.status !== 'ready'} title="Before / after" aria-label="Before / after" aria-pressed={editor.before}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /><path d="M4 5h8v14H4z" fill="currentColor" stroke="none" /></svg>
       </button>
-      <button class="primary" onclick={() => editor.save()} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving || (!editor.dirty && !!editor.recipe.render)} title="Save to Immich">Save</button>
+      <button class="primary" onclick={() => editor.save()} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving || editor.saved} title={editor.standalone ? 'Save the edit in this browser' : 'Save to Immich'}>Save</button>
       <div class="more">
         <button class="icon" onclick={() => (menuOpen = !menuOpen)} aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg>
@@ -720,7 +721,7 @@
             <button role="menuitem" onclick={() => fromMenu(() => (zoomed ? editor.setZoom(false) : editor.toggleZoom()))} disabled={editor.status !== 'ready' || editor.wholeView}>
               {zoomed ? 'Fit to screen' : 'Zoom to 100 %'}
             </button>
-            {#if editor.isRaw}
+            {#if editor.isRaw && !editor.standalone}
               <button role="menuitem" onclick={() => fromMenu(() => editor.openHdrDialog())} disabled={editor.status !== 'ready' || !!editor.saving}>Merge to HDR…</button>
               <button role="menuitem" onclick={() => fromMenu(() => editor.openDngDialog())} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving}>Convert to DNG…</button>
             {/if}
@@ -741,8 +742,8 @@
       <button class:active={editor.tool === 'mask'} onclick={() => editor.setTool(editor.tool === 'mask' ? 'edit' : 'mask')} disabled={editor.status !== 'ready' || editor.readOnly} title="Masking: local adjustments with gradients and ranges (Shift+W)">
         Masks{editor.recipe.masks.length ? ` (${editor.recipe.masks.length})` : ''}
       </button>
-      <button class="primary" onclick={() => editor.save()} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving || (!editor.dirty && !!editor.recipe.render)} title="Save to Immich (Ctrl+S)">
-        {editor.recipe.render ? 'Save' : 'Save to Immich'}
+      <button class="primary" onclick={() => editor.save()} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving || editor.saved} title={editor.standalone ? 'Save the edit in this browser (Ctrl+S); Export downloads the photo' : 'Save to Immich (Ctrl+S)'}>
+        {editor.recipe.render || editor.standalone ? 'Save' : 'Save to Immich'}
       </button>
       <a class="about" href={MANUAL_URL} target="_blank" rel="noopener" title="Manual: a guide for every feature, on GitHub" aria-label="Manual">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5" /></svg>
@@ -782,7 +783,7 @@
     </div>
     <ExportPanel />
     <UpscalePanel />
-    {#if editor.isRaw}
+    {#if editor.isRaw && !editor.standalone}
       <HdrPanel />
       <DngPanel />
     {/if}
@@ -889,6 +890,7 @@
         <div class="center-msg card">
           <h2>Log in to Immich first</h2>
           <p>The editor uses your Immich session. <a href="/auth/login">Open Immich</a>, log in, then reload this page.</p>
+          <p>No Immich? <a href={libraryUrl()}>Edit photos from this device</a>: they stay in this browser.</p>
           <details>
             <summary>Use an API key instead</summary>
             <p class="dim">For setups where the editor runs on a different address than Immich. The key is stored in this browser only.</p>
@@ -899,7 +901,7 @@
         <div class="center-msg card">
           <h2>Can't open this photo</h2>
           <p>{editor.error}</p>
-          <button onclick={goBack}>Back to Immich</button>
+          <button onclick={goBack}>{editor.standalone ? 'Your photos' : 'Back to Immich'}</button>
         </div>
       {/if}
 
@@ -962,7 +964,7 @@
         <div class="toast" class:err={!!editor.error}>
           <span>{editor.error ?? editor.notice ?? editor.warning}</span>
           {#if editor.notice && editor.recipe.render && !editor.error && !editor.dirty}
-            <button onclick={goBack}>Back to Immich</button>
+            <button onclick={goBack}>{editor.standalone ? 'Your photos' : 'Back to Immich'}</button>
           {/if}
           <button class="icon" aria-label="Dismiss" onclick={() => ((editor.notice = null), (editor.error = null), (editor.warning = null))}>✕</button>
         </div>
@@ -980,6 +982,7 @@
         onSelect={openAsset}
         onNeighbours={(n) => (neighbours = n)}
         canCull={!editor.readOnly}
+        canCullView={!editor.standalone}
         onCurrentCull={(info) => (cullInfo = info)}
         bind:stackFor
         unsaved={editor.dirty}
@@ -1041,7 +1044,11 @@
             <CameraPanel />
           {/if}
           <div class="keys">
-            <div><kbd>G</kbd> Immich grid, <kbd>E</kbd> Immich photo</div>
+            {#if editor.standalone}
+              <div><kbd>E</kbd> / <kbd>G</kbd> your photos</div>
+            {:else}
+              <div><kbd>G</kbd> Immich grid, <kbd>E</kbd> Immich photo</div>
+            {/if}
             <div><kbd>\</kbd> before/after</div>
             <div><kbd>J</kbd> clipping</div>
             <div><kbd>R</kbd> crop</div>

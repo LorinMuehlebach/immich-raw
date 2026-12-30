@@ -17,6 +17,12 @@ The [try-it demo](../deploy/demo/README.md) is the same instance from the publis
 photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checkout instead.
 
 - `npm test`: unit tests (vitest); `npm run check`: type checks.
+- `npm run build:standalone`: the editor without Immich as a static site, in
+  `apps/editor/dist-standalone/` ([docs/standalone.md](standalone.md)); `IMMICH_RAW_BASE` sets the
+  path it is served under (default `/immich-raw/`). `npm run dev` has it at
+  http://localhost:5173/immich-raw/?local. [pages.yml](../.github/workflows/pages.yml) publishes it
+  to GitHub Pages on every merge into `main`, under the path Pages serves it at (`/immich-raw/`, or
+  `/` with a custom domain).
 - `node e2e/probe-versions.mjs`: renders the recipes every edit version saved
   (`packages/recipe/src/fixtures/versions/`) with the current WebGL2 pipeline in headless Chromium
   and compares them with that version's golden pixels. Run it after any change to rendering; see
@@ -196,6 +202,21 @@ permissive or AGPL-compatible licence and be downloadable with CORS headers.
   2 sky, 3 with MaskSubCategoryID for a part of everyone, 0 with 50001–50008 for landscape) were
   recorded from real catalogs by a Lightroom Classic plugin (Automaat/lightroom-mcp), and haven't
   been checked against a sidecar with AI masks yet.
+
+### Without Immich
+
+- **A stand-in for Immich's API, not a second code path** (`apps/editor/src/lib/standalone/`):
+  the editor makes about 35 kinds of SDK calls across 25 files. The page's `fetch` answers `/api`
+  from IndexedDB instead, so the filmstrip, drafts, virtual copies, snapshots, history and flags
+  run unchanged; `local-api.test.ts` drives it through the real SDK. A search filter on a field it
+  doesn't know matches nothing rather than everything. Writes run one at a time: two at once (3
+  then X) each wrote back the photo record the other was changing.
+- **IndexedDB, not OPFS**, for the photos: it works on plain HTTP too, and the photos must not be
+  evicted like the OPFS photo cache. The download path doesn't copy a standalone original into
+  that cache as well.
+- **Adding a photo** reads only the EXIF and LibRaw's embedded preview, no decode: a 45 MP NEF is
+  in the list in 0.5–2 s (headless Chromium with software WebGL, in the dev container).
+- **GitHub Pages** sends no cross-origin isolation headers; the editor doesn't need them.
 
 ### Immich behaviour relied on
 
