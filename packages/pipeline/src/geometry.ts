@@ -338,5 +338,8 @@ export function withAspect(view: ViewRect, aspect: number | null, angle: number,
   const areaPx = view.w * Wu * view.h * Hu;
   const wPx = Math.sqrt(areaPx * aspect);
   const hPx = wPx / aspect;
-  return fitViewRect({ ...view, w: wPx / Wu, h: hPx / Hu }, angle, Wu, Hu, limit);
+  // The same area turned (a wide crop made tall) can be longer than the photo: smaller both ways,
+  // as fitViewRect cuts a side longer than the photo on its own and would lose the aspect.
+  const s = Math.min(1, Wu / wPx, Hu / hPx);
+  return fitViewRect({ ...view, w: (wPx * s) / Wu, h: (hPx * s) / Hu }, angle, Wu, Hu, limit);
 }

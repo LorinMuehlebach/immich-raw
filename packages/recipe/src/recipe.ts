@@ -72,6 +72,34 @@ export const HISTORY_KEY = 'raw-editor.history';
 /** Crop aspect presets. 'original' = the photo's own aspect; 'free' = unconstrained. */
 export const ASPECTS = ['original', 'free', '1:1', '4:5', '5:7', '2:3', '3:4', '9:16'] as const;
 export type AspectId = (typeof ASPECTS)[number];
+/** A ratio the user typed, 'W:H' (e.g. '65:24'); like a preset, `portrait` turns it. */
+export type CustomAspect = `${number}:${number}`;
+/** What the crop tool keeps the box to: a preset or a ratio of the user's. */
+export type CropAspect = AspectId | CustomAspect;
+
+/** The longest a custom ratio's long side may be against its short side. */
+export const MAX_CUSTOM_RATIO = 20;
+
+/**
+ * A custom ratio from its two sides, as the recipe keeps it ('65:24', '2.39:1'), or null when
+ * either side isn't a positive number up to 10000 (3 decimals) or the ratio exceeds MAX_CUSTOM_RATIO.
+ */
+export function customAspect(a: number, b: number): CustomAspect | null {
+  const side = (v: number) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : NaN);
+  const [x, y] = [side(a), side(b)];
+  if (!(x > 0 && y > 0 && x <= 10000 && y <= 10000)) return null;
+  if (Math.max(x, y) / Math.min(x, y) > MAX_CUSTOM_RATIO) return null;
+  return `${x}:${y}`;
+}
+
+/** The two sides of a custom ratio, or null when `aspect` is a preset or not a valid ratio. */
+export function customAspectSides(aspect: unknown): [number, number] | null {
+  if (typeof aspect !== 'string' || (ASPECTS as readonly string[]).includes(aspect)) return null;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\s*$/.exec(aspect);
+  if (!m) return null;
+  const canonical = customAspect(Number(m[1]), Number(m[2]));
+  return canonical ? (canonical.split(':').map(Number) as [number, number]) : null;
+}
 
 export interface WhiteBalance {
   /** asShot = camera multipliers; custom = temp/tint below. */
@@ -282,7 +310,7 @@ export interface CropParams {
   angle: number;
   /** Extra clockwise quarter turns on top of the camera orientation. */
   rotate90: 0 | 1 | 2 | 3;
-  aspect: AspectId;
+  aspect: CropAspect;
   /** When the aspect is not 'free' or 'original': true = portrait (swapped). */
   portrait: boolean;
 }
@@ -482,6 +510,8 @@ export function normalizeRecipe(input: unknown): Recipe {
   r.crop.cy = frac(crop.cy, 0.5);
   if (crop.rotate90 === 1 || crop.rotate90 === 2 || crop.rotate90 === 3) r.crop.rotate90 = crop.rotate90;
   if (typeof crop.aspect === 'string' && (ASPECTS as readonly string[]).includes(crop.aspect)) r.crop.aspect = crop.aspect as AspectId;
+  const sides = customAspectSides(crop.aspect);
+  if (sides) r.crop.aspect = customAspect(...sides)!;
   r.crop.portrait = crop.portrait === true;
 
   const point = isObject(src.toneCurve) && isObject(src.toneCurve.point) ? src.toneCurve.point : {};
