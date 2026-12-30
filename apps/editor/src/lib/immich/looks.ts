@@ -27,6 +27,12 @@ export const draftSource = (draft: Recipe): string => `draft:${editableJson(draf
 export const previewSource = (assetId: string): string => `preview:${assetId}`;
 /** The camera's own JPEG inside a RAW (embedded-preview.ts). */
 export const embeddedSource = (checksum: string): string => `embedded:${checksum}`;
+/**
+ * The picture is one this editor rendered (a kept view or a draft's picture), so it shows the edit
+ * as the editor draws it: it may stand in for the photo until the photo is fully drawn. Immich's
+ * previews and the camera's JPEG look different.
+ */
+export const isEditorLook = (source: string | null): boolean => !!source && (source.startsWith('view:') || source.startsWith('draft:'));
 
 export interface LookDeps {
   readView(checksum: string): Promise<KeptView | null>;

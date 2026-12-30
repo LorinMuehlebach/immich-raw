@@ -152,6 +152,12 @@
 
   const PAD = VIEW_PAD;
   const zoomed = $derived(editor.zoom.on && !editor.wholeView);
+  // The editor's picture stands in for the photo until it is fully drawn; a change of view (a
+  // tool, Before, zoom, a mask or clipping view) shows the photo as it is right away.
+  $effect(() => {
+    void [editor.tool, editor.before, editor.maskView, editor.clipping, zoomed];
+    untrack(() => editor.uncover());
+  });
   /** The navigator's longer side; small stages get a smaller one. */
   const navSize = $derived(Math.round(Math.min(NAVIGATOR_SIZE, stageW * 0.3, stageH * 0.3)));
   /** The photo's size on screen at this aspect: as big as fits the stage, with a margin. */
@@ -848,25 +854,36 @@
         <Navigator maxSize={navSize} />
       {/if}
 
-      {#if editor.status === 'loading'}
-        <div class="center-msg">
+      {#if editor.status === 'loading' || (editor.status === 'ready' && editor.covered)}
+        <!-- The editor's own picture of the photo (kept from the last visit, or its draft's) stays
+             until the photo is fully drawn, with the progress as a note under it; another picture
+             (Immich's preview, the camera's JPEG) shows behind the loading screen. -->
+        {@const cover = editor.status === 'ready'}
+        {@const box = cover ? display : previewBox}
+        <div class="center-msg" class:cover>
           {#if editor.previewUrl}
             <img
               class="preview"
-              class:sized={previewBox}
+              class:sized={box}
               src={editor.previewUrl}
               alt=""
-              style:width={previewBox ? `${previewBox.w}px` : null}
-              style:height={previewBox ? `${previewBox.h}px` : null}
+              style:width={box ? `${box.w}px` : null}
+              style:height={box ? `${box.h}px` : null}
               onload={(e) => {
                 const img = e.currentTarget as HTMLImageElement;
                 if (img.naturalWidth && img.naturalHeight) previewAspect = img.naturalWidth / img.naturalHeight;
               }}
             />
           {/if}
-          <div class="progress-over">
-            <OpenProgress steps={editor.openSteps} fallback={editor.loadingText} />
-          </div>
+          {#if editor.keptLook && editor.previewUrl}
+            <div class="progress-note">
+              <OpenProgress compact steps={editor.openSteps} fallback={editor.loadingText} note={cover ? editor.finishing : null} />
+            </div>
+          {:else}
+            <div class="progress-over">
+              <OpenProgress steps={editor.openSteps} fallback={editor.loadingText} />
+            </div>
+          {/if}
         </div>
       {:else if editor.status === 'auth'}
         <div class="center-msg card">
@@ -1395,6 +1412,19 @@
   }
   .progress-over > :global(*) {
     pointer-events: auto;
+  }
+  /* Over the photo, which is open already: the photo takes the clicks (an edit ends the cover). */
+  .center-msg.cover {
+    pointer-events: none;
+  }
+  .progress-note {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 12px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
   }
   .bar {
     height: 4px;

@@ -16,11 +16,12 @@ that the result won't be as good as from a RAW ([JPEGs and other photos](editing
 ## 2. Edit in the browser
 
 The RAW is decoded on your computer, not on the server, and your graphics card renders every
-change live. While it opens, a picture of the photo stands in for it: how it looked in the editor
-last time, or Immich's preview. When opening takes
-more than a second, the editor lists what it is doing (downloading the original, decoding it,
-rendering) and how long that should take; a photo opened before comes from the browser's cache
-and skips most of it. The panels follow Lightroom's Develop module: Basic, Tone Curve, Color Mixer, Color
+change live. While it opens, a picture of the photo stands in for it. If the photo was open in the
+editor before (in this browser), that is how it looked then: it stays until the photo is fully
+drawn, AI masks included, with a small note at the bottom showing how far opening is. Otherwise it
+is Immich's preview, and when opening takes more than a second the editor lists what it is doing
+(downloading the original, decoding it, rendering) and how long that should take. A photo opened
+before comes from the browser's cache and skips most of it. The panels follow Lightroom's Develop module: Basic, Tone Curve, Color Mixer, Color
 Grading, Detail, Lens Corrections, Transform, Effects and Calibration
 ([Editing](editing.md)). On the left are presets, snapshots, history, export, AI Upscale and Convert
 to DNG; below the photo is the filmstrip.
