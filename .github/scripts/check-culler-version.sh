@@ -19,7 +19,7 @@ fi
 version_of() { sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1; }
 now=$(version_of < services/culler/pyproject.toml)
 then=$(git show "$base:services/culler/pyproject.toml" | version_of)
-# Up to 1.3.0 the culler had no version of its own (pyproject said 0.1.0) and its images were
+# Up to 0.3.0 the culler had no version of its own (pyproject said 0.1.0) and its images were
 # tagged with the release's.
 if [[ "$then" == 0.1.0 ]]; then then=${base#v}; fi
 

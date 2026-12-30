@@ -6,7 +6,7 @@ name: Images
 #   ghcr.io/<owner>/immich-raw-demo-seed  the try-it demo's photos and seed (deploy/demo), amd64 + arm64
 #   ghcr.io/<owner>/immich-raw-demo     the try-it demo's compose file (an OCI artifact for
 #                                       `docker compose -f oci://…`)
-# A push to main publishes :latest and :main-<commit>; a tag like v1.2.3 publishes :1.2.3 and :1.2.
+# A push to main publishes :latest and :main-<commit>; a tag like v0.2.3 publishes :0.2.3 and :0.2.
 # The culler has its own version (services/culler/pyproject.toml): on a release tag its image gets
 # that version instead of the release's (.github/scripts/check-culler-version.sh keeps it honest).
 
