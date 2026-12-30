@@ -23,4 +23,4 @@ jobs:
         with:
           fetch-depth: 0 # the release tags and their history
 
-      - run: .github/scripts/check-culler-version.sh
+      - run: bash .github/scripts/check-culler-version.sh
