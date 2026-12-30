@@ -6,6 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { gpuLaunchOptions } from './browser.mjs';
 import { API_BASE, INSECURE, PAGE_BASE, browserArgs, expectedConsoleError, loginOnPageOrigin } from './insecure.mjs';
 
 const [outDir, namePart = 'sony'] = process.argv.slice(2);
@@ -42,11 +43,7 @@ function jpegSize(buf) {
 /** What the page shows when a step fails (set once the page is open). */
 let onFailure = async () => ({});
 
-const browser = await chromium.launch({
-  channel: process.env.BROWSER_CHANNEL ?? 'msedge',
-  headless: process.env.HEADED ? false : true,
-  args: ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist', ...browserArgs],
-});
+const browser = await chromium.launch(gpuLaunchOptions(browserArgs));
 try {
   const context = await browser.newContext({ viewport: { width: 1500, height: 950 } });
   const login = await context.request.post(`${API_BASE}/api/auth/login`, { data: LOGIN });
@@ -119,6 +116,8 @@ try {
   writeFileSync(join(outDir, 'open-timings.json'), JSON.stringify(timings, null, 2));
   await page.waitForTimeout(800);
   await page.screenshot({ path: join(outDir, '1-opened.png') });
+  const versionWarning = await page.locator('.toast', { hasText: 'tested with Immich' }).allTextContents();
+  check('no Immich version warning', versionWarning.length === 0, { versionWarning });
 
   // 2. Edit
   await page.locator('input[aria-label="Exposure"]').fill('0.5');
@@ -146,7 +145,12 @@ try {
   const rawInfo = await api('GET', `/assets/${raw.id}`);
   check('recipe stored on the RAW with render id', !!render1 && meta1.body?.value?.basic?.exposure === 0.5, { render1 });
   check('render is stack primary', rawInfo.body?.stack?.primaryAssetId === render1, { stack: rawInfo.body?.stack });
-  const renderInfo = await api('GET', `/assets/${render1}`);
+  // Immich reads the upload's EXIF in a background job (on 4.0 often after Save returns): wait for it.
+  let renderInfo = await api('GET', `/assets/${render1}`);
+  for (let i = 0; i < 60 && !renderInfo.body?.exifInfo?.make; i++) {
+    await page.waitForTimeout(1000);
+    renderInfo = await api('GET', `/assets/${render1}`);
+  }
   check('render has date and camera EXIF', !!renderInfo.body?.exifInfo?.make && !!renderInfo.body?.fileCreatedAt, {
     make: renderInfo.body?.exifInfo?.make,
     size: `${renderInfo.body?.exifInfo?.exifImageWidth}x${renderInfo.body?.exifInfo?.exifImageHeight}`,

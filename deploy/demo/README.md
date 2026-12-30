@@ -103,13 +103,19 @@ docker compose -f oci://ghcr.io/lorinmuehlebach/immich-raw-demo --profile culler
 Keep `--profile culler` in `down` even if you never used it: without it, a culler you started
 once stays behind.
 
+**A demo from before Immich 4.0** (it ran Immich 3.4) doesn't start after the update: its database
+was made by Postgres 14, and the demo now uses Postgres 19 (`logs database` says "Found PostgreSQL
+14 in /var/lib/postgresql/data"). Remove it with the `down -v` line above, then start it again; the
+photos are uploaded again on the first start.
+
 With the downloaded file, download it again before `pull`, so that you also get changes to the
 demo itself.
 
 ## What's in it
 
-- Immich 3.4.0 with its database, without machine learning: smart search and face recognition
-  don't work, the editor and the culler don't need them.
+- Immich 4.0.1 with its database (Postgres 19), without machine learning: smart search and face
+  recognition don't work, the editor and the culler don't need them. Immich's security headers are
+  on, as in a real 4.0 install.
 - `immich-raw` in front of Immich, as in the README's quick setup.
 - `seed`, which runs once per start: makes the account, uploads the photos into an album and
   creates the culler's API key. Starting again skips what is already there.
@@ -117,8 +123,8 @@ demo itself.
 
 ## For development
 
-The demo is the same instance as the test Immich in [e2e/](../../e2e/README.md), with the same
-address and login, so the e2e scripts run against it. To try changes, build the images from a
+The demo is the same instance as the test Immich's Immich 4.0 variant in
+[e2e/](../../e2e/README.md#immich-40), with the same address and login, so the e2e scripts run against it. To try changes, build the images from a
 checkout (`-p` and the port keep it apart from the test Immich):
 
 ```sh
@@ -126,9 +132,9 @@ DEMO_PORT=8090 docker compose -f deploy/demo/compose.yml -f deploy/demo/compose.
   -p immich-raw-demo-test --profile culler up -d --build
 ```
 
-The e2e scripts run against it with `IMMICH_URL=http://127.0.0.1:8090`; on Linux add
-`BROWSER_CHANNEL=chromium` (they use Edge by default) and run
-`node_modules/.bin/playwright-core install chromium` once.
+The e2e scripts run against it with `IMMICH_URL=http://127.0.0.1:8090`. They use Edge on Windows
+and Playwright's Chromium on Linux ([e2e/README.md → Browsers](../../e2e/README.md#browsers)); on
+Linux run `node_modules/.bin/playwright-core install chromium` once.
 
 - [Dockerfile](Dockerfile) builds the seed image: the photos come from
   [fetch-photos.mjs](fetch-photos.mjs), and [make-bursts.mjs](make-bursts.mjs) makes the bursts

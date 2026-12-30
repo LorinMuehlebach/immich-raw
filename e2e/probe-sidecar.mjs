@@ -2,9 +2,10 @@
 // Usage: node e2e/probe-sidecar.mjs <raw-asset-id> <out-dir>
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
-const BASE = 'http://127.0.0.1:8088';
+import { gpuLaunchOptions } from './browser.mjs';
+const BASE = process.env.IMMICH_URL ?? 'http://127.0.0.1:8088';
 const [id, out] = process.argv.slice(2);
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--enable-gpu', '--use-angle=d3d11'] });
+const browser = await chromium.launch(gpuLaunchOptions());
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 950 } });
 await ctx.request.post(`${BASE}/api/auth/login`, { data: { email: 'admin@example.com', password: 'raw-editor-e2e' } });
 const page = await ctx.newPage();

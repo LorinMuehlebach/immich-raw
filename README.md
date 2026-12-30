@@ -14,7 +14,7 @@ immich-raw adds these two buttons to Immich, among others:
   shots side by side, and clear out what isn't worth keeping.
 
 It's an unofficial add-on: a small web app you run next to your own Immich. It isn't affiliated with
-Immich or Adobe. Tested with Immich 3.4.0 in Chromium-based browsers (Chrome, Edge); it also works on
+Immich or Adobe. Tested with Immich 3.4.0 and 4.0.1 in Chromium-based browsers (Chrome, Edge); it also works on
 phones and tablets. Both pages link to this manual: **?** at the top right.
 
 ## Try it
@@ -115,7 +115,7 @@ only the optional culler looks at photos, on your own server ([Under the hood](d
 ## Installation
 
 You need:
-- Immich 3.4.x, run with Docker Compose;
+- Immich 3.4.x or 4.0.x, run with Docker Compose;
 - HTTPS or plain HTTP (over HTTPS the browser keeps recently opened RAWs, and AI Upscale can do
   whole photos);
 - a browser with WebGL2, and about 2 GB of memory in the tab for the largest RAWs.
