@@ -103,7 +103,7 @@ Built from earlier plans, with their guides:
 
 - Installed app, your own `.cube` LUTs, preset Amount, Copy image and Share
   ([Export](export.md)), DNG lens shading, [geotagging](geotag.md), Depth Range masks and Lens
-  Blur ([Masks](masks.md)), [AI Denoise](upscale.md).
+  Blur ([Masks](masks.md)), [AI Denoise](editing.md#ai-denoise).
 - The [cull view](cull.md) with marks for deletion, review and trash, and Auto cull: stacks, best
   pick and marks in one step.
 - [Spot removal](editing.md#spot-removal), Lightroom Depth Range import, the filmstrip for every

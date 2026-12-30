@@ -27,6 +27,8 @@ export interface ModelInfo {
   licence: string;
   /** Weights kept in a file of their own (ONNX external data), next to the graph under its file name. */
   data?: { url: string; bytes: number };
+  /** Shipped with the editor: `url` is relative to its model folder (RuntimeConfig.modelBase). */
+  local?: boolean;
 }
 
 const HF = 'https://huggingface.co';
@@ -111,16 +113,18 @@ export const MODELS: Record<ModelId, ModelInfo> = {
     bytes: 27258801,
     licence: 'Apache-2.0',
   },
-  // AI Denoise. SCUNet "color real PSNR" (blind real-photo denoising), fp32; square inputs in
-  // multiples of 64 (its 8 px attention windows at 1/8 size; 160 or 288 fail), sRGB 0..1 in and
-  // out. The weights are external data.
+  // AI Denoise (Detail panel): darktable's raw denoiser, RawNIND UtNet2 "linear" (Benoit Brummer,
+  // UCLouvain), from darktable-ai's rawdenoise-nind.dtmodel (release 5.6.0), fp32. Linear Rec.2020
+  // 0..1 in, 512 x 512 only; the output comes at an arbitrary scale (denoise/rawnind.ts). darktable
+  // publishes it as a GitHub release asset, which browsers can't download (no CORS), so the editor
+  // ships it: scripts/fetch-rawnind.mjs puts it into its model folder at build time.
   denoise: {
     id: 'denoise',
-    label: 'denoise model',
-    url: `${HF}/Heliosoph/scunet-onnx/resolve/6d11417ee2fbcc73783c502a238ac115097754fe/scunet_color_real_psnr.onnx`,
-    bytes: 3798678,
-    licence: 'Apache-2.0',
-    data: { url: `${HF}/Heliosoph/scunet-onnx/resolve/6d11417ee2fbcc73783c502a238ac115097754fe/scunet_color_real_psnr.onnx.data`, bytes: 73138176 },
+    label: 'AI Denoise model',
+    url: 'rawnind/model_linear.onnx',
+    local: true,
+    bytes: 31053823,
+    licence: 'GPL-3.0',
   },
   // Spot removal's Remove (AI): MI-GAN 512 Places2 as an ONNX pipeline (Picsart AI Research, MIT).
   // Any size in: `image` uint8 [1, 3, H, W] (RGB), `mask` uint8 [1, 1, H, W] (255 = keep, 0 = fill,
@@ -134,8 +138,9 @@ export const MODELS: Record<ModelId, ModelInfo> = {
   },
 };
 
-/** Sharp and Natural enlarge; Denoise keeps the size (scale 1). */
-export type UpscaleStyle = 'sharp' | 'natural' | 'denoise';
+/** Sharp: crisp edges; Natural: keeps texture. */
+export type UpscaleStyle = 'sharp' | 'natural';
+/** 1: the tiler at the same size (tests); the editor offers 2x and 4x. */
 export type UpscaleScale = 1 | 2 | 4;
 
 /** How a model is run for one AI Upscale setting. */
@@ -145,8 +150,6 @@ export interface Upscaler {
   nativeScale: UpscaleScale;
   /** Input side the model takes (fixed-size models), or null for any size. */
   fixedSide: number | null;
-  /** Any-size models that need the side to be a multiple of this (SCUNet: 64). */
-  multiple?: number;
   /** Context on each side of a tile that is cut off again (input pixels). */
   pad: number;
   /** Width over which a tile blends into the tiles above and left of it (input pixels, at most pad). */
@@ -158,7 +161,6 @@ export interface Upscaler {
  * 24 px; RealPLKSR differs by a few levels from tile to tile whatever the pad, so its tiles blend.
  */
 export function upscaler(style: UpscaleStyle, scale: UpscaleScale): Upscaler {
-  if (style === 'denoise') return { model: 'denoise', nativeScale: 1, fixedSide: null, multiple: 64, pad: 16, band: 8 };
   if (style === 'sharp') return { model: 'upscaleSharp', nativeScale: 4, fixedSide: null, pad: 24, band: 8 };
   return scale === 2
     ? { model: 'upscaleNatural2', nativeScale: 2, fixedSide: 512, pad: 32, band: 16 }
@@ -175,9 +177,7 @@ export function tileSide(u: Upscaler, gpu: boolean): number {
 
 /** Input side for a preview of `patch` x `patch` pixels: the patch with its context, as the model takes it. */
 export function previewSide(u: Upscaler, patch: number): number {
-  if (u.fixedSide) return u.fixedSide;
-  const m = u.multiple ?? 1;
-  return Math.ceil((patch + 2 * u.pad) / m) * m;
+  return u.fixedSide ?? patch + 2 * u.pad;
 }
 
 /** The models a component needs. */

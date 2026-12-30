@@ -33,8 +33,10 @@ photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checko
   real depth model (downloaded from Hugging Face once) on a DNG made from a docs screenshot.
 - `node e2e/probe-review.mjs [screenshot.png]`: the cull view with a mocked Immich (captures,
   keys, keep, marks, trash and undo).
-- `node e2e/probe-denoise.mjs [screenshot.png]`: AI Denoise with the real model on a noisy DNG made
-  the same way (about a minute on the CPU).
+- `node e2e/probe-denoise.mjs [screenshot.png]`: AI Denoise (Detail panel) with the real model on a
+  noisy DNG made the same way: Compute, the amount, an export and the kept result after a reload
+  (under a minute on the CPU). The model comes from `node scripts/fetch-rawnind.mjs` (run by
+  `npm run dev` and `npm run build`).
 - `node e2e/smoke.mjs <out-dir>`: end-to-end test (open, edit, save, export, reopen, re-save).
 - `node e2e/probe-ai-masks.mjs <out-dir> <asset-id>`: the AI masks on one photo, then an export
   (needs internet for the models).

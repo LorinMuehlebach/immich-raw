@@ -36,7 +36,7 @@ it again: [deploy/demo/](deploy/demo/README.md).
 | ![Classic Chrome on a foggy sunrise](docs/images/readme/film-look.jpg) | ![The AI sky mask on a lighthouse, the sky darker and bluer](docs/images/readme/sky-mask.jpg) |
 | **[Edit like in Lightroom](docs/editing.md):** tone, colour, curves, film looks, lens corrections, Guided Upright, crop. | **[Masks](docs/masks.md):** gradients, brush, polygon, colour ranges, and AI masks for sky, subject, people, landscape and objects. |
 | ![A night scene: brighter, the shadows up, the lamps' highlights down](docs/images/readme/night.jpg) | ![AI Upscale: the plain and the AI enlargement of a kitten's fur](docs/images/readme/upscale.jpg) |
-| **Recover a night shot** from the RAW's whole range: highlights, shadows, white balance. | **[AI Upscale and Denoise](docs/upscale.md)** in the browser, with a preview of a detail. |
+| **Recover a night shot** from the RAW's whole range: highlights, shadows, white balance. | **[AI Upscale](docs/upscale.md)** in the browser, with a preview of a detail. |
 | ![Auto cull: every shot of every stack with its verdict](docs/images/cull/open-stacks.jpg) | ![The waveform of a sunset](docs/images/workflow/waveform.jpg) |
 | **[Cull a shoot](docs/cull.md):** Auto cull stacks the bursts, picks the best and sets the weak shots aside. | **[Workflow](docs/workflow.md):** scopes, before/after, history, snapshots, virtual copies, presets. |
 
@@ -90,8 +90,9 @@ Each feature has a guide with screenshots.
   Adobe RGB or ProPhoto RGB, 8 or 16 bits, at a size of your choice, with sharpening, a text or
   logo watermark, metadata and file name settings; one photo, a whole album, or the photos selected
   in Immich.
-- **[AI Upscale and Denoise](docs/upscale.md):** 2× or 4× larger, or noise removed at the same
-  size, in the browser, with a preview of a detail.
+- **[AI Upscale](docs/upscale.md):** 2× or 4× larger in the browser, with a preview of a detail.
+- **[AI Denoise](docs/editing.md#ai-denoise)** in the Detail panel: darktable's raw denoiser,
+  computed once per photo in the browser and kept, part of the edit and of every export.
 - **[Cull view](docs/cull.md):** look through photos selected in Immich, or a whole album or day
   from the editor's filmstrip (grid, loupe, compare with zoom, histogram and clipping), pick,
   reject, star, keep and mark them by key. **Auto cull**

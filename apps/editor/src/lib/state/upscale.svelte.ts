@@ -12,7 +12,8 @@ export const PATCH = 128;
 function loadSettings(): UpscaleSettings {
   try {
     const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<UpscaleSettings> | null;
-    const style = v?.style === 'natural' || v?.style === 'denoise' ? v.style : DEFAULT_UPSCALE.style;
+    // 'denoise' (the old AI Denoise, now in the Detail panel) falls back to Sharp.
+    const style = v?.style === 'natural' ? v.style : DEFAULT_UPSCALE.style;
     return {
       style,
       scale: normalizeScale(style, v?.scale ?? DEFAULT_UPSCALE.scale),
@@ -46,7 +47,6 @@ export class UpscaleState {
 
   set(patch: Partial<{ style: UpscaleStyle; scale: UpscaleScale; format: UpscaleFormat }>): void {
     const next = { ...this.settings, ...patch };
-    // Denoise keeps the size (1x); going back to an upscaler brings back 2x.
     this.settings = { ...next, scale: normalizeScale(next.style, next.scale) };
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings));

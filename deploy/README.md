@@ -9,7 +9,9 @@ behind it:
 
 - **[Dockerfile](Dockerfile):** the immich-raw image. Published as `ghcr.io/lorinmuehlebach/immich-raw`
   by [.github/workflows/images.yml](../.github/workflows/images.yml). To build it yourself, run
-  `docker build -f deploy/Dockerfile -t immich-raw .` from the repository root.
+  `docker build -f deploy/Dockerfile -t immich-raw .` from the repository root. The build
+  downloads AI Denoise's model (darktable's RawNIND, 58 MB archive, GPL-3.0) from github.com and
+  ships it in the image: browsers load it from the editor, not from the internet.
 - **[nginx.conf.template](nginx.conf.template):** nginx inside the container. Its routes:
   - `/immich-raw/`: the editor;
   - `/immich-raw/culler/`: the culler (`CULLER_URL`, default `http://immich-culler:8080`);

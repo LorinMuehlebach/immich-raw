@@ -12,9 +12,11 @@ export type Request =
   | { type: 'missing'; id: number; models: ModelId[] }
   /** AI Upscale of an RGBA image; `side`: input tile size (null: the best for the backend). */
   | { type: 'upscale'; id: number; style: UpscaleStyle; scale: UpscaleScale; side: number | null; width: number; height: number; data: ArrayBuffer }
+  /** AI Denoise of a decoded photo (RGB16, linear; `matrix`: camera RGB -> linear Rec.2020, row-major). */
+  | { type: 'denoise'; id: number; width: number; height: number; data: ArrayBuffer; matrix: number[] }
   /** Fills the holes of an RGBA image (`mask`: one byte per pixel, 255 = keep, 0 = fill). */
   | { type: 'inpaint'; id: number; width: number; height: number; data: ArrayBuffer; mask: ArrayBuffer }
-  /** Stops request `id` (an upscale) before its next tile. */
+  /** Stops request `id` (an upscale or AI Denoise) before its next tile. */
   | { type: 'cancel'; id: number }
   | { type: 'backend'; id: number };
 

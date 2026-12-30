@@ -264,6 +264,18 @@ export class Renderer {
   }
 
   /**
+   * Swaps the decoded pixels for others of the same photo (any size): AI Denoise's result, or the
+   * decode back. Unlike setSource, the AI maps, depth map and spot fills stay.
+   */
+  replaceSourcePixels(img: SourceImage): void {
+    if (img === this.cpuSource || !this.camera) return;
+    this.cpuSource = img;
+    this.buildProxy(img);
+    // Built without spots: the next render heals them in again.
+    this.proxySpots = '';
+  }
+
+  /**
    * With spots: the decode as uploaded, healed, and the spots it was healed with. Kept so that a
    * moved spot only heals and uploads the boxes it changed (dragging stays quick with many spots).
    */

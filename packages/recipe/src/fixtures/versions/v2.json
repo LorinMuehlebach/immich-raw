@@ -86,7 +86,8 @@
    "nrLuminanceContrast": 0,
    "nrColor": 25,
    "nrColorDetail": 50,
-   "nrColorSmoothness": 50
+   "nrColorSmoothness": 50,
+   "aiDenoise": 0
   },
   "effects": {
    "vignetteStyle": "highlight",
@@ -300,7 +301,8 @@
    "nrLuminanceContrast": 0,
    "nrColor": 25,
    "nrColorDetail": 50,
-   "nrColorSmoothness": 50
+   "nrColorSmoothness": 50,
+   "aiDenoise": 0
   },
   "effects": {
    "vignetteStyle": "highlight",
@@ -514,7 +516,8 @@
    "nrLuminanceContrast": 0,
    "nrColor": 25,
    "nrColorDetail": 50,
-   "nrColorSmoothness": 50
+   "nrColorSmoothness": 50,
+   "aiDenoise": 0
   },
   "effects": {
    "vignetteStyle": "highlight",
@@ -728,7 +731,8 @@
    "nrLuminanceContrast": 0,
    "nrColor": 25,
    "nrColorDetail": 50,
-   "nrColorSmoothness": 50
+   "nrColorSmoothness": 50,
+   "aiDenoise": 0
   },
   "effects": {
    "vignetteStyle": "highlight",
@@ -942,7 +946,8 @@
    "nrLuminanceContrast": 0,
    "nrColor": 25,
    "nrColorDetail": 50,
-   "nrColorSmoothness": 50
+   "nrColorSmoothness": 50,
+   "aiDenoise": 0
   },
   "effects": {
    "vignetteStyle": "highlight",

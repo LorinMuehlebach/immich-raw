@@ -25,6 +25,8 @@ export const aiClient = new AiClient({
   createWorker: () => new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' }),
   ortBase: `${BASE}ort/`,
   mediapipeBase: `${BASE}mediapipe/`,
+  // AI Denoise's model ships with the editor (scripts/fetch-rawnind.mjs).
+  modelBase: `${BASE}models/`,
 });
 
 /** Size of all models together (shown when asking). */

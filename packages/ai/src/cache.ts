@@ -1,8 +1,8 @@
-// A small IndexedDB store for model files and per-photo analyses, least recently used out
-// first. IndexedDB also works on plain HTTP, where the Cache API doesn't, so models download
+// A small IndexedDB store for model files, per-photo analyses and AI Denoise's denoised photos,
+// least recently used out first. IndexedDB also works on plain HTTP, where the Cache API doesn't, so models download
 // once per browser in both setups. Every call fails soft: no storage = no caching.
 
-export type StoreName = 'models' | 'analyses';
+export type StoreName = 'models' | 'analyses' | 'denoised';
 
 /** Bookkeeping kept apart from the values, so touching a 200 MB model doesn't rewrite it. */
 interface Meta {
@@ -13,9 +13,11 @@ interface Meta {
 }
 
 const DB = 'raw-editor-ai';
-const VERSION = 1;
+/** 2: the denoised store. */
+const VERSION = 2;
 /** Bytes each store may hold before the least recently used entries go. */
-const CAPS: Record<StoreName, number> = { models: 1.5e9, analyses: 4e8 };
+/** A denoised 24 MP photo is about 100 MB: the last few photos stay. */
+const CAPS: Record<StoreName, number> = { models: 1.5e9, analyses: 4e8, denoised: 1e9 };
 
 let opening: Promise<IDBDatabase | null> | null = null;
 
@@ -24,7 +26,7 @@ function open(): Promise<IDBDatabase | null> {
     try {
       const req = indexedDB.open(DB, VERSION);
       req.onupgradeneeded = () => {
-        for (const name of ['models', 'analyses', 'meta']) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
+        for (const name of ['models', 'analyses', 'denoised', 'meta']) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);

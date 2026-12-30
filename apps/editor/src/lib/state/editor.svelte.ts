@@ -158,6 +158,7 @@ import { finishExport, outputColor, type ExportFile } from '../export/output.ts'
 import { parseContext } from '../immich/context.ts';
 import { newId } from '../id.ts';
 import { clampZoom, panBy, viewScale, visibleRect, zoomAnchored, zoomTo, type Frame, type ZoomState } from './zoom.ts';
+import { AiDenoise } from './ai-denoise.svelte.ts';
 import { AiMasks } from './ai-masks.svelte.ts';
 import { SpotFills } from './spot-fills.svelte.ts';
 import { MaskEditor, READ_ONLY_NOTICE, initialMaskUi, type MaskUi } from './mask-editor.ts';
@@ -346,10 +347,11 @@ export interface SidecarOffer {
 }
 
 /** Steps of rendering the edit to a JPEG, for saving and exporting. */
-type RenderStep = 'decode' | 'render' | 'resize' | 'sharpen' | 'encode';
+type RenderStep = 'decode' | 'denoise' | 'render' | 'resize' | 'sharpen' | 'encode';
 
 const STEP_LABEL: Record<SaveStep | RenderStep, string> = {
   decode: 'Decoding full resolution',
+  denoise: 'AI Denoise',
   render: 'Rendering',
   resize: 'Resizing',
   sharpen: 'Sharpening',
@@ -537,6 +539,13 @@ export class Editor {
     photoKey: () => (this.asset ? `${this.asset.id}:${this.asset.checksum}` : null),
     requestRender: () => this.requestRender(),
   });
+  /** AI Denoise of the open photo (Detail panel; computed in a worker on request). */
+  denoise = new AiDenoise({
+    photo: () => (this.asset && this.session ? { key: `${this.asset.id}:${this.asset.checksum}`, session: this.session } : null),
+    requestRender: () => this.requestRender(),
+  });
+  /** The decoded pixels the renderer was last given (the decode's, or with AI Denoise). */
+  private shownSource: LinearImage | null = null;
   /** Remove (AI) spots' fills (computed in a worker). */
   fills = new SpotFills({ renderer: () => this.renderer, requestRender: () => this.requestRender() });
   /** Masking: the panel's state and everything it and the on-image handles do to the masks. */
@@ -872,6 +881,7 @@ export class Editor {
     this.upscale.previewError = null;
     this.ai.reset();
     this.fills.reset();
+    this.denoise.reset();
     this.renderer?.releaseZoom();
     this.renderer?.setLens(NO_LENS);
     // The photos around the new one get pinned and fetched afresh. A download or decode still
@@ -1091,6 +1101,7 @@ export class Editor {
 
         this.renderer = renderer;
         this.renderer.setSource(session.half, this.camera);
+        this.shownSource = session.half;
         this.renderer.setProfileLooks(looks ?? {});
         this.renderer.setCreativeLuts(await lutsP);
         if (this.mergedHdr) {
@@ -1105,6 +1116,7 @@ export class Editor {
         this.renderer.setPhotoDefaults(this.defaults.recipe);
         this.ai.reset();
         this.fills.reset();
+        this.denoise.reset();
         const steps = await stepsP;
         live();
         this.startHistory(saved, stored ? 'Open (saved edit)' : 'Open', draft, steps);
@@ -1667,12 +1679,18 @@ export class Editor {
       const recipe = this.currentRecipe();
       this.ai.sync(recipe);
       this.fills.sync(recipe);
+      // AI Denoise: the decode with the Amount of its denoised version (or the decode as it is).
+      const px = this.session ? this.denoise.sources(recipe.detail.aiDenoise, this.session.half, this.fullImage) : null;
+      if (px && px.half !== this.shownSource) {
+        renderer.replaceSourcePixels(px.half);
+        this.shownSource = px.half;
+      }
       const opts = { before: this.before, clipping: this.clipping, maskView: this.maskView, maskOverlay: this.masking.overlayMask };
       if (this.zoom.on && !this.wholeView && this.session) {
         const vp = this.viewport;
         // Up to 50 % the half-size decode has a pixel for every screen pixel, and it is a
         // quarter of the full image to upload. (Further out the renderer uses its preview.)
-        const source = this.zoom.scale <= 0.5 || !this.fullImage ? this.session.half : this.fullImage;
+        const source = this.zoom.scale <= 0.5 || !px?.full ? px!.half : px.full;
         renderer.renderZoom(recipe, source, {
           cx: this.zoom.cx,
           cy: this.zoom.cy,
@@ -2993,10 +3011,19 @@ export class Editor {
     // AI masks are computed in the background: the export needs every one of them.
     await this.ai.ready(recipe);
     await this.fills.ready(recipe);
+    // AI Denoise: computed now if this browser doesn't have it yet.
+    if (recipe.detail.aiDenoise > 0) step('denoise');
+    const denoised = await this.denoise.forExport(recipe.detail.aiDenoise, full);
+    // The preview source decides the photo's black and white point: the export's must match.
+    if (denoised && denoised.half !== this.shownSource) {
+      renderer.replaceSourcePixels(denoised.half);
+      this.shownSource = denoised.half;
+    }
+    const source = denoised?.full ?? full;
     recipe.app = APP_ID;
     recipe.decoder = { name: session.decoder.name, version: session.decoder.version, demosaic: session.decoder.demosaic };
     step('render');
-    const image = await renderer.exportPixels(recipe, full, out, (done, total) => step('render', done / total));
+    const image = await renderer.exportPixels(recipe, source, out, (done, total) => step('render', done / total));
     return { recipe, image, fallback, lutMissing };
   }
 
@@ -3272,7 +3299,7 @@ export class Editor {
           info: { scale: s.scale, style: s.style, recipeHash: await recipeHash(recipe), copyId: this.copyId },
           onProgress: (st, f) => show(st === 'stack' ? `Stacking with the ${this.sourceWord}` : UPSCALE_SAVE_LABEL[st], f),
         });
-        this.notice = `Saved the ${s.style === 'denoise' ? 'denoised' : `${s.scale}×`} copy to Immich (${file.width} × ${file.height}), stacked with the ${this.sourceWord}.`;
+        this.notice = `Saved the ${s.scale}× copy to Immich (${file.width} × ${file.height}), stacked with the ${this.sourceWord}.`;
       }
       this.error = null;
       return true;
@@ -3355,7 +3382,8 @@ export class Editor {
       const x = Math.round(Math.max(0, Math.min(W - p, up.patch[0] * W - p / 2)));
       const y = Math.round(Math.max(0, Math.min(H - p, up.patch[1] * H - p / 2)));
       up.previewStatus = 'Rendering…';
-      const before = await renderer.exportRegion(recipe, full, { x, y, w: p, h: p });
+      // With AI Denoise as on screen (never started for a preview).
+      const before = await renderer.exportRegion(recipe, this.denoise.sources(recipe.detail.aiDenoise, full, full).full ?? full, { x, y, w: p, h: p });
       if (stale()) return;
       await aiConsent.permitModels([u.model]);
       up.previewStatus = 'Upscaling…';

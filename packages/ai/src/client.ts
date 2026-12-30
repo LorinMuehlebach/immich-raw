@@ -10,6 +10,13 @@ export interface UpscaleTask {
   cancel(): void;
 }
 
+export interface DenoiseTask {
+  /** The denoised photo: RGB16, the same size and layout as the one given. */
+  promise: Promise<Uint16Array>;
+  /** Stops it before its next tile; the promise then rejects with "Cancelled.". */
+  cancel(): void;
+}
+
 export interface UpscaleRequest {
   style: UpscaleStyle;
   scale: UpscaleScale;
@@ -23,9 +30,10 @@ export interface UpscaleRequest {
 export interface AiClientOptions {
   /** e.g. () => new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' }) */
   createWorker: () => Worker;
-  /** URL prefixes of the ONNX Runtime and MediaPipe files (ending with /). */
+  /** URL prefixes of the ONNX Runtime and MediaPipe files, and of the models the editor ships (ending with /). */
   ortBase: string;
   mediapipeBase: string;
+  modelBase: string;
 }
 
 /** Photos the worker keeps (it drops older ones; see worker.ts). */
@@ -50,7 +58,7 @@ export class AiClient {
         this.reset(new Error(e.message || 'The AI worker stopped.'));
       };
       this.worker = w;
-      w.postMessage({ type: 'init', cfg: { ortBase: this.opts.ortBase, mediapipeBase: this.opts.mediapipeBase } } satisfies Request);
+      w.postMessage({ type: 'init', cfg: { ortBase: this.opts.ortBase, mediapipeBase: this.opts.mediapipeBase, modelBase: this.opts.modelBase } } satisfies Request);
     }
     this.worker.postMessage(m, transfer);
   }
@@ -133,6 +141,30 @@ export class AiClient {
       [data],
       onProgress,
     ).then((r) => ({ width: r.width, height: r.height, data: new Uint8ClampedArray(r.data) }));
+    return {
+      promise,
+      cancel: () => {
+        if (this.worker && this.calls.has(taskId)) this.worker.postMessage({ type: 'cancel', id: taskId } satisfies Request);
+      },
+    };
+  }
+
+  /**
+   * AI Denoise of a decoded photo (RGB16, linear, as the decoder gives it; copied, never handed
+   * over). `camToRec2020`: its camera RGB to linear Rec.2020, row-major. `onProgress` gets the
+   * model download and one step per tile.
+   */
+  denoise(image: { width: number; height: number; data: Uint16Array }, camToRec2020: readonly number[], onProgress?: (p: Progress) => void): DenoiseTask {
+    const data = image.data.slice().buffer as ArrayBuffer;
+    let taskId = 0;
+    const promise = this.call<{ width: number; height: number; data: ArrayBuffer }>(
+      (id) => {
+        taskId = id;
+        return { type: 'denoise', id, width: image.width, height: image.height, data, matrix: [...camToRec2020] };
+      },
+      [data],
+      onProgress,
+    ).then((r) => new Uint16Array(r.data));
     return {
       promise,
       cancel: () => {

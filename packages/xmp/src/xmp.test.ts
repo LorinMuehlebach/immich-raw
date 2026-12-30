@@ -101,7 +101,10 @@ describe('crsToPatch: preset', () => {
       nrColor: 25,
       nrColorDetail: 50,
       nrColorSmoothness: 50,
+      // Lightroom has no AI Denoise setting in XMP (its Denoise makes a new DNG): left at the default.
+      aiDenoise: 0,
     });
+    expect(JSON.stringify(result.patch)).not.toContain('aiDenoise');
   });
 
   it('does not take values from the embedded profile look', () => {
