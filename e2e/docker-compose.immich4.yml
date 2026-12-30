@@ -1,0 +1,21 @@
+# Override: the test Immich on 4.0 instead of 3.4 (images as in Immich v4.0.1's
+# docker/docker-compose.yml). Run it with Immich's security headers on, as 4.0 does by default,
+# and as its own project so its volumes stay apart from the 3.4 stack's:
+#
+#   export COMPOSE_FILE=e2e/docker-compose.immich.yml:e2e/docker-compose.immich4.yml
+#   export COMPOSE_PROJECT_NAME=immich-raw-e2e-v4 IMMICH_HELMET_FILE=true E2E_GATEWAY_PORT=8094
+#   docker compose --profile gateway up -d --build immich-server database redis gateway
+#   IMMICH_URL=http://127.0.0.1:8094 node e2e/seed.mjs samples
+#   docker compose down -v                                        # delete everything
+#
+# Postgres 19 can't open a 3.4 database volume: to upgrade a 3.4 stack's data in place, leave
+# this file's database image out (Immich 4.0 still accepts the Postgres 14 image). See e2e/README.md.
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:v4.0.1
+
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+
+  redis:
+    image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7

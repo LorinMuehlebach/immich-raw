@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { gpuLaunchOptions } from './browser.mjs';
 
 const BASE = process.env.IMMICH_URL ?? 'http://127.0.0.1:8088';
 const outDir = process.argv[2] ?? 'probe-non-raw-out';
@@ -91,7 +92,7 @@ function tiff(rgba) {
   return buf;
 }
 
-const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--enable-gpu', '--use-angle=d3d11'] });
+const browser = await chromium.launch(gpuLaunchOptions());
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 await ctx.request.post(`${BASE}/api/auth/login`, { data: { email: 'admin@example.com', password: 'raw-editor-e2e' } });
 const api = async (method, path, data) => {
