@@ -7,7 +7,7 @@
   // reject and edit marks; the filters leave photos out of the strip and of ← → ↑ ↓.
   import { getAllTags, getAssetInfo, type AssetResponseDto } from '@immich/sdk';
   import { tick, untrack } from 'svelte';
-  import { apiUrl, authHeaders, hasApiKey } from '../immich/api.ts';
+  import { apiUrl, authHeaders, imagesByFetch } from '../immich/api.ts';
   import { writeHandoff } from '@immich-frontend-plugins/kit/handoff';
   import { openPluginPage } from '@immich-frontend-plugins/kit/pwa';
   import { HANDOFF_PREFIX } from '@immich-raw/inject/handoff';
@@ -18,6 +18,7 @@
   import { NO_FILTER, factBadges, filterActive, filterStrip, normalizeFilter, stripNeighbours, type Neighbours, type StripFilter } from '../immich/strip-view.ts';
   import { drafts } from '../drafts/drafts.svelte.ts';
   import { arrangeGroups, badgeFor, tooltipFor } from '../immich/cull-view.ts';
+  import { STANDALONE } from '../standalone/mode.ts';
   import { cullerStatus, lookupCull, makeBest, waitForRun, type CullInfo, type CullerStatus } from '../immich/culler.ts';
   import { looks } from '../immich/looks.ts';
   import { draftPhotos } from '../drafts/drafts.svelte.ts';
@@ -34,6 +35,8 @@
     onNeighbours?: (n: Neighbours) => void;
     /** The user may change stacks (owner of the photo). */
     canCull?: boolean;
+    /** Cull… opens the cull view (it needs Immich: not in the standalone editor). */
+    canCullView?: boolean;
     /** What the culler decided for the photo being edited. */
     onCurrentCull?: (info: CullInfo | null) => void;
     /** Start collapsed until the user opens it (phones, where the photo needs the room). */
@@ -60,6 +63,7 @@
     onSelect,
     onNeighbours,
     canCull = false,
+    canCullView = true,
     onCurrentCull,
     startCollapsed = false,
     stackFor = $bindable(null),
@@ -430,8 +434,8 @@
 
   /**
    * The photo as edited, once it scrolls into view: its draft's picture (kept in this browser),
-   * else its saved JPEG's thumbnail, else the RAW's. With an API key <img> can't send the header,
-   * so Immich's thumbnails are fetched as blobs.
+   * else its saved JPEG's thumbnail, else the RAW's. With an API key (or standalone) Immich's
+   * thumbnails are fetched as blobs (imagesByFetch).
    */
   function thumb(node: HTMLImageElement, p: { id: string; draft: boolean; render: string | null }) {
     let objectUrl: string | null = null;
@@ -452,7 +456,7 @@
       // A JPEG saved a moment ago has no thumbnail yet: the RAW's until it has.
       const id = render && (await thumbnailReady(render, () => wanted !== q)) ? render : q.id;
       if (wanted !== q) return;
-      if (!hasApiKey()) return show(thumbUrl(id), false);
+      if (!imagesByFetch()) return show(thumbUrl(id), false);
       const b = await fetch(thumbUrl(id), { headers: authHeaders() })
         .then((r) => (r.ok ? r.blob() : null))
         .catch(() => null);
@@ -513,7 +517,7 @@
         <button class="headbtn" class:active={panelOpen} onclick={() => (panelOpen = !panelOpen)} title="Stack similar photos and pick the best of each">Auto-stack…</button>
       {/if}
     {/if}
-    {#if !collapsed}
+    {#if !collapsed && canCullView}
       <button class="headbtn" onclick={openCull} disabled={cullOpening} title={`Cull every photo of this ${cullScope} in the cull view: pick, reject, star, Auto cull and clear out (Ctrl-click: in a new tab)`}>
         {cullOpening ? 'Opening…' : 'Cull…'}
       </button>
@@ -526,7 +530,7 @@
       <button class="chip" onclick={() => (selected = [])} title="Select none (Esc)" aria-label="Select none">✕</button>
     {/if}
     {#if onSaveDrafts && toSave.size && !collapsed}
-      <button class="headbtn" onclick={() => onSaveDrafts(toSave)} title="Render the drafts of these photos and save them to Immich, one photo at a time">
+      <button class="headbtn" onclick={() => onSaveDrafts(toSave)} title={STANDALONE ? 'Save the drafts of these photos in this browser' : 'Render the drafts of these photos and save them to Immich, one photo at a time'}>
         Save {toSave.size} {toSave.size === 1 ? 'draft' : 'drafts'}
       </button>
     {/if}

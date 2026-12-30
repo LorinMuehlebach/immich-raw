@@ -21,7 +21,7 @@ import { estimateLateralCA, findCamera, lensDisplayName, searchLenses, type Lens
 import { dngLensFor, lensQueryFor, loadLensDb, pickLensProfile } from '../lens-profile.ts';
 import { notRawExplanation, openImageSession, previewExplanation } from '../image-open.ts';
 import { gridPath, isSafeReturnPath } from '@immich-raw/inject/routes';
-import { crsToPatch, isLightroomSidecar, parseXmp } from '@immich-raw/xmp';
+import { crsToPatch, isLightroomSidecar, parseXmp, recipeToXmp } from '@immich-raw/xmp';
 import {
   NO_LENS,
   Renderer,
@@ -136,7 +136,7 @@ import type { Deghost } from '../hdr/merge.ts';
 import { HDR_KEY, saveHdr, type HdrSaveStep } from '../hdr/save.ts';
 import { shotSettings } from '../immich/context.ts';
 import { canEdit, errorMessage, readMetadata, saveRender, writeMetadata, type SaveStep } from '../immich/save.ts';
-import { copiesIn, copyInfo, copyKey, copyValue, historyKeyFor, newCopy, parseCopy, storedEdit, type CopyInfo, type CopyMeta } from '../immich/copies.ts';
+import { copiesIn, copyExportName, copyInfo, copyKey, copyValue, historyKeyFor, newCopy, parseCopy, storedEdit, type CopyInfo, type CopyMeta } from '../immich/copies.ts';
 import { EDITABLE_KEYS, History, editable, editableJson, type HistoryEntries, type HistoryStep } from './history.ts';
 import { packHistory, stepsKeyFor, unpackHistory } from './history-store.ts';
 import {
@@ -157,6 +157,8 @@ import { captureDate } from '../export/metadata.ts';
 import { finishExport, outputColor, type ExportFile } from '../export/output.ts';
 import { parseContext } from '../immich/context.ts';
 import { newId } from '../id.ts';
+import { APP_NAME, STANDALONE, libraryUrl, localEditorUrl } from '../standalone/mode.ts';
+import { saveEditLocally } from '../standalone/save-local.ts';
 import { clampZoom, panBy, viewScale, visibleRect, zoomAnchored, zoomTo, type Frame, type ZoomState } from './zoom.ts';
 import { AiDenoise } from './ai-denoise.svelte.ts';
 import { AiMasks } from './ai-masks.svelte.ts';
@@ -469,6 +471,8 @@ export class Editor {
 
   asset = $state<AssetResponseDto | null>(null);
   me = $state<UserAdminResponseDto | null>(null);
+  /** Without Immich (standalone/mode.ts): photos from this device, edits kept in this browser. */
+  readonly standalone = STANDALONE;
   readOnly = $state(false);
   previewUrl = $state<string | null>(null);
 
@@ -605,12 +609,14 @@ export class Editor {
   /** What the camera wrote about the shot (a Fujifilm RAF's maker note): the settings to read, and every tag by number. */
   cameraSettings = $state<FujiSetting[]>([]);
   cameraTags: ReadonlyMap<number, FujiTagValue> = new Map();
-  /** The RAW had a saved edit when it was opened. */
-  private storedEdit = false;
+  /** The RAW had a saved edit when it was opened (or, standalone, has one since a save). */
+  private storedEdit = $state(false);
   /** Renders this RAW had before (the page Immich returns to may show one of them). */
   private pastRenders = new Set<string>();
   /** The render made by a save in this session (Immich may still be making its preview). */
   private savedRenderId: string | null = null;
+  /** Standalone: the edit was saved in this session (the filmstrip's state of it is out of date). */
+  private savedHere = false;
   /** How long opens took in this browser (for the loading screen's estimates). */
   private openTimes: OpenTimes = { cameras: {} };
   /** The open photo's camera (open-times.ts) and the size of its RAW file. */
@@ -625,6 +631,8 @@ export class Editor {
   private prefetchMayDecode = false;
   private fetching = false;
   private decoding = false;
+  /** A neighbour's decode is running right now (decoding stays on while the loop waits out a save). */
+  private decodingNeighbour = false;
   /** The open photo's half-size image is in the cache (or won't be): neighbours come after it. */
   private decodedKept: Promise<void> = Promise.resolve();
   /** When the download's progress was last shown. */
@@ -677,6 +685,8 @@ export class Editor {
   private prefetchStop = new AbortController();
 
   dirty = $derived(editableJson(this.recipe) !== this.savedJson);
+  /** What is shown is the saved edit: with Immich, saved with its JPEG; standalone, kept in this browser. */
+  saved = $derived(!this.dirty && (this.standalone ? this.storedEdit : !!this.recipe.render));
 
   // ---------------------------------------------------------------- loading
 
@@ -759,8 +769,8 @@ export class Editor {
   private forgetChangedLook(draftKept: Promise<void>): void {
     const id = this.asset?.id;
     if (!id) return;
-    if (this.savedRenderId) editStates.forget(id);
-    if (this.savedRenderId || this.viewKept) looks.forget(id);
+    if (this.savedRenderId || this.savedHere) editStates.forget(id);
+    if (this.savedRenderId || this.savedHere || this.viewKept) looks.forget(id);
     // Its draft (and the picture of it) is being written: forget the look once it is.
     if (this.dirty) void draftKept.finally(() => looks.forget(id));
   }
@@ -873,6 +883,7 @@ export class Editor {
     this.storedEdit = false;
     this.pastRenders = new Set();
     this.savedRenderId = null;
+    this.savedHere = false;
     this.decodedKept = Promise.resolve();
     this.viewKept = '';
     this.previewRun++;
@@ -926,7 +937,7 @@ export class Editor {
       this.isRaw = isRaw;
       this.asset = asset;
       this.readOnly = !canEdit(asset, this.me!);
-      document.title = `${asset.originalFileName} · immich-raw`;
+      document.title = `${asset.originalFileName} · ${APP_NAME}`;
       // What the photo looked like here last time; whether it still applies depends on the saved edit.
       const viewP = readView(asset.checksum);
       // Unsaved changes kept in this browser (drafts/), for the edit in the address bar.
@@ -954,8 +965,10 @@ export class Editor {
       const original = { from: null as DownloadProgress['from'] | null, endedAt: 0 };
       // The camera's own JPEG is in the start of a RAF: it can show before the rest has arrived.
       const embedded = watchEmbeddedPreview();
-      const bytesP = downloadOriginal({ id: asset.id, checksum: asset.checksum }, (_f, p) => {
+      const bytesP = downloadOriginal({ id: asset.id, checksum: asset.checksum }, (_f, got) => {
         if (gen !== this.photoGen) return;
+        // Standalone: read from this browser, like a cached original (open-times.ts).
+        const p: DownloadProgress = this.standalone ? { ...got, from: 'cache' } : got;
         original.from = p.from;
         if (p.received >= p.total && p.total > 0) original.endedAt = now();
         this.originalProgress(p);
@@ -1157,7 +1170,7 @@ export class Editor {
     const s = this.openSteps.find((x) => x.id === 'original');
     if (!s || s.endedAt !== null) return;
     if (p.from === 'cache') {
-      s.label = OPEN_LABELS.originalCached;
+      s.label = this.standalone ? OPEN_LABELS.originalLocal : OPEN_LABELS.originalCached;
       s.estimateMs = estimateReadMs(this.openTimes, p.total);
       return;
     }
@@ -1287,10 +1300,13 @@ export class Editor {
         await this.notWhileSaving();
         const done = startMeasure('prefetch');
         const signal = this.prefetchStop.signal;
+        this.decodingNeighbour = true;
         try {
           if (await decodeNeighbour(this.prefetchFetched.get(id)!, signal)) done();
         } catch (e) {
           if (!signal.aborted) console.warn('Could not decode a photo nearby ahead of time', e);
+        } finally {
+          this.decodingNeighbour = false;
         }
       }
     })().finally(() => {
@@ -1520,7 +1536,9 @@ export class Editor {
     const raws = new RawRenderer();
     try {
       // Never two big decodes at once: the open photo's full resolution and the neighbours' first.
-      while (this.fullStatus === 'decoding' || this.decoding) await new Promise((resolve) => setTimeout(resolve, 500));
+      // Only a neighbour decode that runs: the next one waits for the save (notWhileSaving), and
+      // waiting for it here would wait forever.
+      while (this.fullStatus === 'decoding' || this.decodingNeighbour) await new Promise((resolve) => setTimeout(resolve, 500));
       const preset = structuredClone($state.snapshot(this.exportSettings.presets[this.exportSettings.immichPreset]) as ExportPreset);
       const settings = $state.snapshot(this.exportSettings.save) as SaveSettings;
       const result = await saveEach(
@@ -1534,6 +1552,7 @@ export class Editor {
             settings,
             copyright: this.exportSettings.copyright,
             fallbackOwner: this.ownerName(),
+            local: this.standalone,
             historyFor: (d) => {
               const kept = this.histories.get(d.key);
               return kept && kept.json === editableJson(d.recipe) ? kept.history.entries() : null;
@@ -1550,7 +1569,7 @@ export class Editor {
         },
         stop.signal,
       );
-      this.notice = describeDraftsSaved(result);
+      this.notice = describeDraftsSaved(result, this.standalone ? 'in this browser' : 'to Immich');
       return !result.cancelled && !result.failed.length;
     } finally {
       raws.dispose();
@@ -1594,6 +1613,7 @@ export class Editor {
 
   /** Offers the RAW's Lightroom settings (XMP sidecar), if Immich has one with crs: data. */
   private async checkSidecar(assetId: string): Promise<void> {
+    if (this.standalone) return;
     try {
       const files = await searchAssetFiles({ assetId, $type: AssetFileType.Sidecar });
       const file = files[0];
@@ -2905,6 +2925,7 @@ export class Editor {
   // ---------------------------------------------------------------- saving
 
   async save(): Promise<boolean> {
+    if (this.standalone) return this.saveHere();
     const asset = this.asset;
     const session = this.session;
     const renderer = this.renderer;
@@ -2951,6 +2972,48 @@ export class Editor {
         .filter(Boolean)
         .join(' ');
       this.requestRender();
+      return true;
+    } catch (e) {
+      console.error(e);
+      this.notice = null;
+      this.error = `Saving failed: ${e instanceof Error ? e.message : String(e)}`;
+      return false;
+    } finally {
+      this.saving = null;
+    }
+  }
+
+  /**
+   * Save without Immich (standalone/mode.ts): the edit's settings and history are kept with the
+   * photo in this browser. No JPEG: Export makes one.
+   */
+  private async saveHere(): Promise<boolean> {
+    const asset = this.asset;
+    const session = this.session;
+    if (!asset || !session || this.saving || this.readOnly) return false;
+    this.commit();
+    this.previewRecipe = null;
+    this.saving = { label: STEP_LABEL.recipe, fraction: 0 };
+    try {
+      const copy = this.currentCopy();
+      const recipe = cloneRecipe($state.snapshot(this.recipe) as Recipe);
+      recipe.decoder = { name: session.decoder.name, version: session.decoder.version, demosaic: session.decoder.demosaic };
+      const saved = await saveEditLocally(asset.id, recipe, copy);
+      const warnings: string[] = [];
+      await this.storeHistory(asset.id, copy?.id ?? null, this.history.entries(), warnings);
+      this.recipe.decoder = saved.decoder;
+      this.recipe.app = saved.app;
+      delete this.recipe.pending;
+      this.savedJson = editableJson(saved);
+      this.storedEdit = true;
+      this.savedHere = true;
+      this.draftConflict = null;
+      void this.draftKeeper.drop();
+      // A render now keeps the saved look for the next open and the photo list.
+      this.requestRender();
+      storageSet(PREVIOUS_KEY, pickGroups(saved, DEFAULT_GROUPS));
+      this.hasPrevious = true;
+      this.notice = [`${copy ? `Saved ${copy.name}` : 'Saved'} in this browser. Export downloads the photo.`, ...warnings].join(' ');
       return true;
     } catch (e) {
       console.error(e);
@@ -3110,6 +3173,31 @@ export class Editor {
    */
   async exportForAgent(id: ExportPresetId): Promise<{ file: ExportFile; name: string; notes: string[] } | null> {
     return this.exportFile(id, `Exporting ${PRESET_LABELS[id].name}`);
+  }
+
+  /**
+   * Downloads the edit's settings as shown (saved or not): `xmp`, a Lightroom sidecar next to the
+   * RAW's name (the global settings and the crop: Lightroom, Camera Raw and darktable read it), or
+   * `json`, the whole edit as the editor stores it (masks, spot removal and the rest too).
+   */
+  downloadSettings(kind: 'xmp' | 'json'): void {
+    const asset = this.asset;
+    if (!asset || this.status !== 'ready') return;
+    const copy = this.currentCopy();
+    const name = copy ? copyExportName(asset.originalFileName, copy.index) : asset.originalFileName;
+    const base = name.replace(/\.[^.]+$/, '') || name;
+    const recipe = cloneRecipe($state.snapshot(this.recipe) as Recipe);
+    // Immich's ids of its saved JPEG mean nothing outside this server.
+    delete recipe.render;
+    delete recipe.pending;
+    if (kind === 'json') {
+      downloadBlob(new Blob([`${JSON.stringify(recipe, null, 2)}\n`], { type: 'application/json' }), `${base}.edit.json`);
+      return;
+    }
+    const xmp = recipeToXmp(recipe, { crop: this.cropContext() ?? undefined });
+    downloadBlob(new Blob([xmp], { type: 'application/rdf+xml' }), `${base}.xmp`);
+    const left = [recipe.masks.length ? 'masks' : '', this.spots.length ? 'spot removal' : ''].filter(Boolean);
+    if (left.length) this.notice = `The XMP has the global settings and the crop; Lightroom won't see the ${left.join(' or the ')}. The JSON download keeps the whole edit.`;
   }
 
   /** Downloads the current edit (saved or not) with one of the export presets. */
@@ -3745,6 +3833,7 @@ export class Editor {
 
   /** Where "back" goes: the page the user came from, pointing at the stack's front photo if saved. */
   backUrl(): string {
+    if (this.standalone) return libraryUrl(this.asset?.id);
     const renderId = this.recipe.render?.assetId;
     const rawId = this.asset?.id;
     let path = this.returnPath ?? (rawId ? `/photos/${rawId}` : '/photos');
@@ -3765,6 +3854,7 @@ export class Editor {
    * G, Lightroom's Library grid. backUrl is the photo itself (E, Lightroom's Loupe).
    */
   gridUrl(): string {
+    if (this.standalone) return libraryUrl(this.asset?.id);
     const renderId = this.recipe.render?.assetId;
     const rawId = this.asset?.id ?? null;
     return gridPath(this.backUrl(), rawId && renderId && this.asset?.stack?.primaryAssetId !== rawId ? renderId : rawId);
@@ -3806,6 +3896,7 @@ export class Editor {
 
   /** Editor URL for another asset with the same context and return path (filmstrip). */
   urlFor(assetId: string): string {
+    if (this.standalone) return localEditorUrl(assetId);
     const q = new URLSearchParams({ asset: assetId });
     if (this.ctx) q.set('ctx', this.ctx);
     if (this.returnPath) q.set('return', this.returnPath.replace(this.asset?.id ?? '\u0000', assetId));

@@ -1,0 +1,59 @@
+name: Standalone editor on GitHub Pages
+
+# The editor without Immich (docs/standalone.md), built as a static site (npm run
+# build:standalone) and published with GitHub Pages at https://<owner>.github.io/<repository>/.
+# Runs on every merge into main, so the site is what main describes, and by hand.
+# Needs Settings > Pages > Build and deployment > Source: "GitHub Actions" (once per repository).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer one waits for the running one rather than cutting it off.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Where Pages serves the site: /<repository> for a project site (a fork's under its own name),
+      # nothing with a custom domain (the site is at its root).
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build the standalone editor
+        run: npm run build:standalone
+        env:
+          IMMICH_RAW_BASE: ${{ steps.pages.outputs.base_path }}/
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/editor/dist-standalone
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

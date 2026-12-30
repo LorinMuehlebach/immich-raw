@@ -11,6 +11,7 @@ import {
   type ServerVersionResponseDto,
   type UserAdminResponseDto,
 } from '@immich/sdk';
+import { STANDALONE } from '../standalone/mode.ts';
 
 const API_KEY_STORAGE = 'raw-editor.apiKey';
 /** Immich major versions the editor is tested with. Anything else gets a warning. */
@@ -59,6 +60,14 @@ export function setApiKey(key: string | null): void {
 
 export function hasApiKey(): boolean {
   return apiKey !== null;
+}
+
+/**
+ * Immich's pictures are fetched as blobs instead of shown with a plain <img src>: <img> can't send
+ * an API key, and in the standalone editor the page answers the API itself (standalone/install.ts).
+ */
+export function imagesByFetch(): boolean {
+  return apiKey !== null || STANDALONE;
 }
 
 /** Headers for raw fetch/XHR calls that bypass the SDK. */

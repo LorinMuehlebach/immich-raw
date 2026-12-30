@@ -2,6 +2,7 @@
 // The service is optional: when it isn't installed the proxy answers 404 or 502 with an HTML
 // page, every call here returns null, and the editor hides its controls.
 import { authHeaders } from './api.ts';
+import { STANDALONE } from '../standalone/mode.ts';
 
 const BASE = `${import.meta.env.BASE_URL}culler/api/v1`;
 const ABSENT = new Set([404, 502, 503, 504]);
@@ -291,6 +292,8 @@ let status: Promise<CullerStatus | null> | null = null;
 
 /** The service's state for the logged-in user, or null when it isn't installed (cached). */
 export function cullerStatus(refresh = false): Promise<CullerStatus | null> {
+  // The culler works on Immich's photos: none in the standalone editor.
+  if (STANDALONE) return Promise.resolve(null);
   if (!status || refresh) {
     status = call<CullerStatus>('GET', '/me').catch((e) => {
       console.warn('Culler: not available', e);

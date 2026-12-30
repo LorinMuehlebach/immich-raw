@@ -42,9 +42,16 @@
     {/if}
   {/if}
 
-  <button class="album" onclick={() => (editor.exportDialog = 'album')} disabled={busy} title="Export every photo of an album with one of the presets, RAWs with their saved edit">Export album…</button>
+  <div class="quick" title="The edit's settings, not the photo">
+    <button onclick={() => editor.downloadSettings('xmp')} disabled={busy} title="Download the settings as a Lightroom XMP sidecar, named like the photo: Lightroom, Camera Raw and darktable read its global settings and crop (not masks or spot removal)">XMP sidecar</button>
+    <button onclick={() => editor.downloadSettings('json')} disabled={busy} title="Download the whole edit as JSON, as the editor stores it: masks, spot removal and every other setting">Edit as JSON</button>
+  </div>
 
-  {#if !editor.readOnly}
+  {#if !editor.standalone}
+    <button class="album" onclick={() => (editor.exportDialog = 'album')} disabled={busy} title="Export every photo of an album with one of the presets, RAWs with their saved edit">Export album…</button>
+  {/if}
+
+  {#if !editor.readOnly && !editor.standalone}
     <label class="line" title="The preset Save uses for the photo in Immich (its size, quality and sharpening; always JPEG)">
       <span class="lbl">Immich copy</span>
       <select value={settings.immichPreset} onchange={(e) => editor.setImmichPreset(e.currentTarget.value as ExportPresetId)}>

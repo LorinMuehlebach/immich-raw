@@ -2,6 +2,7 @@
 // System by checksum so reopening a RAW is instant (photo-cache.ts). Works without OPFS (no cache).
 import { apiUrl, authHeaders } from './api.ts';
 import { originalName as cacheName, photoCache as originals } from './photo-cache.ts';
+import { STANDALONE } from '../standalone/mode.ts';
 
 export interface OriginalRef {
   id: string;
@@ -33,7 +34,8 @@ export async function downloadOriginal(asset: OriginalRef, onProgress?: OnDownlo
     return cached;
   }
   const bytes = await fetchWithProgress(apiUrl(`/assets/${asset.id}/original`), onProgress, signal, onData);
-  void originals.write(name, [bytes as Uint8Array<ArrayBuffer>]); // best effort, don't block the editor
+  // Best effort, without blocking the editor. A standalone photo is already in this browser (store.ts).
+  if (!STANDALONE) void originals.write(name, [bytes as Uint8Array<ArrayBuffer>]);
   return bytes;
 }
 

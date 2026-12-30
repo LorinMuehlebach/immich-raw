@@ -177,7 +177,7 @@
         <button role="tab" class:active={pid === id} aria-selected={pid === id} onclick={() => choose(pid)}>
           <b>{PRESET_LABELS[pid].name}</b>
           <span>{PRESET_LABELS[pid].purpose}</span>
-          {#if pid === editor.exportSettings.immichPreset}<span class="immich">Immich copy</span>{/if}
+          {#if pid === editor.exportSettings.immichPreset && !editor.standalone}<span class="immich">Immich copy</span>{/if}
         </button>
       {/each}
     </div>
@@ -389,10 +389,11 @@
       <p class="hint">Example: {example}</p>
     </div>
 
-    {#if id === editor.exportSettings.immichPreset}
+    {#if id === editor.exportSettings.immichPreset && !editor.standalone}
       <p class="note">Save uses this preset for the copy in Immich: its size, quality and sharpening. That copy is always an sRGB JPEG without watermark and keeps the RAW's own metadata.</p>
     {/if}
 
+    {#if !editor.standalone}
     <div class="form save">
       <div class="sep"></div>
       <h3>Save to Immich</h3>
@@ -410,6 +411,7 @@
       </label>
       <p class="hint">Tags, albums, date, location, rating and description come from the RAW.</p>
     </div>
+    {/if}
 
     <div class="buttons">
       <button onclick={() => editor.resetExportPreset(id)}>Defaults for {PRESET_LABELS[id].name}</button>

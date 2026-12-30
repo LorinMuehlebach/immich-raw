@@ -21,6 +21,8 @@ export const OPEN_LABELS = {
   original: 'Getting the original',
   download: 'Downloading the original',
   originalCached: "Original from this browser's cache",
+  /** Standalone: the photo is kept in this browser. */
+  originalLocal: 'Original from this browser',
   decode: 'Decoding the RAW',
   decodeImage: 'Decoding the photo',
   decodeCached: "Decoded photo from this browser's cache",
