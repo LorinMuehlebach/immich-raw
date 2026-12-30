@@ -196,13 +196,14 @@ also single photos and every shot of a burst where all of them are bad. A mark i
   photos too ([Marks for deletion](#marks-for-deletion)); `Culling/Keep` is yours and stays.
   - `Culling/Rejected` itself, without a reason after it, is yours: the editor's X sets it (see
     [Workflow → Filmstrip](workflow.md#filmstrip)), and the culler never removes it.
-  - When a photo's tag changes (say Runner-up becomes Best), Immich 3.4 sometimes loses the new tag a
-    moment later. It writes tags to the photo's sidecar file in a background job and reads them back.
+  - When a photo's tag changes (say Runner-up becomes Best), Immich (3.4 and 4.0) sometimes loses the new
+    tag a moment later. It writes tags to the photo's sidecar file in a background job and reads them back.
   - So after applying or undoing, the culler waits a few seconds, reads the tags again and sets any
     that went missing.
 - **Reject flag** (rating −1) on rejected shots. It is never set on favourites or on photos you gave
   stars.
-  - Immich 3.4 empties a −1 again a moment later. Its metadata reader in
+  - Immich (3.4 and 4.0) empties a −1 again a moment later, whether or not stars are on in your
+    account settings. Its metadata reader in
     `server/src/services/metadata.service.ts` only accepts ratings 1–5: `validateRange(exifTags.Rating,
     1, 5)`.
   - The culler sets the flag once and doesn't retry. Until Immich fixes this, the tags are the
@@ -336,7 +337,7 @@ The API key needs these permissions:
 - `stack.create`, `stack.read`, `stack.update`, `stack.delete`
 - `tag.create`, `tag.read`, `tag.asset`
 
-They were checked against Immich 3.4. Each container sorts the library of one user.
+They were checked against Immich 3.4 and 4.0. Each container sorts the library of one user.
 
 Thresholds go in `/data/culler.toml`. The sections and every default are in
 [config.py](../services/culler/src/culler/config.py). For example:
@@ -454,7 +455,7 @@ through the API.
 
 ## Known limits
 
-- **Reject flag:** see the Immich 3.4 note above.
+- **Reject flag:** see the Immich note above.
 - **Small faces:** faces under 40 px, as in group photos taken from afar, get no eyes verdict and no
   smile. The people detector still finds those people for exposure.
 - **Smiles count, not how broad:** a shot with three slight smiles beats one with two big ones.

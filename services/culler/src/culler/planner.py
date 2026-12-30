@@ -1,6 +1,6 @@
 """Turns ranked groups into Immich changes, and works out how to undo them. Pure, so it can be tested.
 
-Immich facts this relies on (spikes/immich-api/cull-check.mjs, docs/spike-results.md):
+Immich facts this relies on (checked against Immich 3.4.0):
 - createStack(ids) makes ids[0] the primary and absorbs every stack whose *primary* is in ids. A
   non-primary passed without its stack's primary is moved and leaves its old stack behind, so
   only primaries of existing stacks are ever passed.

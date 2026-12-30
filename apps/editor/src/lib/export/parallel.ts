@@ -1,6 +1,6 @@
 // How many photos a batch export works on at once. Each photo decodes in a worker of its own on
 // one core, so more at once uses more cores; each photo in progress adds about 0.5 GB (26 MP) to
-// 1 GB (40-61 MP) of browser memory. Measured: docs/export-speed.md.
+// 1 GB (40-61 MP) of browser memory. Measured with e2e/bench-export.mjs: see docs/development.md.
 
 /** The most photos the user can pick. */
 export const MAX_PARALLEL = 16;

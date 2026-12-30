@@ -1,6 +1,7 @@
-// Downloads CC0 sample RAW files from raw.pixls.us for the M0 decode benchmark.
-// Usage: node fetch-samples.mjs <target-dir>
-// Keep the target outside OneDrive / the repo: the files are 50-120 MB each.
+// Downloads five CC0 sample RAW files from raw.pixls.us (Sony, Nikon, Canon, Fujifilm X-Trans,
+// Leica DNG; about 320 MB) for the tests and probes that need real RAWs.
+// Usage: node scripts/fetch-samples.mjs <target-dir>
+// Keep the target outside the repo: the files are 50-120 MB each.
 import { createWriteStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -16,7 +17,7 @@ export const SAMPLES = [
 
 const target = process.argv[2];
 if (!target) {
-  console.error('Usage: node fetch-samples.mjs <target-dir>');
+  console.error('Usage: node scripts/fetch-samples.mjs <target-dir>');
   process.exit(1);
 }
 mkdirSync(target, { recursive: true });

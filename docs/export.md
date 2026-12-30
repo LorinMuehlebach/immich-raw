@@ -116,8 +116,15 @@ selection bar (outlined in red here). A page opens with the same choices as Expo
 ## Speed
 
 Each RAW is rendered in the browser (about 17 seconds of work per photo), several at once: 4 on a
-computer and 2 on a phone or tablet, or what you pick, from 1 to 16. On an 8-core laptop, 4 at once
-was 2.7 to 3.9 times faster than one at a time, and 8 up to 3.5 times faster for 40 to 65 MP files.
-Measurements, and what HTTPS adds: [Export speed](export-speed.md).
+computer and 2 on a phone or tablet (1 when the browser reports less than 4 GB of memory), or what
+you pick under **At once**, from 1 to 16. The choice is kept in the browser.
 
-Content Credentials are on the [roadmap](roadmap.md#7-export-content-credentials-and-wide-gamut-avif-and-jpeg-xl).
+- On an 8-core laptop, 4 at once was 2.7 to 3.9 times faster than one at a time. 8 at once was up to
+  a quarter faster again for 40 to 65 MP RAWs, on a computer with plenty of memory.
+- Each photo in progress needs about 0.5 to 1 GB of browser memory. Too many at once can crash the
+  tab or make the computer slow.
+- **HTTPS** (or `localhost`) helps: the browser keeps downloaded RAWs and reuses them, so an export
+  of photos you opened before downloads nothing; on plain HTTP every export downloads every RAW
+  again. Only on HTTPS do Chrome and Edge write into a folder; elsewhere the files come as one ZIP.
+
+Content Credentials are on the [roadmap](roadmap.md#5-export-content-credentials-and-wide-gamut-avif-and-jpeg-xl).

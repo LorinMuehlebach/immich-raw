@@ -4,7 +4,7 @@
 // because the old (pthreads) build needs shared memory.
 //
 // Usage: node e2e/probe-decoder-compare.mjs <samples-dir> [only]
-//   OLD_LIBRAW=<dir>  the old build (default node_modules/libraw-wasm/dist, from the M0 spike)
+//   OLD_LIBRAW=<dir>  the old build (default node_modules/libraw-wasm/dist: the npm build, a dev dependency)
 //   REPS=2            decodes per build and step; times are the fastest
 //   STEPS=half,full   only these steps (half, full, best, sensor)
 import { createServer } from 'node:http';

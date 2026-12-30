@@ -1,11 +1,13 @@
-# Throwaway Immich for spikes and end-to-end tests. Not for real photos.
+# Throwaway Immich for end-to-end tests. Not for real photos.
 #   docker compose -f e2e/docker-compose.immich.yml up -d
 #   IMMICH_HELMET_FILE=true docker compose -f e2e/docker-compose.immich.yml up -d   # CSP-on variant
 #   docker compose -f e2e/docker-compose.immich.yml down -v                          # delete everything
 # Open http://127.0.0.1:8088 (nginx in front of Immich; /immich-raw/ is served from RAW_EDITOR_DIR,
 # default: the built editor in ../apps/editor/dist). See e2e/README.md.
 # Images and digests match Immich's official v3.4.0 docker-compose.yml. Machine learning is left out.
-# The try-it demo (deploy/demo/compose.yml) uses the same Immich services: keep them in step.
+# Immich 4.0 instead: add -f e2e/docker-compose.immich4.yml (see that file and e2e/README.md).
+# The try-it demo (deploy/demo/compose.yml) uses the same Immich services with the 4.0 images of
+# e2e/docker-compose.immich4.yml: keep them in step.
 # The culler (services/culler) starts only with a profile and an API key:
 #   CULLER_API_KEY=<key> docker compose -f e2e/docker-compose.immich.yml --profile culler up -d --build culler
 name: immich-raw-editor-e2e
@@ -64,7 +66,7 @@ services:
 
   # The immich-raw image as users run it, in front of Immich (the quick setup in docs/installation.md):
   #   docker compose -f e2e/docker-compose.immich.yml --profile gateway up -d --build gateway
-  # Immich with the button is then also on http://127.0.0.1:8089.
+  # Immich with the button is then also on http://127.0.0.1:8089 (E2E_GATEWAY_PORT changes the port).
   gateway:
     profiles: [gateway]
     build:
@@ -73,7 +75,7 @@ services:
     environment:
       CULLER_URL: http://culler:8080
     ports:
-      - '${E2E_BIND:-127.0.0.1}:8089:80'
+      - '${E2E_BIND:-127.0.0.1}:${E2E_GATEWAY_PORT:-8089}:80'
     depends_on:
       - immich-server
     restart: unless-stopped
@@ -106,7 +108,7 @@ services:
       - immich-server
     restart: unless-stopped
 
-# Named volumes keep the library and database out of the (OneDrive-synced) repo folder.
+# Named volumes keep the library and database out of the repo folder.
 volumes:
   library:
   postgres:

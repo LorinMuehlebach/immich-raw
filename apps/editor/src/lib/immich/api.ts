@@ -14,7 +14,8 @@ import {
 import { STANDALONE } from '../standalone/mode.ts';
 
 const API_KEY_STORAGE = 'raw-editor.apiKey';
-export const SUPPORTED_SERVER = { major: 3 } as const;
+/** Immich major versions the editor is tested with. Anything else gets a warning. */
+export const SUPPORTED_MAJORS: readonly number[] = [3, 4];
 
 let apiKey: string | null = null;
 
@@ -94,11 +95,10 @@ export async function getServerVersionInfo(): Promise<ServerVersionResponseDto> 
 }
 
 /** A warning to show when the server is outside the tested range, or null. */
-export function serverVersionWarning(v: ServerVersionResponseDto): string | null {
-  if (v.major !== SUPPORTED_SERVER.major) {
-    return `This editor is tested with Immich ${SUPPORTED_SERVER.major}.x; the server runs ${v.major}.${v.minor}.${v.patch}. Saving may not work.`;
-  }
-  return null;
+export function serverVersionWarning(v: Pick<ServerVersionResponseDto, 'major' | 'minor' | 'patch'>): string | null {
+  if (SUPPORTED_MAJORS.includes(v.major)) return null;
+  const tested = SUPPORTED_MAJORS.map((m) => `${m}.x`).join(' and ');
+  return `This editor is tested with Immich ${tested}; the server runs ${v.major}.${v.minor}.${v.patch}. Saving may not work.`;
 }
 
 /** HTTP status of an SDK error, or undefined for other errors. */

@@ -18,7 +18,7 @@ second container, the culler, is optional in each.
 
 ## Requirements
 
-- **Immich 3.4.x** (tested with 3.4.0), run with Docker Compose.
+- **Immich 3.4.x or 4.0.x** (tested with 3.4.0 and 4.0.1), run with Docker Compose.
 - **HTTPS or plain HTTP.** Both work, including a plain `http://192.168.x.x:2283` address. On plain
   HTTP the browser keeps no copy of the originals, so the editor downloads the RAW again each time
   you open it. Over HTTPS (or on `localhost`) it keeps recently opened originals.
@@ -186,8 +186,9 @@ TLS settings to your setup):
 ```
 
 The editor container sends `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy` and
-`Cross-Origin-Resource-Policy` headers. The editor doesn't need them today, but they are best passed
-through as they are.
+`Cross-Origin-Resource-Policy` headers. Pass them through as they are: on HTTPS they let the AI
+models use up to 4 CPU threads when the browser has no WebGPU. Without them the editor still works,
+on one thread.
 
 **3. Only if your proxy can't add the button: the loader's userscript.** immich-raw no longer
 ships its own userscript. The one from immich-plugins reads the loader's plugin list, so it needs
@@ -273,8 +274,8 @@ Without the culler, the editor simply hides its controls.
 - **New uploads:** on its first start, the culler only sorts photos uploaded from then on. Sort older
   days or albums from the editor.
 - **Tags:** the losers get tags under `Culling/` (for example `Culling/Rejected/Blur`).
-- **Reject flag:** the culler also sets it (rating −1), but Immich 3.4 empties it again a moment
-  later, so the tags are what to search for.
+- **Reject flag:** the culler also sets it (rating −1), but Immich (3.4 and 4.0) empties it again a
+  moment later, so the tags are what to search for.
 - **Settings:** thresholds and the tag name can be changed in `/data/culler.toml`; see
   [docs/culler.md](culler.md#settings).
 

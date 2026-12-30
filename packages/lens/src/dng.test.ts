@@ -258,13 +258,13 @@ describe('dngCorrection', () => {
   });
 });
 
-// Real file: set RAW_SAMPLES_DIR to the folder from spikes/decode-bench/fetch-samples.mjs.
+// Real file: set RAW_SAMPLES_DIR to the folder from scripts/fetch-samples.mjs.
 const leica = env.RAW_SAMPLES_DIR ? `${env.RAW_SAMPLES_DIR}/leica-q2.DNG` : '';
 
 describe.skipIf(!leica || !existsSync(leica))('Leica Q2 DNG', () => {
   it('has a 3-plane WarpRectilinear in OpcodeList3 over the active area LibRaw decodes', () => {
     const dng = parseDngOpcodes(readFileSync(leica))!;
-    // LibRaw 0.22.1 decodes this file to 8392 x 5632 (docs/spike-results.md bench) = the active area.
+    // LibRaw 0.22.1 decodes this file to 8392 x 5632 = the active area.
     expect(dng.raw).toMatchObject({ width: 8424, height: 5632, activeArea: [0, 0, 5632, 8392] });
     expect(dng.raw.defaultCropOrigin).toEqual([12, 24]);
     expect(dng.raw.defaultCropSize).toEqual([8368, 5584]);

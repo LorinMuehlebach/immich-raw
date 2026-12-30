@@ -17,7 +17,7 @@ No Immich? The editor also runs on its own as **RAW editor**: open a RAW from yo
 and export it, all in the browser ([without Immich](docs/standalone.md)).
 
 It's an unofficial add-on: a small web app you run next to your own Immich. It isn't affiliated with
-Immich or Adobe. Tested with Immich 3.4.0 in Chromium-based browsers (Chrome, Edge); it also works on
+Immich or Adobe. Tested with Immich 3.4.0 and 4.0.1 in Chromium-based browsers (Chrome, Edge); it also works on
 phones and tablets. Both pages link to this manual: **?** at the top right.
 
 ## Try it
@@ -83,12 +83,13 @@ Each feature has a guide with screenshots.
   own): RAWs and photos opened from your device stay in the browser, with their edits, stars and
   picks; Export downloads them.
 - **[Lightroom-style editing](docs/editing.md):** white balance (with Auto), tone, Auto tone, profiles
-  (including Fujifilm film looks), curves, Color Mixer, Color Grading, sharpening and noise
-  reduction, lens corrections (Lensfun), transform and Guided Upright, vignette and grain, crop,
-  and spot removal (heal, clone, AI remove and red eye).
+  (including Fujifilm film looks and your own `.cube` LUTs), curves, Color Mixer, Color Grading,
+  sharpening and noise reduction, lens corrections (Lensfun and the DNG's own), transform and Guided
+  Upright, vignette, grain and AI Lens Blur, crop, and spot removal (heal, clone, AI remove and red
+  eye).
 - **[Masks](docs/masks.md):** linear and radial gradients, brush, polygon and lasso, colour and
-  luminance ranges, and AI masks: subject, sky, background, people and their parts, landscape,
-  objects. Edges can be grown, feathered and smoothed.
+  luminance ranges, depth ranges, and AI masks: subject, sky, background, people and their parts,
+  landscape, objects. Edges can be grown, feathered and smoothed.
 - **[Workflow](docs/workflow.md):** histogram, waveform and vectorscope, clipping, before/after,
   zoom to 800 % with a navigator, a history kept with the edit, snapshots, virtual copies, presets,
   copy and paste, a filmstrip and keyboard shortcuts.
@@ -115,17 +116,18 @@ Each feature has a guide with screenshots.
 - **[HDR](docs/hdr.md):** merge an exposure bracket into one HDR DNG, aligned and deghosted, stacked
   in front of the bracket; or bring out the range of a single RAW.
 - **[Convert to DNG](docs/dng.md):** replace a RAW with a lossless or a much smaller lossy DNG.
-- **[Phones and tablets](docs/mobile.md):** a touch layout.
+- **[Phones and tablets](docs/mobile.md):** a touch layout. With Immich installed as an app from the
+  browser, the editor opens in its window too.
 - **[MCP server](services/editor-mcp/README.md)** (optional): lets an AI agent edit and cull photos
   in Immich with an Immich API key. Its edits show up in the editor like your own.
 
-**Your photos stay with you:** decoding, editing, AI masks and AI Upscale run in your browser, and
+**Your photos stay with you:** decoding, editing, AI masks, AI Denoise and AI Upscale run in your browser, and
 only the optional culler looks at photos, on your own server ([Under the hood](docs/under-the-hood.md)).
 
 ## Installation
 
 You need:
-- Immich 3.4.x, run with Docker Compose;
+- Immich 3.4.x or 4.0.x, run with Docker Compose;
 - HTTPS or plain HTTP (over HTTPS the browser keeps recently opened RAWs, and AI Upscale can do
   whole photos);
 - a browser with WebGL2, and about 2 GB of memory in the tab for the largest RAWs.

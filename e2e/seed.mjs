@@ -1,4 +1,4 @@
-// Prepares the throwaway Immich: admin account, onboarding done, sample RAWs uploaded.
+// Prepares the throwaway Immich: admin account, onboarding done, no new-version dialog, sample RAWs uploaded.
 // Usage: node e2e/seed.mjs <samples-dir>
 // Files already in Immich are reported as duplicates and skipped. The try-it demo's seed
 // (deploy/demo/seed.mjs) imports the functions below.
@@ -73,7 +73,11 @@ export function report(r, file) {
   return undefined;
 }
 
-/** Creates the admin account (once), logs in and skips Immich's onboarding; returns the token. */
+/**
+ * Creates the admin account (once), logs in, skips Immich's onboarding and turns off its check for
+ * new versions (its "New version available" dialog covers the page and takes the tests' clicks);
+ * returns the token.
+ */
 export async function setUpAdmin(admin = ADMIN) {
   const signUp = await json('POST', '/auth/admin-sign-up', admin);
   console.log(signUp.status === 201 ? 'created admin account' : 'admin account exists');
@@ -82,6 +86,12 @@ export async function setUpAdmin(admin = ADMIN) {
   const token = login.body.accessToken;
   await json('POST', '/system-metadata/admin-onboarding', { isOnboarded: true }, token);
   await json('PUT', '/users/me/onboarding', { isOnboarded: true }, token);
+  // PUT takes the whole config back; Immich 3.4 also wants newVersionCheck's other fields (channel).
+  const config = await json('GET', '/system-config', undefined, token);
+  if (config.body?.newVersionCheck?.enabled) {
+    const off = await json('PUT', '/system-config', { ...config.body, newVersionCheck: { ...config.body.newVersionCheck, enabled: false } }, token);
+    if (off.status !== 200) console.warn(`could not turn off the new version check: ${off.status} ${JSON.stringify(off.body)}`);
+  }
   return token;
 }
 

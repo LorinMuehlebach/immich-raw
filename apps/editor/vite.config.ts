@@ -67,7 +67,7 @@ function manifest(): string {
       title: 'RAW editor',
       version: releaseVersion(),
       inject: 'inject.js',
-      immich: ['3.3', '3.4'],
+      immich: ['3.3', '3.4', '4.0'],
       services: [{ name: 'culler', path: 'culler/', health: 'culler/api/v1/health', optional: true }],
       shortcut: { title: 'RAW editor', url: '' },
     },

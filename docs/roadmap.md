@@ -1,41 +1,28 @@
 # Roadmap
 
-What comes next, in the planned order, with what stands in the way. Small fixes for limits users
-already hit come first, then finishing culling, then the next big editor features.
+What comes next, in the planned order, with what stands in the way. Everything already built is
+described in the [README](../README.md#features) and the guides in this folder.
 
 Every feature that changes how a saved edit renders follows the edit version rules in
 [CLAUDE.md](../CLAUDE.md): a new recipe field that is absent in old edits means "off", so old edits
 look the same without a version bump.
 
-| # | Feature | Size | State |
-|---|---|---|---|
-| 1 | [Lightroom Depth Range import](#1-lightroom-depth-range-import) | S | done |
-| 2 | [Filmstrip and stack window for every photo](#2-filmstrip-and-stack-window-for-every-photo) | S | done |
-| 3 | [Cull a whole day or album](#3-cull-a-whole-day-or-album) | M | done from the filmstrip; from Immich's pages planned |
-| 4 | [Auto cull: documents, screenshots, no subject](#4-auto-cull-documents-screenshots-no-subject) | L | planned |
-| 5 | [Spot removal, healing and red eye](#5-spot-removal-healing-and-red-eye) | L | done; Lightroom import planned |
-| 6 | [Panorama merge](#6-panorama-merge) | XL | later |
-| 7 | [Export: Content Credentials and wide-gamut AVIF and JPEG XL](#7-export-content-credentials-and-wide-gamut-avif-and-jpeg-xl) | M | later |
+| # | Feature | Size |
+|---|---|---|
+| 1 | [Cull a whole day or album from Immich's pages](#1-cull-a-whole-day-or-album-from-immichs-pages) | S |
+| 2 | [Auto cull: documents, screenshots, no subject](#2-auto-cull-documents-screenshots-no-subject) | L |
+| 3 | [Lightroom import of spot removal and red eye](#3-lightroom-import-of-spot-removal-and-red-eye) | M |
+| 4 | [Panorama merge](#4-panorama-merge) | XL |
+| 5 | [Export: Content Credentials and wide-gamut AVIF and JPEG XL](#5-export-content-credentials-and-wide-gamut-avif-and-jpeg-xl) | M |
 
-## 1. Lightroom Depth Range import
+## 1. Cull a whole day or album from Immich's pages
 
-Done: Lightroom's Depth Range masks import with their range and Smoothness
-([Lightroom import](lightroom.md)).
+**Cull…** in the editor's filmstrip already opens a whole album, person or day in the cull view
+([The cull view](cull.md)). The same from Immich's own pages: a button on an album page and on a
+day in the timeline, next to **Cull with immich-raw**, opening `/immich-raw/cull?album=…` or
+`?day=…`.
 
-## 2. Filmstrip and stack window for every photo
-
-Done: the filmstrip lists every photo, a RAW and its camera JPEG as one item, and the stack window
-opens any shot in the editor ([Workflow → Filmstrip](workflow.md#filmstrip)).
-
-## 3. Cull a whole day or album
-
-Done from the editor: **Cull…** in the filmstrip opens every photo of the album or person, or of
-the day, in the cull view without selecting them (up to 5000; [cull.md](cull.md)).
-
-Still planned: the same from Immich's own pages, a button on an album page and on a day in the
-timeline next to **Cull with immich-raw**, opening `/immich-raw/cull?album=…` or `?day=…`.
-
-## 4. Auto cull: documents, screenshots, no subject
+## 2. Auto cull: documents, screenshots, no subject
 
 The last step of the culling plan. Auto cull marks photos that are too dark, too bright or
 unsharp; a receipt, a screenshot or a pocket shot isn't found yet.
@@ -57,16 +44,13 @@ a review, `Culling/Keep` and favourites and photos with stars are never marked, 
 - Done when: the labelled set reaches 95 % precision per category, and the cull view's filters
   and the review show the new reasons.
 
-## 5. Spot removal, healing and red eye
+## 3. Lightroom import of spot removal and red eye
 
-Done: Heal, Clone, Remove (AI) and Red Eye ([Editing → Spot removal](editing.md#spot-removal)), in
-the recipe's optional `spots` list, so old edits look the same.
+[Spot removal](editing.md#spot-removal) is in the editor, but Lightroom's spots don't come along
+from the XMP yet. Lightroom's spots are circles and brush strokes with a source; the editor's are
+circles, so brush strokes need a chain of circles or a new spot shape.
 
-Still planned: **Lightroom import** of spot removal and red eye from the XMP. Lightroom's spots
-are circles and brush strokes with a source; the editor's are circles, so brush strokes need a
-chain of circles or a new spot shape.
-
-## 6. Panorama merge
+## 4. Panorama merge
 
 Next to [HDR](hdr.md): select the shots in Immich, get one DNG stacked in front of them.
 
@@ -77,7 +61,7 @@ Next to [HDR](hdr.md): select the shots in Immich, get one DNG stacked in front 
   to stay within a browser's memory.
 - Later because it's the largest item here and fewer photos need it.
 
-## 7. Export: Content Credentials and wide-gamut AVIF and JPEG XL
+## 5. Export: Content Credentials and wide-gamut AVIF and JPEG XL
 
 - **Content Credentials (C2PA).** Signing an export needs a C2PA manifest (JUMBF in JPEG APP11
   segments), a hash of the file and a signature with an X.509 certificate. A self-signed
@@ -96,15 +80,8 @@ Taken along when working nearby:
 - **HDR:** alignment finds shifts only; a hand-held bracket that turned doubles towards the
   corners.
 - **Culler:** faces under 40 px get no eyes verdict and no smile.
-
-## Done
-
-Built from earlier plans, with their guides:
-
-- Installed app, your own `.cube` LUTs, preset Amount, Copy image and Share
-  ([Export](export.md)), DNG lens shading, [geotagging](geotag.md), Depth Range masks and Lens
-  Blur ([Masks](masks.md)), [AI Denoise](editing.md#ai-denoise).
-- The [cull view](cull.md) with marks for deletion, review and trash, and Auto cull: stacks, best
-  pick and marks in one step.
-- [Spot removal](editing.md#spot-removal), Lightroom Depth Range import, the filmstrip for every
-  photo, and **Cull…** from the filmstrip (items 1, 2, 3 and 5 above).
+- **Lightroom AI masks:** check the AI mask codes against a real sidecar written with AI masks
+  (the importer uses codes recorded by a third-party plugin).
+- **Speed:** opening and exporting could be faster still; the ideas, with what they would save, are
+  in [Development → Opening a photo](development.md#opening-a-photo) and
+  [Export](development.md#export).
