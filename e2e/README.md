@@ -147,6 +147,10 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   and JSON, checks the photo list, the filmstrip, stars and reject, saving a draft on the way out
   and an export, and that no request reaches Immich's API. `--site <url>` runs it on a built site
   (`npm run build:standalone`, served as GitHub Pages would) instead of the dev server.
+- Tone Curve: `node e2e/probe-tone-curve.mjs [screenshot.png]` sets Point Curve › Strong Contrast and
+  Refine Saturation in the standalone editor on a synthetic DNG of strong colours, without Immich:
+  Lightroom's points, less colour at Refine Saturation 0 with the same brightness, no setting at
+  100 (renders as before), both in the XMP sidecar, Custom after a change by hand.
 - Timeline filmstrip: `node e2e/probe-timeline.mjs <out-dir>` uploads 400 small JPEGs an hour
   apart (in 1990), opens the middle one from the timeline and checks that the strip starts with 150
   photos either side, past the photo's day, loads more when scrolled to either end (keeping its

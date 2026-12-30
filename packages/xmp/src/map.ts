@@ -1,5 +1,6 @@
 // crs: (Lightroom / Camera Raw, Process Version 2012+) <-> recipe paths.
 import {
+  CURVE_REFINE_SATURATION,
   BANDS,
   BAND_LABELS,
   BW_PARAMS,
@@ -59,6 +60,7 @@ export const NUMBER_ROWS: NumberRow[] = [
   row('ParametricShadowSplit', PARAMS.curveShadowSplit, 0, false),
   row('ParametricMidtoneSplit', PARAMS.curveMidtoneSplit, 0, false),
   row('ParametricHighlightSplit', PARAMS.curveHighlightSplit, 0, false),
+  row('CurveRefineSaturation', CURVE_REFINE_SATURATION, 0, false),
   row('Sharpness', PARAMS.sharpenAmount, 0, false),
   row('SharpenRadius', PARAMS.sharpenRadius, 1),
   row('SharpenDetail', PARAMS.sharpenDetail, 0, false),
@@ -208,7 +210,6 @@ const DEFAULTS: Record<string, number> = {
   LensProfileChromaticAberrationScale: 100,
   PerspectiveScale: 100,
   ColorGradeBlending: 50,
-  CurveRefineSaturation: 100,
   UprightCenterNormX: 0.5,
   UprightCenterNormY: 0.5,
   UprightFocalLength35mm: 35,

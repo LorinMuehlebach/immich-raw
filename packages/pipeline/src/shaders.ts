@@ -574,6 +574,7 @@ uniform highp sampler2D uABLow; // guided-filter coefficients, large radius (bas
 uniform highp sampler2D uABMid; // guided-filter coefficients, medium radius (clarity)
 uniform sampler2D uLut;       // tone curve, 4096x1, per channel
 uniform int uCurve;
+uniform float uCurveRefine;  // Refine Saturation 0..1; 1: the curve per channel (row 0 alone)
 uniform vec4 uTone;           // shadows, highlights, whites, blacks (-1..1)
 uniform vec2 uToneAnchor;     // the photo's black and white point at the current Exposure (stops from middle grey)
 uniform vec4 uToneGain;       // the tone windows of tone-windows.ts: gain and exponent of Shadows, Highlights, Whites, Blacks
@@ -931,9 +932,22 @@ float edgeStrength(float L) {
   return smoothstep(0.15, 0.8, e);
 }
 
-float lut(float v, int ch) {
+// uLut row 0: the whole curve per channel. Row 1: R, G, B the channel curves alone, A the master.
+float lutRow(float v, int ch, float row) {
   float u = clamp(v, 0.0, 1.0) * (4095.0 / 4096.0) + 0.5 / 4096.0;
-  return texture(uLut, vec2(u, 0.5))[ch];
+  return texture(uLut, vec2(u, row))[ch];
+}
+float lut(float v, int ch) { return lutRow(v, ch, 0.25); }
+float lutPart(float v, int ch) { return lutRow(v, ch, 0.75); }
+
+// Refine Saturation below 1: the master curve on brightness (keeping hue and saturation), then
+// the channel curves, blended with the curve per channel (p).
+vec3 refineCurve(vec3 enc, vec3 p) {
+  float y = dot(enc, vec3(0.2126, 0.7152, 0.0722));
+  float m = lutPart(y, 3);
+  vec3 q = y > 1e-5 ? enc * (m / y) : vec3(m);
+  q = vec3(lutPart(q.r, 0), lutPart(q.g, 1), lutPart(q.b, 2));
+  return mix(q, p, uCurveRefine);
 }
 
 #ifdef WIDE_OUT
@@ -1072,7 +1086,10 @@ void main() {
   }
   if (uGrading == 1) enc = colorGrade(enc);
   if (lD.z != 0.0 || lD.w != 0.0) enc = localColor(enc, lD.zw);
-  if (uCurve == 1) enc = vec3(lutX(enc.r, 0), lutX(enc.g, 1), lutX(enc.b, 2));
+  if (uCurve == 1) {
+    vec3 p = vec3(lutX(enc.r, 0), lutX(enc.g, 1), lutX(enc.b, 2));
+    enc = uCurveRefine < 1.0 ? refineCurve(enc, p) : p;
+  }
 #else
   vec3 srgbLin = clamp(uWorkToSrgb * rgbTone(work), 0.0, 1.0);
   vec3 enc = vec3(encodeSrgb(srgbLin.r), encodeSrgb(srgbLin.g), encodeSrgb(srgbLin.b));
@@ -1093,7 +1110,10 @@ void main() {
   }
   if (uGrading == 1) enc = colorGrade(enc);
   if (lD.z != 0.0 || lD.w != 0.0) enc = localColor(enc, lD.zw);
-  if (uCurve == 1) enc = vec3(lut(enc.r, 0), lut(enc.g, 1), lut(enc.b, 2));
+  if (uCurve == 1) {
+    vec3 p = vec3(lut(enc.r, 0), lut(enc.g, 1), lut(enc.b, 2));
+    enc = uCurveRefine < 1.0 ? refineCurve(enc, p) : p;
+  }
 #endif
   if (overlay > 0.0) enc = mix(enc, uOverlayColor, 0.5 * overlay);
   o = vec4(enc, 1.0);

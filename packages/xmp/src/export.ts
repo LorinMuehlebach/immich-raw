@@ -1,9 +1,9 @@
 // Recipe / settings patch -> crs: XMP (Lightroom sidecar or .xmp preset).
 import {
+  curvePresetName,
   CURVE_CHANNELS,
   GROUPS,
   getPath,
-  isLinearCurve,
   normalizeCurve,
   pickGroups,
   type CropParams,
@@ -106,7 +106,7 @@ export function patchToXmp(patch: SettingsPatch, opts: ExportOptions = {}): stri
   const curves = getPath(patch, 'toneCurve.point') as Record<string, CurvePoint[]> | undefined;
   if (curves) {
     const master = normalizeCurve(curves.master);
-    add('ToneCurveName2012', isLinearCurve(master) ? 'Linear' : 'Custom');
+    add('ToneCurveName2012', curvePresetName(master) ?? 'Custom');
     for (const ch of CURVE_CHANNELS) {
       if (!curves[ch]) continue;
       const items = normalizeCurve(curves[ch])
