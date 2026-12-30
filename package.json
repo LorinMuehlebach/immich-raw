@@ -11,8 +11,7 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "services/editor-mcp",
-    "spikes/*"
+    "services/editor-mcp"
   ],
   "scripts": {
     "dev": "node scripts/fetch-rawnind.mjs --optional && npm run build -w @immich-raw/inject && npm run dev -w @immich-raw/editor",
@@ -27,6 +26,7 @@
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@tsconfig/svelte": "5.0.8",
     "libheif-js": "1.23.5",
+    "libraw-wasm": "1.6.0",
     "svelte": "5.57.3",
     "svelte-check": "4.7.8",
     "typescript": "6.0.3",

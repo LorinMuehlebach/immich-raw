@@ -24,8 +24,8 @@ docker compose -f e2e/docker-compose.immich.yml up -d
 node e2e/seed.mjs <samples-dir>                       # admin account + uploads every RAW in the folder
 ```
 
-Sample RAWs: `node spikes/decode-bench/fetch-samples.mjs <samples-dir>` downloads five CC0 files from
-raw.pixls.us (~320 MB). Keep that folder outside OneDrive.
+Sample RAWs: `node scripts/fetch-samples.mjs <samples-dir>` downloads five CC0 files from
+raw.pixls.us (~320 MB). Keep that folder outside the repository and outside synced folders.
 
 Open http://127.0.0.1:8088 and log in as `admin@example.com` / `raw-editor-e2e`. Open a RAW and click
 the iris icon at the left of the viewer toolbar.
@@ -100,11 +100,10 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   time until the photo shows, plus the editor's own `immich-raw:*` step timings. Nothing is saved.
   Each RAW is opened three ways:
   - `download`: in a fresh browser profile;
-  - `cached`: again, so the original (and the decoded image, in builds that keep it) comes from the
-    browser's cache;
-  - `next`: the filmstrip's next photo, with →, after the editor got it ready in the background.
-    Builds that switch photos inside the page do so without loading it again. Only RAWs with a
-    neighbour have this; `canon-lr` and the `DSCF…` series do.
+  - `cached`: again, so the original and its decoded image come from the browser's cache;
+  - `next`: the filmstrip's next photo, with →, after the editor got it ready in the background,
+    switched inside the page. Only RAWs with a neighbour have this; `canon-lr` and the `DSCF…`
+    series do.
   To compare two editor builds, serve the second one at another address (for example a second
   nginx container on the e2e network with `-p 127.0.0.1:8087:80` and that build mounted at
   `/usr/share/nginx/immich-raw`), then pass both:

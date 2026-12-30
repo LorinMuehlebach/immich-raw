@@ -1,7 +1,7 @@
 """Exposure of a RAW frame, measured on the RAW file itself.
 
 Immich renders RAW previews with LibRaw's automatic brightness, which evens out exposure: a test
-frame 1.5 stops darker got the same preview as the normal one (docs/spike-results.md). So for
+frame 1.5 stops darker got the same preview as the normal one (Immich 3.4.0). So for
 RAW frames the lighting check decodes the file without it: linear, camera white balance, half
 size. Clipping is counted at the sensor's white level. The key is shifted by the headroom a
 camera keeps above its JPEG, so it compares with keys measured on JPEGs and previews.

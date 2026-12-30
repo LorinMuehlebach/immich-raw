@@ -32,7 +32,7 @@ const SETS = {
 const LIMIT = { mixed: 8, xt30: 16 };
 const MIN_FREE_GB = Number(process.env.MIN_FREE_GB ?? 2);
 
-// Memory sampler, as in spikes/decode-bench/run-bench.mjs.
+// Memory sampler: the browser processes' memory and the free RAM, sampled while the export runs.
 const startedAt = new Date();
 const memory = { peaks: {}, lowestFreeGb: {}, lowestRamGb: {} };
 let mark = 'startup';

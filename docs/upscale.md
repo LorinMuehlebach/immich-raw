@@ -44,5 +44,4 @@ super-resolution models:
 The full-resolution render is cut into overlapping tiles. Each tile carries extra context that is
 cut off again, and tiles blend into their neighbours, so no seams show. 2× from the 4×-only Sharp
 model averages 2×2 blocks. The model is downloaded once, after asking, and the photo never leaves
-the browser. Speeds and the model comparison:
-[docs/spike-results.md](spike-results.md#ai-upscale-model-choice-2026-11-12).
+the browser. Why these models: [Development → AI models](development.md#ai-models).

@@ -42,7 +42,7 @@ export function maxOutputPixels(o: { compact: boolean; deviceMemory?: number }):
 
 /**
  * Seconds per megapixel of model input, measured on a Ryzen 7 7840U with Radeon 780M graphics
- * (docs/spike-results.md); used until a preview has been timed in this browser.
+ * with onnxruntime-web 1.31.1; used until a preview has been timed in this browser.
  */
 const PRIOR_SECONDS_PER_MP: Record<UpscaleStyle, { gpu: number; cpu1: number; cpuN: number }> = {
   sharp: { gpu: 6, cpu1: 80, cpuN: 25 },

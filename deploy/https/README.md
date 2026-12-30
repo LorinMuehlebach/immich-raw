@@ -7,7 +7,7 @@
 > (the immich-raw container on port 2283), until that setup is removed.
 
 Over HTTPS the editor keeps recently opened RAWs, AI Upscale can use the graphics card, and Chrome
-and Edge export into a folder ([Export speed](../../docs/export-speed.md#what-https-adds)). On a
+and Edge export into a folder ([Export → Speed](../../docs/export.md#speed)). On a
 plain `http://192.168.x.x:2283` address it can do none of that.
 
 No certificate authority issues certificates for LAN addresses like `192.168.178.20`. So this setup

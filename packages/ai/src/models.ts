@@ -157,7 +157,7 @@ export interface Upscaler {
 }
 
 /**
- * Pads were measured against one big run (docs/spike-results.md): Real-ESRGAN matches exactly from
+ * Pads were measured against one big run: Real-ESRGAN matches exactly from
  * 24 px; RealPLKSR differs by a few levels from tile to tile whatever the pad, so its tiles blend.
  */
 export function upscaler(style: UpscaleStyle, scale: UpscaleScale): Upscaler {

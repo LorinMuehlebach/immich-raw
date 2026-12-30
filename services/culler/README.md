@@ -12,7 +12,7 @@ The culler has its own version, `version` in [pyproject.toml](pyproject.toml), a
 editor's. Its images are tagged with it (`ghcr.io/lorinmuehlebach/immich-raw-culler:0.3.1` and `:0.3`),
 and `GET /immich-raw/culler/api/v1/health` reports it. Up to 0.3.0 it had the editor's version.
 
-When you change the culler, raise the version once per release (0.3.1 → 0.3.2 for a fix, 0.4.0 for
+When you change the culler, raise the version once per release (0.4.0 → 0.4.1 for a fix, 0.5.0 for
 something new) and run `uv lock`. A change only to tests or Markdown needs none.
 [.github/scripts/check-culler-version.sh](../../.github/scripts/check-culler-version.sh) compares
 with the last release and fails if the culler changed under the old version; CI runs it on every

@@ -186,8 +186,9 @@ TLS settings to your setup):
 ```
 
 The editor container sends `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy` and
-`Cross-Origin-Resource-Policy` headers. The editor doesn't need them today, but they are best passed
-through as they are.
+`Cross-Origin-Resource-Policy` headers. Pass them through as they are: on HTTPS they let the AI
+models use up to 4 CPU threads when the browser has no WebGPU. Without them the editor still works,
+on one thread.
 
 **3. Only if your proxy can't add the button: the loader's userscript.** immich-raw no longer
 ships its own userscript. The one from immich-plugins reads the loader's plugin list, so it needs

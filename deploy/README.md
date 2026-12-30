@@ -78,8 +78,9 @@ proxy sends `/immich-raw/` to the container, it works the same.
   loader's userscript (below) for the button.
 
 The editor sends `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy` and
-`Cross-Origin-Resource-Policy` headers. The editor no longer needs them (it also runs on plain HTTP),
-but leave them in: a future multi-threaded decoder would.
+`Cross-Origin-Resource-Policy` headers. Keep them: on HTTPS they make the page cross-origin
+isolated, which lets the AI models (masks, AI Denoise, AI Upscale) use up to 4 CPU threads when the
+browser has no WebGPU. The editor works without them, on one thread.
 
 ### Button without proxy changes: the loader's userscript
 
@@ -98,8 +99,8 @@ appears.
 
 Open a RAW in Immich's viewer. An iris icon appears at the left of the toolbar. Clicking it opens
 `/immich-raw/?asset=…` and shows the photo after a few seconds. On HTTPS the editor page is also
-cross-origin isolated (`crossOriginIsolated` is `true` in the developer tools). Nothing needs that
-yet, but it shows the headers come through.
+cross-origin isolated (`crossOriginIsolated` is `true` in the developer tools), which shows the
+headers come through.
 
 ## Optional: the culler
 
