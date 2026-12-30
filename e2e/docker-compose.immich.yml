@@ -106,7 +106,7 @@ services:
       - immich-server
     restart: unless-stopped
 
-# Named volumes keep the library and database out of the (OneDrive-synced) repo folder.
+# Named volumes keep the library and database out of the repo folder.
 volumes:
   library:
   postgres:
