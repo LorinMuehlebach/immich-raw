@@ -286,7 +286,12 @@ docker compose up -d
 ```
 
 `latest` follows the main branch. To stay on a release, use its version as the tag (for example
-`ghcr.io/lorinmuehlebach/immich-raw:1.0.0`) once releases are published.
+`ghcr.io/lorinmuehlebach/immich-raw:1.3.0`, or `:1.3` for its fixes too).
+
+The culler has its own version number, which changes only when the culler does: since 1.3.1 it
+no longer follows immich-raw's. Each release's notes say which culler version goes with it, for
+example `ghcr.io/lorinmuehlebach/immich-raw-culler:1.3.1`. With `latest` on both, there is nothing
+to match.
 
 ## Building the images yourself
 

@@ -47,6 +47,15 @@ convert presets too.
 existing renders as stale. A recipe from a newer immich-raw (`isNewerRecipe`) cannot be migrated
 down; it is loaded as well as this version understands it.
 
+## The culler's own version
+
+The culler (`services/culler`) has its own version, `version` in
+[services/culler/pyproject.toml](services/culler/pyproject.toml); its release images are tagged with
+it, not with immich-raw's. When a change touches the culler (anything but its tests and Markdown),
+raise that version once per release and run `uv lock` there. `.github/scripts/check-culler-version.sh`
+fails otherwise (CI, on pull requests into main). Release notes name the culler version that goes
+with the release, and say whether it changed.
+
 ## Manuals: update them before merging into main
 
 Before merging anything into `main` (or opening a pull request into it), bring the manuals up to

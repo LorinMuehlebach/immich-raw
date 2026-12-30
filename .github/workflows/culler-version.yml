@@ -1,0 +1,26 @@
+name: Culler version
+
+# The culler has its own version (services/culler/pyproject.toml), and its released images are
+# tagged with it. Fails when the culler changed since the last release without a new version.
+# Runs on pull requests into main, so it can block the merge, and again on the merge itself.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  culler-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the release tags and their history
+
+      - run: .github/scripts/check-culler-version.sh

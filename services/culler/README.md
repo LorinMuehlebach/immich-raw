@@ -6,6 +6,18 @@ marked as close calls. How it decides, its settings and the command line:
 [docs/culler.md](../../docs/culler.md). Setup next to Immich:
 [Installation → the culler](../../docs/installation.md#optional-the-culler-auto-stack-and-best-pick).
 
+## Version
+
+The culler has its own version, `version` in [pyproject.toml](pyproject.toml), apart from the
+editor's. Its images are tagged with it (`ghcr.io/lorinmuehlebach/immich-raw-culler:1.3.1` and `:1.3`),
+and `GET /immich-raw/culler/api/v1/health` reports it. Up to 1.3.0 it had the editor's version.
+
+When you change the culler, raise the version once per release (1.3.1 → 1.3.2 for a fix, 1.4.0 for
+something new) and run `uv lock`. A change only to tests or Markdown needs none.
+[.github/scripts/check-culler-version.sh](../../.github/scripts/check-culler-version.sh) compares
+with the last release and fails if the culler changed under the old version; CI runs it on every
+pull request into main.
+
 ## Development
 
 Python 3.12 with [uv](https://docs.astral.sh/uv/):

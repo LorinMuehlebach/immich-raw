@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from culler import __version__
 from culler.config import Config, run_overrides
 from culler.features import Analyzer
 from culler.immich import ImmichClient
@@ -254,7 +255,7 @@ class Service:
     def health(self) -> dict[str, Any]:
         return {
             "ok": self.owner_id is not None,
-            "version": "0.1.0",
+            "version": __version__,
             "eyes": self.runner.eyes_available(),
             "people": self.runner.people_available(),
             "aesthetic": self.runner.aesthetic_available(),
