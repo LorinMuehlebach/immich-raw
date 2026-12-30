@@ -49,7 +49,9 @@ try {
   await page.screenshot({ path: join(out, '1-empty.png') });
   const t0 = Date.now();
   await page.locator('input[type=file]').setInputFiles(samples[0]);
-  await page.waitForURL(/[?&]asset=/, { timeout: 120000 });
+  await page.waitForURL(/[?&]asset=/, { timeout: 120000 }).catch(async (e) => {
+    throw new Error(`adding the NEF didn't open it: ${await page.locator('.bar').innerText().catch(() => 'no message')}`, { cause: e });
+  });
   console.log(`     added one NEF in ${Date.now() - t0} ms`);
   const opened = await editorPage(page.url());
   check(opened.status === 'ready', `the NEF opens in the editor (${JSON.stringify(opened)})`);

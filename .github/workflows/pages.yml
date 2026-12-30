@@ -34,13 +34,15 @@ jobs:
 
       - run: npm ci
 
-      # A project site lives under /<repository>/ (a fork's under its own name).
+      # Where Pages serves the site: /<repository> for a project site (a fork's under its own name),
+      # nothing with a custom domain (the site is at its root).
+      - id: pages
+        uses: actions/configure-pages@v5
+
       - name: Build the standalone editor
         run: npm run build:standalone
         env:
-          IMMICH_RAW_BASE: /${{ github.event.repository.name }}/
-
-      - uses: actions/configure-pages@v5
+          IMMICH_RAW_BASE: ${{ steps.pages.outputs.base_path }}/
 
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -69,5 +69,6 @@ building: `IMMICH_RAW_BASE=/ npm run build:standalone` for a site at the root of
 needs HTTPS for the AI features and the fastest rendering (WebGPU), like the editor next to Immich.
 
 The project's site is built by [.github/workflows/pages.yml](../.github/workflows/pages.yml) on every
-merge into `main`. A fork can publish its own: Settings › Pages › Source **GitHub Actions**, then
-run the workflow.
+merge into `main`, for the path Pages serves it at: `/immich-raw/`, or the root of a custom domain
+set in Settings › Pages. A fork can publish its own: Settings › Pages › Source **GitHub Actions**,
+then run the workflow.
