@@ -5,6 +5,9 @@
 #   docker compose -f oci://ghcr.io/lorinmuehlebach/immich-raw-demo --profile culler up -d   # + culler and bursts
 #   docker compose -f oci://ghcr.io/lorinmuehlebach/immich-raw-demo --profile culler down -v # remove it all
 #
+# A demo started before it moved to Immich 4.0 has a database that Postgres 19 can't open: remove
+# it with `down -v` first (the next start uploads the photos again).
+#
 # On Windows with Docker Desktop, oci:// currently fails: download this file and use
 # `-f compose.yml` instead (deploy/demo/README.md).
 #
@@ -14,13 +17,14 @@
 #   DEMO_BIND=0.0.0.0               127.0.0.1: only this computer
 #   DEMO_EMAIL / DEMO_PASSWORD      the login the first start creates
 #
-# Immich's version and its images are the same as in e2e/docker-compose.immich.yml; keep them in
-# step. Machine learning is left out.
+# Immich 4.0.1, with the images of its own docker-compose.yml, the same as the test Immich's 4.0
+# variant (e2e/docker-compose.immich.yml with e2e/docker-compose.immich4.yml); keep them in step.
+# Immich's security headers are on, as 4.0 has them by default. Machine learning is left out.
 name: immich-raw-demo
 
 services:
   immich-server:
-    image: ghcr.io/immich-app/immich-server:v3.4.0
+    image: ghcr.io/immich-app/immich-server:v4.0.1
     volumes:
       - library:/data
     environment:
@@ -37,13 +41,13 @@ services:
     restart: unless-stopped
 
   redis:
-    image: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+    image: docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7
     healthcheck:
       test: redis-cli ping | grep -q PONG || exit 1
     restart: unless-stopped
 
   database:
-    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_USER: postgres

@@ -10,6 +10,7 @@
 #
 # Postgres 19 can't open a 3.4 database volume: to upgrade a 3.4 stack's data in place, leave
 # this file's database image out (Immich 4.0 still accepts the Postgres 14 image). See e2e/README.md.
+# The try-it demo (deploy/demo/compose.yml) runs these images too: keep them in step.
 services:
   immich-server:
     image: ghcr.io/immich-app/immich-server:v4.0.1

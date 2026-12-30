@@ -6,7 +6,8 @@
 # default: the built editor in ../apps/editor/dist). See e2e/README.md.
 # Images and digests match Immich's official v3.4.0 docker-compose.yml. Machine learning is left out.
 # Immich 4.0 instead: add -f e2e/docker-compose.immich4.yml (see that file and e2e/README.md).
-# The try-it demo (deploy/demo/compose.yml) uses the same Immich services: keep them in step.
+# The try-it demo (deploy/demo/compose.yml) uses the same Immich services with the 4.0 images of
+# e2e/docker-compose.immich4.yml: keep them in step.
 # The culler (services/culler) starts only with a profile and an API key:
 #   CULLER_API_KEY=<key> docker compose -f e2e/docker-compose.immich.yml --profile culler up -d --build culler
 name: immich-raw-editor-e2e

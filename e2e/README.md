@@ -9,8 +9,8 @@ real deployment. The same stack on Immich 4.0.1 is a variant ([Immich 4.0](#immi
 
 Photos and the database live in Docker volumes, not in this folder. Don't put real photos in here.
 
-The try-it demo ([deploy/demo/](../deploy/demo/README.md)) is the same instance made from the
-published images, with its own eight photos ([deploy/demo/fetch-photos.mjs](../deploy/demo/fetch-photos.mjs))
+The try-it demo ([deploy/demo/](../deploy/demo/README.md)) is the same instance on Immich 4.0
+([Immich 4.0](#immich-40)) made from the published images, with its own eight photos ([deploy/demo/fetch-photos.mjs](../deploy/demo/fetch-photos.mjs))
 and the culler's bursts already uploaded. It has the same address
 and login, so the scripts here run against it too.
 
