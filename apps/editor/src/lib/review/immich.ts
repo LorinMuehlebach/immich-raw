@@ -4,7 +4,7 @@
 import { createStack, deleteAssets, deleteStack, getAllTags, removeAssetFromStack, restoreAssets, searchAssets, searchStacks, tagAssets, untagAssets, upsertTags, type AssetResponseDto, type StackResponseDto } from '@immich/sdk';
 import { mapLimit } from '../export/album-plan.ts';
 import { assetsById } from '../export/album.ts';
-import { applyRun, cullerStatus, lookupCullAll, makeBest, startRun, undoRun, waitForRun, type CullerStatus, type CullOptions, type CullRun, type RunEdits, type RunSettings } from '../immich/culler.ts';
+import { applyRun, cullerStatus, lookupCullAll, makeBest, startRun, undoRun, waitForRun, watchRun, type CullerStatus, type CullOptions, type CullRun, type RunEdits, type RunSettings } from '../immich/culler.ts';
 import { applyFlag, immichFlags, type FlagAction } from '../immich/shot-flags.ts';
 import { aiFromLookup, buildCaptures, captureTags, frameIdOf, reviewTags, stackEdits, type Capture, type Entry, type ReviewFile, type ReviewItem } from './review.ts';
 
@@ -180,9 +180,15 @@ export async function makeBestOf(groupId: string, c: Capture): Promise<void> {
 
 // ---- stacks: the culler's (it remembers every change for later runs), else Immich's own ----------
 
-/** Waits for a culler run; throws when it failed. */
+/** A culler run that was stopped (Stop, or its page closed) instead of finishing. */
+export class RunStoppedError extends Error {
+  name = 'RunStoppedError';
+}
+
+/** Waits for a culler run; throws when it failed or was stopped. */
 async function finish(runId: string, onProgress?: (r: CullRun) => void): Promise<CullRun> {
   const run = await waitForRun(runId, onProgress);
+  if (run.status === 'stopped') throw new RunStoppedError(run.error ?? 'Stopped');
   if (run.status !== 'done') throw new Error(run.error ?? 'The culler could not do it.');
   return run;
 }
@@ -194,7 +200,14 @@ async function finish(runId: string, onProgress?: (r: CullRun) => void): Promise
  * stacks changed by hand on top of it. saveCull() applies exactly this run.
  */
 export async function previewCull(ids: string[], options: CullOptions, force: boolean, edits: RunEdits, onProgress?: (r: CullRun) => void, settings?: RunSettings): Promise<CullRun> {
-  return finish(await startRun({ kind: 'assets', ids }, true, { options, settings, force, edits }), onProgress);
+  // Watched: if the page is closed, the culler stops the preview 30 s later.
+  const id = await startRun({ kind: 'assets', ids }, true, { options, settings, force, edits, watched: true });
+  const unwatch = watchRun(id);
+  try {
+    return await finish(id, onProgress);
+  } finally {
+    unwatch();
+  }
 }
 
 /**

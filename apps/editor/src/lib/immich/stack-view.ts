@@ -167,7 +167,7 @@ export async function deleteOthers(view: StackView, keepFrameId: string): Promis
   await deleteAssets({ assetBulkDeleteDto: { ids: trashIds } });
   try {
     const run = await waitForRun(await recullGroup(view.groupId));
-    if (run.status === 'failed') return { trashed: trashIds, warning: `The culler couldn't update the stack: ${run.error ?? 'unknown error'}` };
+    if (run.status !== 'done') return { trashed: trashIds, warning: `The culler couldn't update the stack: ${run.error ?? 'unknown error'}` };
   } catch (e) {
     return { trashed: trashIds, warning: `The culler couldn't update the stack: ${e instanceof Error ? e.message : String(e)}` };
   }

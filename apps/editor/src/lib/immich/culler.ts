@@ -193,7 +193,8 @@ export interface CullRun {
   /** Also stacks the shots whose stack the user took apart. */
   force?: boolean;
   edits?: RunEdits | null;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  /** stopped: asked to stop (Stop), or its page was closed while it was watched. */
+  status: 'queued' | 'running' | 'done' | 'failed' | 'stopped';
   phase: string | null;
   done: number;
   total: number;
@@ -459,11 +460,14 @@ export interface RunExtras {
   release?: boolean;
   /** With release: also forget what the culler measured of them, so the next run measures again. */
   forget?: boolean;
+  /** The page keeps asking about the run (watchRun); the culler stops it 30 s after the page is gone. */
+  watched?: boolean;
 }
 
-export async function startRun(scope: RunScope, dryRun: boolean, { options, settings, force, edits, release, forget }: RunExtras = {}): Promise<string> {
+export async function startRun(scope: RunScope, dryRun: boolean, { options, settings, force, edits, release, forget, watched }: RunExtras = {}): Promise<string> {
   const body: Record<string, unknown> = { scope, dryRun };
   if (release) body.release = true;
+  if (watched) body.watched = true;
   if (forget) body.forget = true;
   if (options || settings) body.options = mergeSettings(options ? runOptions(options) : {}, settings);
   if (force) body.force = true;
@@ -472,6 +476,30 @@ export async function startRun(scope: RunScope, dryRun: boolean, { options, sett
 }
 export const applyRun = async (id: string): Promise<string> => runId(await call('POST', `/runs/${encodeURIComponent(id)}/apply`));
 export const undoRun = async (id: string): Promise<string> => runId(await call('POST', `/runs/${encodeURIComponent(id)}/undo`));
+/** Stops a queued or running run (not while it saves to Immich); waitForRun then ends with status stopped. */
+export const stopRun = async (id: string): Promise<void> => {
+  await call('POST', `/runs/${encodeURIComponent(id)}/stop`);
+};
+
+/** How often the page tells the culler it still watches a run (the culler gives up after 30 s). */
+const WATCH_MS = 10_000;
+
+/**
+ * Keeps telling the culler this page watches the run (started with `watched`), from a worker:
+ * a background tab's own timers may fire only once a minute. Returns the function that ends it.
+ */
+export function watchRun(id: string): () => void {
+  let worker: Worker | null = null;
+  try {
+    const url = new URL(`${BASE}/runs/${encodeURIComponent(id)}`, location.href).href;
+    const headers = { Accept: 'application/json', ...authHeaders() };
+    worker = new Worker(new URL('./run-watch.worker.ts', import.meta.url), { type: 'module' });
+    worker.postMessage({ url, headers, everyMs: WATCH_MS });
+  } catch {
+    worker = null; // no workers: waitForRun's polling still counts while the tab is in front
+  }
+  return () => worker?.terminate();
+}
 export const makeBest = async (groupId: string, assetId: string): Promise<string> =>
   runId(await call('POST', `/groups/${encodeURIComponent(groupId)}/best`, { assetId }));
 /** Sorts the group again, e.g. after photos of it were trashed (a group of one is taken apart). */
@@ -531,7 +559,7 @@ export async function waitForRun(id: string, onProgress?: (run: CullRun) => void
     if (!run) throw new CullerError(502, 'the culler service is not reachable');
     if (run.partial) since = run.partial.next;
     onProgress?.(run);
-    if (run.status === 'done' || run.status === 'failed') return run;
+    if (run.status === 'done' || run.status === 'failed' || run.status === 'stopped') return run;
     await sleep(intervalMs);
   }
 }

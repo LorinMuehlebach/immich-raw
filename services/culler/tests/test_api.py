@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -55,7 +56,7 @@ def client(tmp_path):
 def wait(c: TestClient, run_id: str) -> dict:
     for _ in range(200):
         r = c.get(f"{BASE}/runs/{run_id}", cookies=OWNER).json()
-        if r["status"] in ("done", "failed"):
+        if r["status"] in ("done", "failed", "stopped"):
             return r
         time.sleep(0.05)
     raise AssertionError("run did not finish")
@@ -294,3 +295,91 @@ def test_removing_the_auto_cull_data_also_forgets_the_measurements(client):
     # The next run measures them from scratch and stacks them as before.
     again = wait(client, post({"scope": day, "dryRun": True}).json()["runId"])
     assert again["summary"]["groups"] == 2
+
+
+DAY = {"kind": "day", "date": "2024-05-01"}
+
+
+def blocked_run(service: Service) -> tuple[str, threading.Event]:
+    """A run that holds the worker (inside its `before`) until the event is set."""
+    go, started = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        started.set()
+        assert go.wait(10)
+
+    rid = service.submit_run(DAY, True, None, "ui", before=hold)
+    assert started.wait(10)
+    return rid, go
+
+
+def test_stop_ends_a_queued_run_at_once_and_a_running_one_at_its_next_step(client):
+    first, go = blocked_run(client.service)
+    second = client.post(f"{BASE}/runs", json={"scope": DAY}, cookies=OWNER, headers=WRITE).json()["runId"]
+    assert client.post(f"{BASE}/runs/{second}/stop", cookies=OWNER).status_code == 403  # needs the editor header
+    assert client.post(f"{BASE}/runs/{second}/stop", cookies=OWNER, headers=WRITE).status_code == 202
+    queued = client.get(f"{BASE}/runs/{second}", cookies=OWNER).json()
+    assert queued["status"] == "stopped" and queued["error"] == "Stopped"
+
+    assert client.post(f"{BASE}/runs/{first}/stop", cookies=OWNER, headers=WRITE).status_code == 202
+    go.set()
+    running = wait(client, first)
+    assert running["status"] == "stopped" and running["report"] is None
+    # Ended runs can't be stopped; the worker goes on with the next run.
+    assert client.post(f"{BASE}/runs/{first}/stop", cookies=OWNER, headers=WRITE).status_code == 409
+    third = client.post(f"{BASE}/runs", json={"scope": DAY}, cookies=OWNER, headers=WRITE).json()["runId"]
+    assert wait(client, third)["status"] == "done"
+
+
+def test_a_watched_run_stops_when_nobody_asks_about_it(client):
+    now = [0.0]
+    client.service.clock = lambda: now[0]
+    first, go = blocked_run(client.service)
+    body = {"scope": DAY, "watched": True}
+    waiting = client.post(f"{BASE}/runs", json=body, cookies=OWNER, headers=WRITE).json()["runId"]
+    asked = client.post(f"{BASE}/runs", json=body, cookies=OWNER, headers=WRITE).json()["runId"]
+    unwatched = client.post(f"{BASE}/runs", json={"scope": DAY}, cookies=OWNER, headers=WRITE).json()["runId"]
+    now[0] = 20
+    client.get(f"{BASE}/runs/{asked}", cookies=OWNER)  # its page is still open
+    now[0] = 31
+    client.service.reap()
+    assert client.get(f"{BASE}/runs/{waiting}", cookies=OWNER).json()["status"] == "stopped"
+    assert client.get(f"{BASE}/runs/{asked}", cookies=OWNER).json()["status"] == "queued"
+    go.set()
+    assert wait(client, first)["status"] == "done"
+    done = wait(client, asked)  # wait() keeps asking, so it runs to the end
+    assert done["status"] == "done"
+    assert wait(client, unwatched)["status"] == "done"
+    assert "closed" in client.get(f"{BASE}/runs/{waiting}", cookies=OWNER).json()["error"]
+
+
+def test_a_watched_run_stops_mid_way_when_its_page_is_gone(client):
+    now = [0.0]
+    client.service.clock = lambda: now[0]
+    go, started = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        started.set()
+        assert go.wait(10)
+
+    rid = client.service.submit_run(DAY, True, None, "ui", before=hold, watched=True)
+    assert started.wait(10)
+    now[0] = 31  # nobody asked since it started
+    go.set()
+    for _ in range(200):
+        run = client.service.store.run(rid)
+        if run["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert run["status"] == "stopped" and "closed" in run["error"]
+
+
+def test_a_run_saving_to_immich_cannot_be_stopped(client):
+    from culler.runner import RunError
+
+    rid, go = blocked_run(client.service)
+    client.service._check_stop(rid, "applying")
+    with pytest.raises(RunError, match="saving to Immich"):
+        client.service.stop_run(rid)
+    go.set()
+    assert wait(client, rid)["status"] == "done"

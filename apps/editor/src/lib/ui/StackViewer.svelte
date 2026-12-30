@@ -87,7 +87,7 @@
     actionError = null;
     try {
       const run = await waitForRun(await makeBest(view.groupId, f.pickId));
-      if (run.status === 'failed') actionError = run.error ?? "Couldn't change the preferred shot";
+      if (run.status !== 'done') actionError = run.error ?? "Couldn't change the preferred shot";
       await load(f.pickId);
       onPicked?.();
     } catch (e) {
