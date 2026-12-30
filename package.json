@@ -17,6 +17,7 @@
   "scripts": {
     "dev": "node scripts/fetch-rawnind.mjs --optional && npm run build -w @immich-raw/inject && npm run dev -w @immich-raw/editor",
     "build": "node scripts/fetch-rawnind.mjs && npm run build -w @immich-raw/inject && npm run build -w @immich-raw/editor",
+    "build:standalone": "node scripts/fetch-rawnind.mjs && npm run build:standalone -w @immich-raw/editor",
     "test": "vitest run",
     "check": "cd apps/editor && svelte-check --tsconfig ./tsconfig.json && cd ../.. && tsc -p tsconfig.json --noEmit && tsc -p services/editor-mcp/tsconfig.json && node services/editor-mcp/src/main.ts --help > /dev/null"
   },

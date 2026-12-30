@@ -17,6 +17,11 @@ The [try-it demo](../deploy/demo/README.md) is the same instance from the publis
 photos already uploaded; `deploy/demo/compose.build.yml` builds it from a checkout instead.
 
 - `npm test`: unit tests (vitest); `npm run check`: type checks.
+- `npm run build:standalone`: the editor without Immich as a static site, in
+  `apps/editor/dist-standalone/` ([docs/standalone.md](standalone.md)); `IMMICH_RAW_BASE` sets the
+  path it is served under (default `/immich-raw/`). `npm run dev` has it at
+  http://localhost:5173/immich-raw/?local. [pages.yml](../.github/workflows/pages.yml) publishes it
+  to GitHub Pages on every merge into `main`.
 - `node e2e/probe-versions.mjs`: renders the recipes every edit version saved
   (`packages/recipe/src/fixtures/versions/`) with the current WebGL2 pipeline in headless Chromium
   and compares them with that version's golden pixels. Run it after any change to rendering; see

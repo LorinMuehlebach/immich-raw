@@ -315,6 +315,64 @@ export async function readExtraMeta(bytes: Uint8Array): Promise<Pick<SensorData,
   }
 }
 
+/** What a RAW says about itself without decoding its image (readRawInfo). */
+export interface RawFileInfo {
+  make: string;
+  model: string;
+  lens: string;
+  iso: number;
+  /** Seconds. */
+  shutter: number;
+  aperture: number;
+  focalLength: number;
+  /** The camera's clock at the shot, read as UTC (LibRaw knows no time zone); null when unknown. */
+  takenAt: string | null;
+  /** The photo's size as it shows, turned upright. */
+  width: number;
+  height: number;
+  /** LibRaw flip: 0 none, 3 = 180°, 5 = 90° counter-clockwise, 6 = 90° clockwise. */
+  flip: number;
+  /** The camera's own picture in the file (JPEG bytes, or 8-bit RGB for a bitmap), if it has one. */
+  thumbnail: { format: 'jpeg' | 'bitmap'; data: Uint8Array; width: number; height: number } | null;
+}
+
+/** EXIF-like facts and the embedded preview of a RAW, without decoding its image. */
+export async function readRawInfo(bytes: Uint8Array): Promise<RawFileInfo> {
+  const raw = await takeLibRaw();
+  try {
+    await raw.open(bytes.slice(), { ...BASE_SETTINGS, halfSize: true } as never);
+    const m = (await raw.metadata(true)) as unknown as FullMeta & { timestamp?: Date | number };
+    let thumb: Awaited<ReturnType<LibRawType['thumbnailData']>> | undefined;
+    try {
+      thumb = await raw.thumbnailData();
+    } catch {
+      thumb = undefined;
+    }
+    const { width, height } = sensorSize(m);
+    const turned = ((m.flip ?? 0) & 4) !== 0;
+    // LibRaw makes a time_t of the camera's clock with the C library's mktime, which in the
+    // browser uses the browser's time zone: the Date's local fields are the camera's clock.
+    const t = m.timestamp instanceof Date ? m.timestamp : typeof m.timestamp === 'number' && m.timestamp > 0 ? new Date(m.timestamp * 1000) : null;
+    const takenAt = t && Number.isFinite(t.getTime()) && t.getTime() > 0 ? new Date(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate(), t.getHours(), t.getMinutes(), t.getSeconds())).toISOString() : null;
+    return {
+      make: m.camera_make ?? '',
+      model: m.camera_model ?? '',
+      lens: m.lens?.Lens || m.lens?.makernotes?.Lens || '',
+      iso: m.iso_speed ?? 0,
+      shutter: m.shutter ?? 0,
+      aperture: m.aperture ?? 0,
+      focalLength: m.focal_len ?? 0,
+      takenAt,
+      width: turned ? height : width,
+      height: turned ? width : height,
+      flip: m.flip ?? 0,
+      thumbnail: thumb && thumb.data?.length && (thumb.format === 'jpeg' || thumb.format === 'bitmap') ? { format: thumb.format, data: thumb.data, width: thumb.width, height: thumb.height } : null,
+    };
+  } finally {
+    raw.dispose();
+  }
+}
+
 /**
  * Best-quality demosaic for a lossy DNG of an X-Trans file (3-pass Markesteijn): the result
  * is kept for good, so it's worth the extra time. Same normalisation as full(). (Bayer

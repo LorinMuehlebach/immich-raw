@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:standalone": "vite build --mode standalone --outDir dist-standalone"
   },
   "dependencies": {
     "@immich-raw/ai": "*",

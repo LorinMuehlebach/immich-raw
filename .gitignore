@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-standalone/
 .vite/
 *.log
 # Sample RAW files are downloaded outside the repo (see spikes/README.md)

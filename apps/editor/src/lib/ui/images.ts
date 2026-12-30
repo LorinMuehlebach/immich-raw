@@ -1,7 +1,7 @@
 // Immich's previews in <img>. With the session cookie a plain src works. With an API key <img>
-// can't send the header, so each image is fetched once as a blob; the object URLs live until
-// dispose() (when the window or page that shows them goes away).
-import { apiUrl, authHeaders, hasApiKey } from '../immich/api.ts';
+// can't send the header (and standalone the page answers the API itself), so each image is fetched
+// once as a blob; the object URLs live until dispose() (when the window or page that shows them goes away).
+import { apiUrl, authHeaders, imagesByFetch } from '../immich/api.ts';
 
 export const previewUrl = (id: string) => apiUrl(`/assets/${id}/thumbnail?size=preview`);
 export const thumbUrl = (id: string) => apiUrl(`/assets/${id}/thumbnail?size=thumbnail`);
@@ -26,7 +26,7 @@ export function imageLoader() {
     let wanted = url;
     const show = (u: string) => {
       wanted = u;
-      if (!hasApiKey()) {
+      if (!imagesByFetch()) {
         node.src = u;
         return;
       }
@@ -40,7 +40,7 @@ export function imageLoader() {
 
   /** Loads an image ahead, so it shows at once later. */
   function preload(url: string) {
-    if (hasApiKey()) void blobUrl(url);
+    if (imagesByFetch()) void blobUrl(url);
     else new Image().src = url;
   }
 
