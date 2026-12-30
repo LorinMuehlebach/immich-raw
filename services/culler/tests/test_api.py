@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import time
+import tomllib
+from pathlib import Path
 
 import httpx
 import pytest
@@ -61,6 +63,11 @@ def wait(c: TestClient, run_id: str) -> dict:
 
 def test_health_needs_no_login(client):
     assert client.get(f"{BASE}/health").json()["ok"] is True
+
+
+def test_health_reports_the_cullers_own_version(client):
+    pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    assert client.get(f"{BASE}/health").json()["version"] == pyproject["project"]["version"]
 
 
 def test_login_is_required_and_must_be_the_owner(client):

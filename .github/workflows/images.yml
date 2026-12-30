@@ -6,7 +6,9 @@ name: Images
 #   ghcr.io/<owner>/immich-raw-demo-seed  the try-it demo's photos and seed (deploy/demo), amd64 + arm64
 #   ghcr.io/<owner>/immich-raw-demo     the try-it demo's compose file (an OCI artifact for
 #                                       `docker compose -f oci://…`)
-# A push to main publishes :latest and :main-<commit>; a tag like v1.2.3 publishes :1.2.3 and :1.2.
+# A push to main publishes :latest and :main-<commit>; a tag like v0.2.3 publishes :0.2.3 and :0.2.
+# The culler has its own version (services/culler/pyproject.toml): on a release tag its image gets
+# that version instead of the release's (.github/scripts/check-culler-version.sh keeps it honest).
 
 on:
   push:
@@ -53,6 +55,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The culler's own version, for its release tags.
+      - id: culler
+        run: echo "version=$(sed -n 's/^version = "\(.*\)"$/\1/p' services/culler/pyproject.toml | head -n 1)" >> "$GITHUB_OUTPUT"
+
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -60,8 +66,10 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,prefix=main-,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},enable=${{ matrix.name != 'immich-raw-culler' }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ matrix.name != 'immich-raw-culler' }}
+            type=semver,pattern={{version}},value=${{ steps.culler.outputs.version }},enable=${{ matrix.name == 'immich-raw-culler' && startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.culler.outputs.version }},enable=${{ matrix.name == 'immich-raw-culler' && startsWith(github.ref, 'refs/tags/v') }}
 
       - uses: docker/build-push-action@v6
         with:
@@ -79,7 +87,7 @@ jobs:
 
   # The try-it demo's compose file (deploy/demo/compose.yml), after its images, so that
   # `docker compose -f oci://ghcr.io/<owner>/immich-raw-demo up -d` finds them. On a tag it points
-  # at that version's images instead of :latest.
+  # at that version's images instead of :latest (the culler at its own version).
   demo-compose:
     needs: images
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
@@ -105,6 +113,8 @@ jobs:
           sed -i "s#ghcr.io/lorinmuehlebach/#ghcr.io/${OWNER}/#g" "$file"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
+            culler=$(sed -n 's/^version = "\(.*\)"$/\1/p' services/culler/pyproject.toml | head -n 1)
+            sed -i "s#\(ghcr.io/${OWNER}/immich-raw-culler\):latest#\1:${culler}#g" "$file"
             sed -i "s#\(ghcr.io/${OWNER}/immich-raw[a-z-]*\):latest#\1:${version}#g" "$file"
             tags="$version ${version%.*}"
           else
