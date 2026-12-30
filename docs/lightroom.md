@@ -100,7 +100,15 @@ look a little different.
   amount (Whites much faster than linearly), are fitted to Lightroom exports of three X-T30 photos by
   searching the constants in `tone-windows.ts`: a dark DR400 scene (single sliders at 20, 50 and 80,
   and a combined edit), a daylight DR100 portrait (one combined edit) and a second portrait
-  (Highlights, Whites, Blacks and Contrast at -40, -20, +20 and +40, Shadows at -40 and +40, and a neutral export to measure against). The search compares how far each slider shifts the lightness at each lightness with what
+  (Highlights, Whites, Blacks and Contrast at -40, -20, +20 and +40, Shadows at -40 and +40, and a neutral export to measure against).
+  Past ±50 Whites and Blacks grow linearly: ±100 is twice ±50. Up to ±50 is where Lightroom was
+  measured on every photo, and on the portraits its Whites and Blacks grow about linearly. Before,
+  the curve fitted to the dark scene's ±80 kept accelerating, and ±100 was about seven times ±50:
+  Whites -100 turned a white sky grey and Blacks +100 washed the whole picture out. Edits saved
+  earlier with Whites or Blacks past ±50 are converted when they are opened: the slider moves to the
+  value that looks the same (Blacks -55 becomes -71). Past about ±60 that would need more than ±100,
+  so those edits get ±100 and look gentler now. Presets are converted the same way, except Lightroom
+  presets. The search compares how far each slider shifts the lightness at each lightness with what
   Lightroom's export shows; the mean colour difference is dominated by fine detail (0.02 whatever the
   slider does), so it barely moved. Fitting the dark scene alone had made the windows too wide for a
   bright photo: Highlights -66, Shadows +45, Whites -56, Blacks -42 on the first portrait was 0.080

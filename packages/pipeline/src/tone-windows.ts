@@ -32,7 +32,16 @@ export const TONE_WINDOWS = {
    * from the point they follow: Shadows between `start` and `end` above the black point, Highlights
    * from `width` below the white point to `lead` above it, Whites the same, Blacks from `lead` below
    * the black point (negative: above) to `width` above it.
+   *
+   * Past ±`knee` (±50) the amount stops accelerating: it grows linearly, on the line from 0 through
+   * its value at the knee (where that is gentler than the power curve), so ±100 is twice ±50. Up to
+   * ±50 is where Lightroom was measured on every photo, and on the portraits its Whites and Blacks
+   * grow about linearly. Only the dark scene's ±80 exports lie beyond; the power curve fitted to them
+   * moved Whites and Blacks at ±100 by over 7 stops, which on a bright photo turned the sky grey
+   * (Whites -100) or washed the whole picture out (Blacks +100). Shadows and Highlights already slow
+   * down (exponent below 1), so the knee doesn't change them.
    */
+  knee: 0.5,
   shadows: { gain: 0.9, exponent: 0.46, start: 0.73, end: 5.2 },
   highlights: { gain: 1.03, exponent: 0.84, width: 4.23, lead: 1.43 },
   whites: { gain: 2.6, exponent: 3.37, width: 4.38, lead: 2.76 },
@@ -82,7 +91,20 @@ const smooth = (a: number, b: number, x: number) => {
 
 /** How far a slider (-1..1) moves a tone at full weight, in stops (the shader does the same). */
 export function toneStops(amount: number, w: { gain: number; exponent: number }): number {
-  return Math.sign(amount) * 0.5 * (Math.abs(amount) / 0.5) ** w.exponent * w.gain;
+  const curve = (a: number) => 0.5 * (a / 0.5) ** w.exponent * w.gain;
+  const a = Math.abs(amount);
+  const k = TONE_WINDOWS.knee;
+  return Math.sign(amount) * (a <= k ? curve(a) : Math.min(curve(a), (curve(k) * a) / k));
+}
+
+/** The slider amount (any size, sign of `stops`) that moves a tone at full weight by `stops`: toneStops() backwards. */
+export function toneAmount(stops: number, w: { gain: number; exponent: number }): number {
+  const s = Math.abs(stops);
+  const k = TONE_WINDOWS.knee;
+  const atKnee = toneStops(k, w);
+  const curve = 0.5 * (s / (0.5 * w.gain)) ** (1 / w.exponent);
+  // Past the knee the amount is the larger of the two inverses (toneStops takes the smaller curve).
+  return Math.sign(stops) * (s <= atKnee ? curve : Math.max(curve, (s / atKnee) * k));
 }
 
 type Stage = 'shadows' | 'highlights' | 'whites' | 'blacks';
@@ -131,7 +153,7 @@ export function bentAnchors(anchors: ToneAnchors, exposure: number, hdr: number)
   return { black: hdrCurve(anchors.black + exposure, hdr), white: hdrCurve(anchors.white + exposure, hdr) };
 }
 
-/** The windows above as the shader's uniforms (toneBase() in shaders.ts): gain and exponent of the four sliders, then each window. */
+/** The windows above as the shader's uniforms (toneBase() in shaders.ts): gain and exponent of the four sliders, then each window (the knee is a constant in the shader). */
 export function toneWindowUniforms(w: typeof TONE_WINDOWS = TONE_WINDOWS) {
   return {
     uToneGain: [w.shadows.gain, w.highlights.gain, w.whites.gain, w.blacks.gain],
