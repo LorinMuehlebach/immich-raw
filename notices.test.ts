@@ -43,6 +43,16 @@ describe('third-party notices', () => {
     expect(files.filter((f) => !notices.includes(`licenses/${f}`))).toEqual([]);
   });
 
+  it('list the AI Denoise model the image ships, at the release the build fetches', () => {
+    const script = read('scripts/fetch-rawnind.mjs');
+    const release = /const RELEASE = '([^']+)'/.exec(script)?.[1];
+    expect(release).toBeTruthy();
+    const shipped = notices.slice(notices.indexOf('## Shipped with the editor'), notices.indexOf('## AI models'));
+    expect(shipped).toContain('RawNIND');
+    expect(shipped).toContain(`releases/tag/${release}`);
+    expect(shipped).toContain('licenses/GPL-3.0.txt');
+  });
+
   it('carry the notices the DNG patent licence and the IJG licence require', () => {
     expect(notices).toContain('This product includes DNG technology under license by Adobe.');
     expect(notices).toContain('This software is based in part on the work of the Independent JPEG Group.');

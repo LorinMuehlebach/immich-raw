@@ -237,6 +237,11 @@ export interface DetailParams {
   nrColor: number;
   nrColorDetail: number;
   nrColorSmoothness: number;
+  /**
+   * AI Denoise, 0..100: how much of the photo denoised by RawNIND (before every edit, computed in
+   * the browser) replaces the decode. 0 = off.
+   */
+  aiDenoise: number;
 }
 
 /** Lightroom's post-crop vignette styles (crs:PostCropVignetteStyle 1, 2, 3). */

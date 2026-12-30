@@ -468,6 +468,15 @@ them (64 of context; SCUNet as the editor: 256 tiles, 16 of context):
   model does, and also works on any `LinearImage`.
 - **Hosting:** GitHub release assets have no CORS headers, so the editor can't download from
   darktable-ai. The two graphs would need a mirror, as the other models have on Hugging Face.
+- **Adopted (2026-12-30):** the linear model is AI Denoise in the Detail panel
+  ([editing.md](editing.md#ai-denoise), `packages/ai/src/denoise/rawnind.ts`), on the full decode,
+  because it covers X-Trans and needs no change to the decode. SCUNet's AI Denoise in the AI Upscale
+  panel is gone. The model ships in the image instead of a mirror: `scripts/fetch-rawnind.mjs`
+  fetches darktable-ai's release-5.6.0 archive at build time (pinned by SHA-256). One fixed gain (-3.2e-10) brings the output back within 2 % from mid-grey up, but
+  drifts by 5 to 11 % in the deepest shadows (flat tiles at 0.05 to 0.2 % of white), so each tile's
+  result is pulled back to the input's local mean (the difference blurred over about 16 px). On a
+  synthetic high-ISO gradient that keeps every band's mean within 0.1 % and cuts the noise 2.5 times
+  (1.8 s a tile on 4 WASM threads in Node).
 - **Caveats:** the noise model is plain Poisson-Gaussian, which suits SCUNet's synthetic
   training. The binned truth is sharper per pixel than a real sensor, which is hard on any
   demosaic. Only one clean scene and one real photo were tested.

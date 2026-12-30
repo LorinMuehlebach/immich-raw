@@ -9,6 +9,8 @@ import { Renderer, SRGB8, cameraInfo, type OutputColor, type Pixels } from '@imm
 import type { Recipe } from '@immich-raw/recipe';
 import type { AssetResponseDto } from '@immich/sdk';
 import { prepareAiMasks } from '../ai.svelte.ts';
+import { denoisedSources, denoiseKey } from '../ai-denoise.ts';
+import { denoisePhoto } from '../ai-denoise-run.ts';
 import { prepareSpotFills } from '../state/spot-fills.svelte.ts';
 import { fujiLooks } from '../fuji-looks.svelte.ts';
 import { creativeLuts } from '../luts.svelte.ts';
@@ -18,8 +20,8 @@ import { openImageSession, type PreviewFallback } from '../image-open.ts';
 import { dngLensFor, lensQueryFor, loadLensDb, pickLensProfile } from '../lens-profile.ts';
 import { oneAtATime } from './parallel.ts';
 
-/** 'queued': decoded, waiting for another photo to finish rendering. */
-export type RawStep = 'download' | 'decode' | 'queued' | 'render';
+/** 'denoise': AI Denoise (kept from before, or computed now). 'queued': waiting for another photo to finish rendering. */
+export type RawStep = 'download' | 'decode' | 'denoise' | 'queued' | 'render';
 
 export class RawRenderer {
   private renderer: Renderer | null = null;
@@ -62,16 +64,27 @@ export class RawRenderer {
     const defaults = () => photoDefaults({ make: session.meta.make, sim, looksReady: !!looks, developed: !isRaw }).recipe;
     const recipe = typeof saved === 'function' ? saved(defaults()) : (saved ?? defaults());
     const dngLens = dngLensFor(asset.originalFileName, bytes, camera);
-    const full = await session.full();
+    const decoded = await session.full();
     session.close();
+    // AI Denoise: the photo's kept result, or computed now (the same as the editor's).
+    let full = decoded;
+    // The preview source decides the photo's black and white point: with AI Denoise, its half too.
+    let half = session.half;
+    const amount = recipe.detail.aiDenoise;
+    if (amount > 0) {
+      onStep('denoise', 0);
+      const key = denoiseKey(`${asset.id}:${asset.checksum}`, session.decoder, decoded.width, decoded.height);
+      const den = await denoisePhoto(key, decoded, session.meta.rgbCam, (p) => p.kind === 'work' && onStep('denoise', p.done / p.total)).promise;
+      ({ full, half } = denoisedSources(decoded, den, amount));
+    }
 
     const query = lensQueryFor(session.meta, asset.exifInfo, camera);
     const { profile } = pickLensProfile(await loadLensDb(), query, dngLens, recipe.lens.lensId);
-    const ca = recipe.lens.removeCA ? estimateLateralCA(full, { fullWidth: camera.fullWidth }).correction : null;
+    const ca = recipe.lens.removeCA ? estimateLateralCA(decoded, { fullWidth: camera.fullWidth }).correction : null;
     onStep('queued');
     return this.gpu(async () => {
       const r = (this.renderer ??= new Renderer(document.createElement('canvas')));
-      r.setSource(session.half, camera);
+      r.setSource(half, camera);
       r.setProfileLooks(looks ?? {});
       r.setCreativeLuts(luts);
       r.setLens({ profile, ca });
