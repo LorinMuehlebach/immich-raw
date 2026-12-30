@@ -51,3 +51,16 @@ of a docs screenshot, and the noisy and denoised PNGs
 ```sh
 node spikes/denoise/run.mjs /tmp/dn 3200 256
 ```
+
+## raw-denoise
+
+RawNIND UtNet2 (darktable's raw denoiser: Bayer mosaic and linear Rec.2020 models) in the browser,
+next to SCUNet: PSNR/SSIM on noise added to a clean RAW mosaic (written as a DNG, decoded by our
+LibRaw), a real high-ISO crop, side-by-side PNGs and timings on WASM or WebGPU
+([results](../docs/spike-results.md#ai-denoise-on-the-raw-rawnind-2026-12-11)). The models dir
+holds `model_bayer.onnx` and `model_linear.onnx` (unzipped from darktable-ai's
+`rawdenoise-nind.dtmodel`) and SCUNet's `scunet_color_real_psnr.onnx(.data)`.
+
+```sh
+FX=0.35 FY=0.55 node spikes/raw-denoise/run.mjs <models-dir> /tmp/rdn --synthetic <clean ISO 100 RAW> --real <high-ISO RAW> --webgpu
+```

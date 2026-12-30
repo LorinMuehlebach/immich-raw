@@ -409,6 +409,69 @@ linear light (about ISO 3200 one stop under), in 256 px tiles with a 16 px overl
 - The model is trained on display-referred (sRGB) photos, so it fits best on a rendered image
   (like AI Upscale), less naturally on the linear RAW data before the develop settings.
 
+### AI Denoise on the RAW: RawNIND (2026-12-11)
+
+`spikes/raw-denoise/run.mjs` runs darktable's raw denoiser in the browser: RawNIND UtNet2
+(Brummer & De Vleeschouwer; GPL-3.0, which fits our AGPL-3.0), from darktable-ai's
+`rawdenoise-nind.dtmodel` (release-5.6.0). It has two 31 MB fp32 ONNX graphs with a static
+512 x 512 input:
+- **Bayer:** the black-subtracted mosaic, not white balanced, packed RGGB at half size. It gives
+  camera RGB at full size, so it denoises and demosaics in one pass.
+- **Linear:** linear Rec.2020 in and out. darktable uses it for X-Trans; here it runs on our AHD
+  decode.
+
+Both give their result at an arbitrary gain, which is matched to the input's mean. darktable's
+demo compares the packed mean (R + 2G + B) / 4 with the output's (R + G + B) / 3. That makes
+the result a few percent too bright, so the spike weights the output 1:2:1. After that, and the
+editor's `mul / max(mul)` white balance, the output is a `LinearImage` like `RawSession.full()`'s,
+off by 0.5 % or less in each channel against the AHD decode.
+
+Two tests, both against the current AI Denoise (SCUNet on the rendered image):
+- **Measured:** the clean ISO 100 mosaic of a Nikon Z 6II beach photo (the lighthouse) becomes a
+  half-size RGB "truth", one pixel per 2x2 quad. It is mosaicked again with shot and read noise
+  (50 000 e⁻ at saturation at ISO 100, 3 e⁻ read noise) and written as a DNG with the camera's
+  matrix, then decoded by our LibRaw (AHD).
+- **Real:** a Sony A7R crop at ISO 5000 (Play Raw "venice-dawn").
+
+Measured on Linux with headless Chromium, 4 WASM threads, and WebGPU on an AMD RDNA 3 GPU
+(Vulkan). WASM and WebGPU give the same scores.
+
+PSNR (sRGB) / SSIM (luma) against the truth, 1024 x 768:
+
+| ISO (e⁻ at white) | AHD, no NR | AHD + SCUNet | RawNIND Bayer | RawNIND linear |
+|---|---|---|---|---|
+| 3200 (1563) | 28.5 / 0.753 | **33.4 / 0.936** | 31.6 / 0.900 | 31.4 / 0.897 |
+| 12800 (391) | 22.1 / 0.419 | **32.1 / 0.905** | 31.0 / 0.881 | 30.8 / 0.881 |
+| 51200 (98) | 14.9 / 0.121 | **28.7 / 0.849** | 28.2 / 0.840 | 27.7 / 0.824 |
+
+Time per tile, and estimated for a whole 24 MP photo (6000 x 4000), with tiles as the spike cuts
+them (64 of context; SCUNet as the editor: 256 tiles, 16 of context):
+
+| Model | Tile | WASM | WebGPU | 24 MP, WASM | 24 MP, WebGPU |
+|---|---|---|---|---|---|
+| RawNIND Bayer | 512² packed = 1024² sensor px | 1.39 s | 0.28 s | 48 tiles: ~1.1 min | **~13 s** (+5 s first start) |
+| RawNIND linear | 512² | 2.33 s | 0.12 s | 176 tiles: ~7 min | ~21 s |
+| SCUNet | 256² | 2.55 s | 1.98 s | 486 tiles: ~21 min | ~16 min |
+
+- **Quality:** SCUNet scores 0.5 to 2 dB higher and looks cleaner. It keeps thin straight edges
+  (roof seams, the flagpole, lettering) sharper, but makes flat areas waxy: the lighthouse's
+  brick texture is gone. RawNIND keeps more texture but is visibly softer: roof seams fade, there
+  are slight colour fringes on the flagpole, and blotchy colour mottle stays on the real ISO 5000
+  wall. Its result is not shifted (best PSNR at 0, 0 offset), and colour is within 1 to 5 % per
+  channel. darktable ships the faster "half-res" Bayer checkpoint; the sharper "preupsample" one
+  is only on Google Drive and was not tried.
+- **Speed:** RawNIND Bayer is about 70x faster than SCUNet on WebGPU, and about 20x faster on the
+  CPU. A whole photo takes seconds on a GPU and about a minute without one. SCUNet barely gains
+  from WebGPU here.
+- **Where it fits:** the Bayer output replaces `full()`'s demosaic. Every edit then runs on the
+  denoised base, which can be cached like the full decode. It does not cover X-Trans; the linear
+  model does, and also works on any `LinearImage`.
+- **Hosting:** GitHub release assets have no CORS headers, so the editor can't download from
+  darktable-ai. The two graphs would need a mirror, as the other models have on Hugging Face.
+- **Caveats:** the noise model is plain Poisson-Gaussian, which suits SCUNet's synthetic
+  training. The binned truth is sharper per pixel than a real sensor, which is hard on any
+  demosaic. Only one clean scene and one real photo were tested.
+
 ### AI Upscale: model choice (2026-11-12)
 
 Two permissive super-resolution models with ONNX exports were compared:
