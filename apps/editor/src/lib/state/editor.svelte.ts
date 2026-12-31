@@ -15,7 +15,7 @@ import {
   type AssetResponseDto,
   type UserAdminResponseDto,
 } from '@immich/sdk';
-import { RawSession, prewarmDecoder, readFujiCamera, readFujiFilmSim, setLibRawUrl, startMeasure, type HeicFailure, type FujiFilmSim, type FujiSetting, type FujiTagValue, type LinearImage, type PhotoSession, type RawMeta } from '@immich-raw/decoder';
+import { RawSession, prewarmDecoder, readFujiCamera, readFujiFilmSim, startMeasure, type HeicFailure, type FujiFilmSim, type FujiSetting, type FujiTagValue, type LinearImage, type PhotoSession, type RawMeta } from '@immich-raw/decoder';
 import { isRawFilename } from '@immich-raw/inject/raw';
 import { estimateLateralCA, findCamera, lensDisplayName, searchLenses, type LensCorrection, type LensQuery, type LensfunDb } from '@immich-raw/lens';
 import { dngLensFor, lensQueryFor, loadLensDb, pickLensProfile } from '../lens-profile.ts';
@@ -164,6 +164,7 @@ import { captureDate } from '../export/metadata.ts';
 import { finishExport, outputColor, type ExportFile } from '../export/output.ts';
 import { parseContext } from '../immich/context.ts';
 import { newId } from '../id.ts';
+import { useDecoderFiles } from '../decoder-files.ts';
 import { APP_NAME, STANDALONE, libraryUrl, localEditorUrl } from '../standalone/mode.ts';
 import { saveEditLocally } from '../standalone/save-local.ts';
 import { clampZoom, panBy, viewScale, visibleRect, zoomAnchored, zoomTo, type Frame, type ZoomState } from './zoom.ts';
@@ -711,7 +712,7 @@ export class Editor {
     const assetId = this.readUrl();
     this.hasClipboard = !!storageGet(CLIPBOARD_KEY);
     this.hasPrevious = !!storageGet(PREVIOUS_KEY);
-    setLibRawUrl(`${import.meta.env.BASE_URL}libraw/index.js`);
+    useDecoderFiles();
     initApi();
 
     try {

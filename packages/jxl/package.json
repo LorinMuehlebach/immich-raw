@@ -1,0 +1,19 @@
+{
+  "name": "@immich-raw/jxl",
+  "private": true,
+  "type": "module",
+  "license": "BSD-3-Clause",
+  "exports": {
+    ".": {
+      "types": "./lib/decode.d.ts",
+      "default": "./lib/decode.js"
+    },
+    "./jxl.js": {
+      "types": "./lib/jxl.d.ts",
+      "default": "./lib/jxl.js"
+    }
+  },
+  "scripts": {
+    "build:jxl": "docker build -f build/Dockerfile --output type=local,dest=build/out build && cp build/out/jxl.js build/out/jxl.wasm lib/ && rm -r build/out"
+  }
+}

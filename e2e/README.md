@@ -147,6 +147,10 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   and JSON, checks the photo list, the filmstrip, stars and reject, saving a draft on the way out
   and an export, and that no request reaches Immich's API. `--site <url>` runs it on a built site
   (`npm run build:standalone`, served as GitHub Pages would) instead of the dev server.
+- JPEG XL DNGs: `node e2e/probe-jxl-dng.mjs [out-dir]` opens the DNG 1.7 fixtures of
+  `packages/dng/src/fixtures/jxl` (a lossless mosaic with interleaved rows and columns, lossless
+  linear RGB in strips, lossy linear RGB) in the standalone editor, without Immich, through the
+  JPEG XL worker and LibRaw: their sizes, and the lossy one's grey stays grey and its red red.
 - Tone Curve: `node e2e/probe-tone-curve.mjs [screenshot.png]` sets Point Curve › Strong Contrast and
   Refine Saturation in the standalone editor on a synthetic DNG of strong colours, without Immich:
   Lightroom's points, less colour at Refine Saturation 0 with the same brightness, no setting at

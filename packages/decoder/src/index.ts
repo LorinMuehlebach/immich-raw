@@ -6,3 +6,4 @@ export { IMAGE_DECODER, ImageSession, exposureSeconds, imageMeta, imageMetaInSpa
 export { HEIF_DECODER, HEIF_DEVICE_DECODER, LIBHEIF_CDN_URL, LIBHEIF_SHA256, LIBHEIF_VERSION, UnsupportedHeifError, heicSettings, isHeic, readHeifInfo, setHeicSettings, type HeicFailure, type HeicMode, type HeicSettings, type HeifImage } from './heif.ts';
 export { DECODER, RawSession, decodeBest, decodeFull, halve, prewarmDecoder, readExtraMeta, readRawInfo, readSensor, setLibRawUrl, type RawFileInfo } from './libraw.ts';
 export { startMeasure } from './timing.ts';
+export { decodeJxlInWorker, isJxlDng, librawBytes, setJxlUrl } from './jxl.ts';

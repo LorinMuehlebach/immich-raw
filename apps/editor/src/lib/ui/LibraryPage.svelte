@@ -2,8 +2,8 @@
   // The standalone editor's first page (?local, standalone/mode.ts): the photos kept in this
   // browser, and Add photos (or a drop) to add RAWs and photos from this device. A photo opens in
   // the editor; its saved edit shows here once the editor has drawn it.
+  import { useDecoderFiles } from '../decoder-files.ts';
   import type { AssetResponseDto } from '@immich/sdk';
-  import { setLibRawUrl } from '@immich-raw/decoder';
   import { onMount } from 'svelte';
   import { savedShows } from '../drafts/draft-store.ts';
   import { captureTime, shotSettings } from '../immich/context.ts';
@@ -58,7 +58,7 @@
   onMount(() => {
     document.title = `Photos · ${APP_NAME}`;
     // Adding a RAW reads it with LibRaw, from where this site serves it (not always /immich-raw/).
-    setLibRawUrl(`${import.meta.env.BASE_URL}libraw/index.js`);
+    useDecoderFiles();
     refresh()
       .then(() => {
         status = 'ready';

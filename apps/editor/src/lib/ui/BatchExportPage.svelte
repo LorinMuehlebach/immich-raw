@@ -1,7 +1,7 @@
 <script lang="ts">
   // The page Immich's "Export with immich-raw" button opens (?export=<key>): renders the photos
   // selected in Immich with one of the export presets, in this tab.
-  import { setLibRawUrl } from '@immich-raw/decoder';
+  import { useDecoderFiles } from '../decoder-files.ts';
   import type { SelectionHandoff } from '@immich-raw/inject/handoff';
   import { onMount } from 'svelte';
   import { readHandoff } from '../handoff.ts';
@@ -17,7 +17,7 @@
 
   onMount(async () => {
     document.title = 'Export · immich-raw';
-    setLibRawUrl(`${import.meta.env.BASE_URL}libraw/index.js`);
+    useDecoderFiles();
     initApi();
     handoff = readHandoff(new URLSearchParams(location.search).get('export') ?? '');
     try {

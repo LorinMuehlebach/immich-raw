@@ -4,6 +4,7 @@
 import type LibRawType from '@immich-raw/libraw';
 import { camXyzFromRgbCam, hasCamXyz } from './color.ts';
 import { highlightModeEv } from './highlight.ts';
+import { isJxlDng, librawBytes } from './jxl.ts';
 import { startMeasure } from './timing.ts';
 import type { DecoderInfo, LinearImage, PhotoSession, RawMeta, SensorData } from './types.ts';
 
@@ -187,8 +188,10 @@ async function decode(bytes: Uint8Array, settings: Record<string, unknown>, with
   try {
     // open() transfers (detaches) the buffer it gets, so always hand it a copy. It also waits
     // for the worker's WebAssembly, unless the instance was started early.
+    // A JPEG XL DNG is rewritten for LibRaw first (jxl.ts).
+    const input = await librawBytes(bytes);
     let done = startMeasure(`${label} open`);
-    await raw.open(bytes.slice(), settings as never);
+    await raw.open(input.slice(), settings as never);
     done();
     let meta: RawWasmMeta | undefined;
     if (withMeta) {
@@ -235,7 +238,7 @@ function extraMeta(m: FullMeta, width: number, height: number): Pick<SensorData,
 export async function readSensor(bytes: Uint8Array): Promise<SensorData> {
   const raw = await takeLibRaw();
   try {
-    await raw.open(bytes.slice(), { ...BASE_SETTINGS, noInterpolation: true, noAutoScale: true } as never);
+    await raw.open((await librawBytes(bytes)).slice(), { ...BASE_SETTINGS, noInterpolation: true, noAutoScale: true } as never);
     const m = (await raw.metadata(true)) as unknown as FullMeta;
     // imageData() must come first: after rawImageData() it returns an empty image.
     const img = await raw.imageData();
@@ -302,11 +305,34 @@ export async function readSensor(bytes: Uint8Array): Promise<SensorData> {
   }
 }
 
+/**
+ * A LibRaw instance with the file open for its metadata (and embedded preview). A JPEG XL DNG is
+ * tried as it is first, which needs no decode; only if LibRaw refuses it is it rewritten.
+ */
+async function openForMeta(bytes: Uint8Array): Promise<LibRawType> {
+  const settings = { ...BASE_SETTINGS, halfSize: true } as never;
+  let raw = await takeLibRaw();
+  try {
+    await raw.open(bytes.slice(), settings);
+    return raw;
+  } catch (e) {
+    raw.dispose();
+    if (!isJxlDng(bytes)) throw e;
+  }
+  raw = await takeLibRaw();
+  try {
+    await raw.open((await librawBytes(bytes)).slice(), settings);
+    return raw;
+  } catch (e) {
+    raw.dispose();
+    throw e;
+  }
+}
+
 /** Default crop, lens make and body serial without decoding the image. */
 export async function readExtraMeta(bytes: Uint8Array): Promise<Pick<SensorData, 'defaultCrop' | 'lensMake' | 'bodySerial'>> {
-  const raw = await takeLibRaw();
+  const raw = await openForMeta(bytes);
   try {
-    await raw.open(bytes.slice(), { ...BASE_SETTINGS, halfSize: true } as never);
     const m = (await raw.metadata(true)) as unknown as FullMeta;
     const { width, height } = sensorSize(m);
     return extraMeta(m, width, height);
@@ -338,9 +364,8 @@ export interface RawFileInfo {
 
 /** EXIF-like facts and the embedded preview of a RAW, without decoding its image. */
 export async function readRawInfo(bytes: Uint8Array): Promise<RawFileInfo> {
-  const raw = await takeLibRaw();
+  const raw = await openForMeta(bytes);
   try {
-    await raw.open(bytes.slice(), { ...BASE_SETTINGS, halfSize: true } as never);
     const m = (await raw.metadata(true)) as unknown as FullMeta & { timestamp?: Date | number };
     let thumb: Awaited<ReturnType<LibRawType['thumbnailData']>> | undefined;
     try {

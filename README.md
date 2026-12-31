@@ -115,6 +115,8 @@ Each feature has a guide with screenshots.
   KML, TCX), with the camera's time zone and clock taken into account.
 - **[HDR](docs/hdr.md):** merge an exposure bracket into one HDR DNG, aligned and deghosted, stacked
   in front of the bracket; or bring out the range of a single RAW.
+- **[JPEG XL DNGs](docs/editing.md#dngs-compressed-with-jpeg-xl)** from recent Samsung and Apple phones
+  (DNG 1.7) open like any other DNG, decoded in the browser.
 - **[Convert to DNG](docs/dng.md):** replace a RAW with a lossless or a much smaller lossy DNG.
 - **[Phones and tablets](docs/mobile.md):** a touch layout. With Immich installed as an app from the
   browser, the editor opens in its window too.
