@@ -1,6 +1,8 @@
 // Takes the screenshots of the guides in docs/ (docs/images/<section>/<name>.jpg) on a test Immich
 // with the demo's eight RAWs (deploy/demo/fetch-photos.mjs): the try-it demo (deploy/demo).
-// Usage: node e2e/screenshots.mjs [section ...]      (default: all sections)
+// Usage: node e2e/screenshots.mjs [section ...] [--only name,...]      (default: all sections)
+//   --only: write just these screenshots of the sections (e.g. --only tone-curve); the rest of each
+//   section still runs, as later pictures may build on it.
 //   sections: getting-started editing upright heal masks polygon workflow scopes copies export upscale dng stacking cull mobile readme standalone
 //   standalone needs no Immich: it starts the editor's dev server and adds the demo's files from
 //   DEMO_PHOTOS_DIR (the folder deploy/demo/fetch-photos.mjs wrote).
@@ -49,7 +51,10 @@ const SECTIONS = {
   readme,
   standalone,
 };
-const chosen = process.argv.slice(2);
+const args = process.argv.slice(2);
+const onlyAt = args.indexOf('--only');
+const only = onlyAt >= 0 ? new Set((args[onlyAt + 1] ?? '').split(',').filter(Boolean)) : null;
+const chosen = onlyAt < 0 ? args : args.filter((_, i) => i !== onlyAt && i !== onlyAt + 1);
 for (const s of chosen) if (!SECTIONS[s]) throw new Error(`unknown section "${s}"; the sections are: ${Object.keys(SECTIONS).join(' ')}`);
 
 const errors = [];
@@ -482,8 +487,10 @@ async function exporting() {
   const [exportPage] = await Promise.all([ctx.waitForEvent('page'), button.click({ modifiers: ['Shift'] })]);
   await exportPage.locator('.summary b').first().waitFor({ timeout: 60000 });
   await exportPage.waitForTimeout(1000);
-  await exportPage.screenshot({ path: imagePath('export', 'selected-page'), type: 'jpeg', quality: 85 });
-  console.log(`wrote ${imagePath('export', 'selected-page')}`);
+  if (!only || only.has('selected-page')) {
+    await exportPage.screenshot({ path: imagePath('export', 'selected-page'), type: 'jpeg', quality: 85 });
+    console.log(`wrote ${imagePath('export', 'selected-page')}`);
+  }
   await exportPage.close();
 }
 
@@ -924,6 +931,7 @@ function imagePath(section, name) {
 
 /** Screenshot of the page, or of `target` (a locator); no hover or focus tooltips in it. */
 async function shot(section, name, target, { keepMouse = false, clip } = {}) {
+  if (only && !only.has(name)) return;
   if (!keepMouse) await page.mouse.move(800, 2);
   await blur();
   await page.waitForTimeout(300);
