@@ -136,6 +136,10 @@
   .refine {
     margin-top: 8px;
   }
+  /* "Refine Saturation" is longer than the other sliders' names. */
+  .refine :global(.row) {
+    grid-template-columns: 118px 1fr 52px;
+  }
   .hint {
     color: var(--text-dim);
     font-size: 11px;
