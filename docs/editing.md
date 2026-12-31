@@ -177,6 +177,11 @@ with a shallow depth of field:
 R opens the crop tool: aspect presets (X swaps the orientation), the angle, and rotating by 90°
 (Ctrl+[ and Ctrl+]). Enter or R closes it.
 
+**Enter a ratio…** at the end of the Aspect list keeps the crop to a ratio of your own, such as
+65 × 24 for a panorama or 2.39 × 1 for a cinema frame. Type both sides and press Enter (or
+**Apply**); Escape closes the fields. The long side can be up to 20 times the short one. X swaps it
+like a preset. The ratio you typed last stays in the list, in every photo, in this browser.
+
 ![The crop tool with a square crop and a slight angle](images/editing/crop.jpg)
 
 ## Spot removal

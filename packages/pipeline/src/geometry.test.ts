@@ -10,6 +10,7 @@ import {
   invertAffine,
   isTransformActive,
   maxViewRect,
+  withAspect,
   orientAffine,
   quarterTurnsFromFlip,
   transformInverse,
@@ -105,6 +106,25 @@ describe('crop view', () => {
     expect(aspectRatioFor({ aspect: '4:5', portrait: false }, 6000, 4000)).toBeCloseTo(1.25);
     expect(aspectRatioFor({ aspect: '4:5', portrait: true }, 6000, 4000)).toBeCloseTo(0.8);
     expect(aspectRatioFor({ aspect: 'free', portrait: false }, 6000, 4000)).toBeNull();
+  });
+
+  it('keeps the aspect when turning a long crop that is then longer than the photo', () => {
+    // A 65:24 box across a 3:2 photo, turned to 24:65: the same area would be taller than the photo.
+    const wide = maxViewRect(65 / 24, 0, 6000, 4000);
+    for (const aspect of [24 / 65, 9 / 16]) {
+      const r = withAspect(wide, aspect, 0, 6000, 4000);
+      expect((r.w * 6000) / (r.h * 4000)).toBeCloseTo(aspect, 3);
+      expect(r.h).toBeLessThanOrEqual(1 + 1e-9);
+    }
+  });
+
+  it('computes a custom ratio, long side first however it was typed', () => {
+    expect(aspectRatioFor({ aspect: '65:24', portrait: false }, 6000, 4000)).toBeCloseTo(65 / 24);
+    expect(aspectRatioFor({ aspect: '24:65', portrait: false }, 6000, 4000)).toBeCloseTo(65 / 24);
+    expect(aspectRatioFor({ aspect: '2.39:1', portrait: true }, 6000, 4000)).toBeCloseTo(1 / 2.39);
+    // The crop box follows it.
+    const r = maxViewRect(aspectRatioFor({ aspect: '65:24', portrait: false }, 6000, 4000), 0, 6000, 4000);
+    expect((r.w * 6000) / (r.h * 4000)).toBeCloseTo(65 / 24, 3);
   });
 
   it('inverts the crop/rotate mapping exactly', () => {
