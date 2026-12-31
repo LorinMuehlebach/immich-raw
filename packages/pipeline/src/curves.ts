@@ -82,6 +82,36 @@ export function isCurveNeutral(c: ToneCurveParams): boolean {
   return isParametricNeutral(c.parametric) && Object.values(c.point).every(isLinearCurve);
 }
 
+/**
+ * The curve texture: two rows of `size`. Row 0 is the whole curve per channel (buildCurveLut);
+ * row 1 holds its parts for Refine Saturation below 100 (buildCurveParts).
+ */
+export function buildCurveTexture(c: ToneCurveParams, size = LUT_SIZE): Float32Array {
+  const out = new Float32Array(size * 8);
+  out.set(buildCurveLut(c, size), 0);
+  out.set(buildCurveParts(c, size), size * 4);
+  return out;
+}
+
+/**
+ * The curve's parts: R, G and B the channel curves alone, A the master curve (with the
+ * parametric one), each monotone. Refine Saturation applies the master curve to brightness and
+ * then the channel curves; see the tone shader's curveRgb.
+ */
+export function buildCurveParts(c: ToneCurveParams, size = LUT_SIZE): Float32Array {
+  const param = parametricCurve(c.parametric);
+  const master = pointCurve(c.point.master);
+  const ch = [pointCurve(c.point.red), pointCurve(c.point.green), pointCurve(c.point.blue)];
+  const lut = new Float32Array(size * 4);
+  const prev = [0, 0, 0, 0];
+  for (let i = 0; i < size; i++) {
+    const x = i / (size - 1);
+    const v = [ch[0]!(x), ch[1]!(x), ch[2]!(x), master(param(x))];
+    for (let k = 0; k < 4; k++) lut[i * 4 + k] = prev[k] = Math.max(prev[k]!, v[k]!);
+  }
+  return lut;
+}
+
 /** RGBA float LUT (A unused), monotone per channel. */
 export function buildCurveLut(c: ToneCurveParams, size = LUT_SIZE): Float32Array {
   const param = parametricCurve(c.parametric);

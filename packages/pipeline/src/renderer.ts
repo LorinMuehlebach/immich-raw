@@ -6,7 +6,7 @@ import { BrushRasterizer, packBrushAtlas, packMaskAtlas, type MaskMap } from './
 import { cubeTexels, hueSatTexels, type CubeLut, profileExposureEv, profileUniforms, profileWhitePoint, resolveProfile, toGlMat3, type ProfileLook, type ProfileLooks, type ProfileRender } from './color/index.ts';
 import { OUTPUT_SPACE_INFO, SRGB8, type OutputColor } from './color/output-spaces.ts';
 import type { Pixels } from './export/pixels.ts';
-import { buildCurveLut, isCurveNeutral, LUT_SIZE } from './curves.ts';
+import { buildCurveTexture, isCurveNeutral, LUT_SIZE } from './curves.ts';
 import { estimateDehaze } from './dehaze.ts';
 import { Denoiser, effectsUniforms, nrPlan } from './effects.ts';
 import { applyAffine, cropViewFrame, editFrame, invertAffine, type Affine, type FrameInfo } from './geometry.ts';
@@ -1038,7 +1038,7 @@ export class Renderer {
     const gl = this.gl;
     if (!this.lutTex) this.lutTex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.lutTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, LUT_SIZE, 1, 0, gl.RGBA, gl.FLOAT, buildCurveLut(recipe.toneCurve));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, LUT_SIZE, 2, 0, gl.RGBA, gl.FLOAT, buildCurveTexture(recipe.toneCurve));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1143,6 +1143,8 @@ export class Renderer {
         uUserLutAmount: userLutAmount,
         uUseBlurL: useBlurL ? 1 : 0,
         uCurve: lut ? 1 : 0,
+        // 1: the curve per channel (row 0 alone), as before Refine Saturation.
+        uCurveRefine: (recipe.toneCurve.refineSaturation ?? 100) / 100,
         uDetailBands: [b.clarity / 100, b.texture / 100],
         uOverlayColor: [0.95, 0.15, 0.2],
       },

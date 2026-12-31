@@ -129,6 +129,10 @@ export class IndexedDbPresetStorage implements PresetStorage {
 export function sanitizePatch(patch: unknown): SettingsPatch {
   if (!patch || typeof patch !== 'object') return {};
   const out = applyPatch({} as Recipe, patch as SettingsPatch) as unknown as SettingsPatch;
+  // Refine Saturation 100 stays in the preset: applying it sets a photo at another value back.
+  const curve = (patch as SettingsPatch).toneCurve as { refineSaturation?: unknown } | undefined;
+  const outCurve = out.toneCurve as { refineSaturation?: number } | undefined;
+  if (curve?.refineSaturation === 100 && outCurve) outCurve.refineSaturation = 100;
   // "No creative LUT" stays in the patch: applying it takes a photo's LUT off.
   if ((patch as SettingsPatch).lut === null) out.lut = null;
   if ((patch as SettingsPatch).lensBlur === null) out.lensBlur = null;

@@ -34,7 +34,7 @@ Lightroom, the Lightroom settings stay.
   - tone and presence;
   - the profile: Lightroom's names ("Adobe Vivid", "Camera CLASSIC CHROME") are recognised, and
     other profiles are replaced by the closest one, with a note.
-- **Tone Curve, Color Mixer and B&W, Color Grading, Calibration, Detail** (sharpening and noise
+- **Tone Curve** (with Refine Saturation), **Color Mixer and B&W, Color Grading, Calibration, Detail** (sharpening and noise
   reduction), **Lens Corrections, Transform, Effects** (vignette and grain) and the **crop**.
 - **Masks:** linear and radial gradients, brush, and colour and luminance ranges.
   - AI masks (Subject, Sky, Background, People and their parts, Landscape) are found again in the

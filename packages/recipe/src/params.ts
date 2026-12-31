@@ -182,6 +182,12 @@ export const EFFECTS_PARAMS = {
  */
 export const LUT_AMOUNT: ParamSpec = p('lut.amount', 'LUT Amount', 0, 100, 100, 1, 0, false);
 
+/**
+ * Tone Curve › Refine Saturation (toneCurve.refineSaturation, Camera Raw's). Not in ALL_PARAMS: it
+ * is absent at 100, so a fresh recipe (and every edit made before it) has none; see tidyToneCurve.
+ */
+export const CURVE_REFINE_SATURATION: ParamSpec = p('toneCurve.refineSaturation', 'Refine Saturation', 0, 100, 100, 1, 0, false);
+
 /** Lens Blur strength (recipe.lensBlur); not in ALL_PARAMS, as Lens Blur is optional. */
 export const LENS_BLUR_AMOUNT: ParamSpec = p('lensBlur.amount', 'Blur Amount', 0, 100, 50, 1, 0, false);
 export const LENS_BLUR_NEAR: ParamSpec = p('lensBlur.focus.0', 'Focus Near', 0, 100, 0, 0.5, 0, false);

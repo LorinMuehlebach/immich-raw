@@ -3,7 +3,7 @@
 import { normalizeSpots, type Spot } from './spots.ts';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { normalizeMasks, type Mask } from './masks.ts';
-import { ALL_PARAMS, LENS_BLUR_AMOUNT, LUT_AMOUNT, PARAMS, clampParam, getPath, setPath, type Band, type Wheel } from './params.ts';
+import { ALL_PARAMS, CURVE_REFINE_SATURATION, LENS_BLUR_AMOUNT, LUT_AMOUNT, PARAMS, clampParam, getPath, setPath, type Band, type Wheel } from './params.ts';
 import { profileIdOf, type ProfileId } from './profiles.ts';
 
 export const RECIPE_SCHEMA = 1;
@@ -141,12 +141,56 @@ export interface ToneCurveParams {
     highlightSplit: number;
   };
   point: Record<CurveChannel, CurvePoint[]>;
+  /**
+   * Refine Saturation (Camera Raw's), 0..100: how much of the colour shift the master curve
+   * brings is kept. 100 applies the master curve to each channel, as every edit did before this
+   * setting; lower blends toward the master curve applied to brightness alone, which keeps hue and
+   * saturation. Absent at 100 (tidyToneCurve), so older edits keep their hash.
+   */
+  refineSaturation?: number;
 }
 
 export const LINEAR_CURVE: CurvePoint[] = [
   [0, 0],
   [255, 255],
 ];
+
+/** Lightroom's point curves (ToneCurveName2012): Linear, Medium Contrast, Strong Contrast. */
+export const CURVE_PRESETS = {
+  Linear: LINEAR_CURVE,
+  'Medium Contrast': [
+    [0, 0],
+    [32, 22],
+    [64, 56],
+    [128, 128],
+    [192, 196],
+    [255, 255],
+  ],
+  'Strong Contrast': [
+    [0, 0],
+    [32, 16],
+    [64, 50],
+    [128, 128],
+    [192, 202],
+    [255, 255],
+  ],
+} as const satisfies Record<string, readonly CurvePoint[]>;
+export type CurvePresetName = keyof typeof CURVE_PRESETS;
+
+/** Which of Lightroom's point curves `points` is, or null for a curve of its own. */
+export function curvePresetName(points: readonly CurvePoint[]): CurvePresetName | null {
+  const same = (a: readonly CurvePoint[]) => a.length === points.length && a.every(([x, y], i) => points[i]![0] === x && points[i]![1] === y);
+  return (Object.keys(CURVE_PRESETS) as CurvePresetName[]).find((n) => same(CURVE_PRESETS[n])) ?? null;
+}
+
+/** Refine Saturation as the recipe keeps it: clamped and whole, and absent at 100. */
+export function tidyToneCurve(c: ToneCurveParams): void {
+  if (!('refineSaturation' in c)) return;
+  const v = c.refineSaturation;
+  const r = typeof v === 'number' && Number.isFinite(v) ? clampParam(CURVE_REFINE_SATURATION, v) : 100;
+  if (r === 100) delete c.refineSaturation;
+  else c.refineSaturation = r;
+}
 
 /** Color Mixer (HSL): per hue band, -100..100. */
 export interface ColorMixerParams {
@@ -516,6 +560,8 @@ export function normalizeRecipe(input: unknown): Recipe {
 
   const point = isObject(src.toneCurve) && isObject(src.toneCurve.point) ? src.toneCurve.point : {};
   for (const ch of CURVE_CHANNELS) r.toneCurve.point[ch] = normalizeCurve(point[ch]);
+  if (isObject(src.toneCurve) && typeof src.toneCurve.refineSaturation === 'number') r.toneCurve.refineSaturation = src.toneCurve.refineSaturation;
+  tidyToneCurve(r.toneCurve);
 
   if (isObject(src.decoder)) {
     const d = src.decoder;

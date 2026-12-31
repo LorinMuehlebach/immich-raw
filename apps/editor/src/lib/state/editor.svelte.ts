@@ -99,6 +99,9 @@ import {
   getPath,
   normalizeRecipe,
   pickGroups,
+  tidyToneCurve,
+  CURVE_PRESETS,
+  type CurvePresetName,
   recipeHash,
   setPath,
   type AspectId,
@@ -1785,6 +1788,8 @@ export class Editor {
   }
 
   private changed(commit: boolean, label?: string): void {
+    // Refine Saturation 100 (set, pasted or from a preset) is no setting at all: as saved.
+    tidyToneCurve(this.recipe.toneCurve);
     if (label) this.pendingLabel = label;
     if (commit) this.commit();
     this.requestRender();
@@ -1809,7 +1814,8 @@ export class Editor {
     if ((spec === PARAMS.temp || spec === PARAMS.tint) && this.recipe.wb.mode === 'asShot' && this.camera) {
       return spec === PARAMS.temp ? this.camera.asShot.temp : this.camera.asShot.tint;
     }
-    return getPath(this.recipe, spec.path) as number;
+    // An optional setting that isn't there is at its default (Refine Saturation).
+    return (getPath(this.recipe, spec.path) as number | undefined) ?? spec.default;
   }
 
   setParam(spec: ParamSpec, value: number, commit = false): void {
@@ -2111,6 +2117,13 @@ export class Editor {
     if (this.readOnlyGuard()) return;
     this.recipe.toneCurve.point[channel] = points.map((p) => [Math.round(p[0]), Math.round(p[1])] as CurvePoint);
     this.changed(commit, channel === 'master' ? 'Tone Curve' : `Tone Curve: ${channel[0]!.toUpperCase()}${channel.slice(1)}`);
+  }
+
+  /** One of Lightroom's point curves (Linear, Medium Contrast, Strong Contrast) as the master curve. */
+  setCurvePreset(name: CurvePresetName): void {
+    if (this.readOnlyGuard()) return;
+    this.recipe.toneCurve.point.master = CURVE_PRESETS[name].map(([x, y]) => [x, y] as CurvePoint);
+    this.changed(true, `Tone Curve: ${name}`);
   }
 
   resetToneCurve(): void {

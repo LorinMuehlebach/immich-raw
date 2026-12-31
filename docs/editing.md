@@ -73,6 +73,12 @@ library, and the last one goes on the photo; ✕ removes the chosen LUT from the
 
 Parametric and point curves, RGB and per channel.
 
+- **Point Curve** (under the RGB curve) sets Lightroom's curves: **Linear**, **Medium Contrast** or
+  **Strong Contrast**. A curve you change shows as Custom.
+- **Refine Saturation** (0–100, at the bottom of the panel): a contrast curve on RGB makes colours
+  more saturated, as in Lightroom. 100 keeps that; lower takes the extra colour back out and keeps
+  the brightness the curve gives. The Red, Green and Blue curves still work per colour.
+
 ![An S-curve on the point curve](images/editing/tone-curve.jpg)
 
 ## Color Mixer

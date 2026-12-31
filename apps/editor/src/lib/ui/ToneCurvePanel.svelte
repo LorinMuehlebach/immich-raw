@@ -1,6 +1,6 @@
 <script lang="ts">
   import { parametricCurve, pointCurve } from '@immich-raw/pipeline';
-  import { CURVE_CHANNELS, PARAMS, type CurveChannel, type ParamSpec } from '@immich-raw/recipe';
+  import { CURVE_CHANNELS, CURVE_PRESETS, CURVE_REFINE_SATURATION, PARAMS, curvePresetName, type CurveChannel, type CurvePresetName, type ParamSpec } from '@immich-raw/recipe';
   import { editor } from '../state/editor.svelte.ts';
   import CurveEditor from './CurveEditor.svelte';
   import Section from './Section.svelte';
@@ -34,6 +34,9 @@
   });
 
   const set = (spec: ParamSpec) => (v: number) => editor.setParam(spec, v);
+  // Lightroom's named point curves; a curve of its own shows as Custom.
+  const PRESET_NAMES = Object.keys(CURVE_PRESETS) as CurvePresetName[];
+  const preset = $derived(curvePresetName(tc.point.master) ?? 'Custom');
 </script>
 
 <Section title="Tone Curve" open={false}>
@@ -75,8 +78,20 @@
       {/each}
     </div>
   {:else}
+    {#if channel === 'master'}
+      <label class="line" title="Lightroom's point curves; a curve you change becomes Custom">
+        <span class="lbl">Point Curve</span>
+        <select value={preset} onchange={(e) => editor.setCurvePreset(e.currentTarget.value as CurvePresetName)} disabled={editor.readOnly}>
+          {#each PRESET_NAMES as name (name)}<option value={name}>{name}</option>{/each}
+          {#if preset === 'Custom'}<option value="Custom" disabled>Custom</option>{/if}
+        </select>
+      </label>
+    {/if}
     <p class="hint">Click the curve to add a point, drag to move it, double-click to remove it.</p>
   {/if}
+  <div class="refine" title="How much the RGB curve changes colour as well as brightness: 100 changes each colour channel (more saturated with a contrast curve), lower keeps hue and saturation">
+    <Slider spec={CURVE_REFINE_SATURATION} value={editor.value(CURVE_REFINE_SATURATION)} onchange={set(CURVE_REFINE_SATURATION)} oncommit={() => editor.commit()} onreset={() => editor.resetParam(CURVE_REFINE_SATURATION)} disabled={editor.readOnly} />
+  </div>
 </Section>
 
 <style>
@@ -105,6 +120,25 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     margin: 8px 0 2px;
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .line .lbl {
+    width: 88px;
+  }
+  .line select {
+    flex: 1;
+  }
+  .refine {
+    margin-top: 8px;
+  }
+  /* "Refine Saturation" is longer than the other sliders' names. */
+  .refine :global(.row) {
+    grid-template-columns: 118px 1fr 52px;
   }
   .hint {
     color: var(--text-dim);
