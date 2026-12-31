@@ -54,7 +54,7 @@ const SECTIONS = {
 const args = process.argv.slice(2);
 const onlyAt = args.indexOf('--only');
 const only = onlyAt >= 0 ? new Set((args[onlyAt + 1] ?? '').split(',').filter(Boolean)) : null;
-const chosen = args.filter((a, i) => a !== '--only' && i !== onlyAt + 1);
+const chosen = onlyAt < 0 ? args : args.filter((_, i) => i !== onlyAt && i !== onlyAt + 1);
 for (const s of chosen) if (!SECTIONS[s]) throw new Error(`unknown section "${s}"; the sections are: ${Object.keys(SECTIONS).join(' ')}`);
 
 const errors = [];
