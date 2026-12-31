@@ -39,10 +39,7 @@
   const preset = $derived(curvePresetName(tc.point.master) ?? 'Custom');
 </script>
 
-<Section title="Tone Curve" open={false}>
-  {#snippet actions()}
-    <button class="small" onclick={() => editor.resetToneCurve()} disabled={editor.readOnly}>Reset</button>
-  {/snippet}
+<Section title="Tone Curve" open={false} changed={editor.changedFrom(['toneCurve'])} onreset={() => editor.resetToneCurve()} disabled={editor.readOnly}>
   <div class="modes">
     <button class:active={mode === 'parametric'} onclick={() => (mode = 'parametric')}>Parametric</button>
     {#each CURVE_CHANNELS as ch (ch)}
@@ -144,9 +141,5 @@
     color: var(--text-dim);
     font-size: 11px;
     margin: 8px 0 0;
-  }
-  .small {
-    padding: 2px 8px;
-    font-size: 11px;
   }
 </style>

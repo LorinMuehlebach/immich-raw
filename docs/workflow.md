@@ -4,8 +4,11 @@ Tools around the edit: seeing it, going back, reusing it and moving between phot
 
 ## Histogram and scopes, clipping, before/after and zoom
 
-- **Histogram** at the top right, with the camera settings. J shows clipping in the photo (or
-  click the triangles); Alt-dragging a tone slider shows what it clips.
+- **Histogram** at the top right, with the camera settings. The triangles in its corners show
+  whether shadows (left) or highlights (right) clip, as in Lightroom: grey when nothing clips, the
+  colour of the channels that clip, white when all three do. J or a click on a triangle shows the
+  clipping in the photo; the triangles then look pressed. Alt-dragging a tone slider shows what it
+  clips.
 - **Scopes:** the buttons under the histogram switch it to
   - a **waveform**: the brightness of the photo from left to right, black at the bottom;
   - an **RGB parade**: the same for red, green and blue side by side;
@@ -180,7 +183,8 @@ editor offers to apply its settings, masks included.
 
 ## Keyboard shortcuts
 
-On a computer, the editor lists its shortcuts at the bottom of the right-hand panel.
+**?**, or the keyboard button at the top right, lists every shortcut, by what it does (on smaller
+screens: **Keyboard shortcuts** in the ⋮ menu). Esc or ? closes the list.
 
 Going to the editor and back to Immich uses Lightroom's keys:
 - **D** (Lightroom's Develop) in Immich's photo viewer opens the photo in the editor, like the
@@ -193,4 +197,4 @@ Going to the editor and back to Immich uses Lightroom's keys:
   selection).
 - With drafts, they ask first whether to save them.
 
-![The shortcut list](images/workflow/shortcuts.jpg)
+![The keyboard shortcuts](images/workflow/shortcuts.jpg)

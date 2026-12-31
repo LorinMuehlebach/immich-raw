@@ -12,10 +12,7 @@
   const drawing = $derived(editor.tool === 'upright');
 </script>
 
-<Section title="Transform" open={false}>
-  {#snippet actions()}
-    <button class="small" onclick={() => editor.resetTransform()} disabled={editor.readOnly}>Reset</button>
-  {/snippet}
+<Section title="Transform" open={false} changed={editor.changedFrom(['transform'])} onreset={() => editor.resetTransform()} disabled={editor.readOnly}>
   <div class="upright">
     <span class="lbl">Guided Upright</span>
     <button class:active={drawing} onclick={() => editor.setTool(drawing ? 'edit' : 'upright')} disabled={editor.readOnly || editor.status !== 'ready'} title="Draw guides along edges that should be vertical or horizontal (Shift+T)">

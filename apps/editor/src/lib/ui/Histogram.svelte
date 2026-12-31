@@ -8,13 +8,16 @@
   const W = 256;
   const H = 96;
 
+  // As Lightroom: a triangle's colour says which channels clip (grey: none, white: all three).
+  // The clipping overlay being on (J) shows as a pressed button around it, never as a colour.
   const clip = $derived.by(() => {
-    if (!histogram || !histogram.total) return { lo: false, hi: false };
+    if (!histogram || !histogram.total) return { lo: [false, false, false], hi: [false, false, false] };
     const lim = histogram.total * 0.0002;
-    const lo = histogram.r[0]! + histogram.g[0]! + histogram.b[0]! > lim * 3;
-    const hi = histogram.r[255]! > lim || histogram.g[255]! > lim || histogram.b[255]! > lim;
-    return { lo, hi };
+    const at = (bin: number) => [histogram.r[bin]! > lim, histogram.g[bin]! > lim, histogram.b[bin]! > lim];
+    return { lo: at(0), hi: at(255) };
   });
+  /** The clipped channels' colour, white when all three clip, grey when none. */
+  const colour = ([r, g, b]: boolean[]) => (!r && !g && !b ? '#4a4a4a' : `rgb(${r ? 255 : 70}, ${g ? 255 : 70}, ${b ? 255 : 70})`);
 
   $effect(() => {
     const h = histogram;
@@ -48,8 +51,21 @@
 
 <div class="hist">
   <canvas bind:this={canvas} width={W} height={H} aria-label="Histogram"></canvas>
-  <button class="tri lo" class:lit={clip.lo} class:on={clipping} title="Show shadow clipping (J)" aria-label="Show shadow clipping" onclick={onToggleClipping}></button>
-  <button class="tri hi" class:lit={clip.hi} class:on={clipping} title="Show highlight clipping (J)" aria-label="Show highlight clipping" onclick={onToggleClipping}></button>
+  {#each [['lo', 'shadow'], ['hi', 'highlight']] as [end, what] (end)}
+    {@const channels = end === 'lo' ? clip.lo : clip.hi}
+    <button
+      class="tri {end}"
+      class:on={clipping}
+      aria-pressed={clipping}
+      title="{clipping ? 'Hide' : 'Show'} clipping (J){channels.some(Boolean) ? `: ${what}s clip` : ''}"
+      aria-label="Show {what} clipping"
+      onclick={onToggleClipping}
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16">
+        <polygon points={end === 'lo' ? '1,1 13,1 1,13' : '15,1 3,1 15,13'} fill={colour(channels)} />
+      </svg>
+    </button>
+  {/each}
 </div>
 
 <style>
@@ -64,37 +80,25 @@
   .tri {
     position: absolute;
     top: 0;
-    width: 0;
-    height: 0;
-    padding: 0;
-    border: 7px solid transparent;
+    display: flex;
+    padding: 2px;
     background: none;
+    border: none;
     border-radius: 0;
+    line-height: 0;
   }
   .tri.lo {
     left: 0;
-    border-left-color: #555;
-    border-top-color: #555;
   }
   .tri.hi {
     right: 0;
-    border-right-color: #555;
-    border-top-color: #555;
   }
-  .tri.lo.lit {
-    border-left-color: #5a8cff;
-    border-top-color: #5a8cff;
+  .tri:hover {
+    background: rgba(255, 255, 255, 0.1);
   }
-  .tri.hi.lit {
-    border-right-color: #ff5a5a;
-    border-top-color: #ff5a5a;
-  }
-  .tri.on.lo {
-    border-left-color: #fff;
-    border-top-color: #fff;
-  }
-  .tri.on.hi {
-    border-right-color: #fff;
-    border-top-color: #fff;
+  .tri.on {
+    background: rgba(106, 165, 255, 0.3);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    border-radius: 3px;
   }
 </style>

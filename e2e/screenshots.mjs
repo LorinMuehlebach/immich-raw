@@ -438,9 +438,11 @@ async function workflow() {
   await settle();
   await shot('workflow', 'filmstrip');
 
-  const keys = page.locator('aside.side .keys');
-  await keys.scrollIntoViewIfNeeded();
+  await page.keyboard.press('?');
+  const keys = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await keys.waitFor();
   await shot('workflow', 'shortcuts', keys);
+  await page.keyboard.press('Escape');
 }
 
 async function exporting() {

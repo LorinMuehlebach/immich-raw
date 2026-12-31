@@ -48,6 +48,7 @@
   import LensPanel from './lib/ui/LensPanel.svelte';
   import TransformPanel from './lib/ui/TransformPanel.svelte';
   import CopyMenu from './lib/ui/CopyMenu.svelte';
+  import ShortcutsDialog from './lib/ui/ShortcutsDialog.svelte';
   import UpscaleOverlay from './lib/ui/UpscaleOverlay.svelte';
   import UprightOverlay from './lib/ui/UprightOverlay.svelte';
   import HealOverlay from './lib/ui/HealOverlay.svelte';
@@ -65,6 +66,8 @@
   let stageH = $state(600);
   let apiKey = $state('');
   let copyOpen = $state(false);
+  // Keyboard shortcuts (? or the header's keyboard button).
+  let shortcutsOpen = $state(false);
   let neighbours = $state<Neighbours>({ prev: null, next: null, prevStack: null, nextStack: null, nearby: [], order: [], stack: [] });
   // Compare (C): the photo shown next to the one being edited (not on narrow screens).
   let compareWith = $state<string | null>(null);
@@ -323,7 +326,12 @@
       menuOpen = false;
       return;
     }
-    if (isTyping(e.target) || copyOpen || syncFor || leaving || editor.dngDialog || editor.hdrDialog || editor.exportDialog || stackFor) return;
+    if (isTyping(e.target) || copyOpen || shortcutsOpen || syncFor || leaving || editor.dngDialog || editor.hdrDialog || editor.exportDialog || stackFor) return;
+    if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      shortcutsOpen = true;
+      return;
+    }
     if (e.key === 'Escape' && selection.length) {
       selection = [];
       return;
@@ -725,6 +733,7 @@
               <button role="menuitem" onclick={() => fromMenu(() => editor.openHdrDialog())} disabled={editor.status !== 'ready' || !!editor.saving}>Merge to HDR…</button>
               <button role="menuitem" onclick={() => fromMenu(() => editor.openDngDialog())} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving}>Convert to DNG…</button>
             {/if}
+            <button role="menuitem" onclick={() => fromMenu(() => (shortcutsOpen = true))}>Keyboard shortcuts</button>
             <a role="menuitem" href={MANUAL_URL} target="_blank" rel="noopener" onclick={() => (menuOpen = false)}>Manual</a>
             <a role="menuitem" href={LICENSES_URL} target="_blank" rel="noopener" onclick={() => (menuOpen = false)}>Licences and source code</a>
           </div>
@@ -744,6 +753,9 @@
       </button>
       <button class="primary" onclick={() => editor.save()} disabled={editor.status !== 'ready' || editor.readOnly || !!editor.saving || editor.saved} title={editor.standalone ? 'Save the edit in this browser (Ctrl+S); Export downloads the photo' : 'Save to Immich (Ctrl+S)'}>
         {editor.recipe.render || editor.standalone ? 'Save' : 'Save to Immich'}
+      </button>
+      <button class="about keys-button" onclick={() => (shortcutsOpen = true)} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7 14h10" /></svg>
       </button>
       <a class="about" href={MANUAL_URL} target="_blank" rel="noopener" title="Manual: a guide for every feature, on GitHub" aria-label="Manual">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.5" /></svg>
@@ -1043,43 +1055,15 @@
             <CalibrationPanel />
             <CameraPanel />
           {/if}
-          <div class="keys">
-            {#if editor.standalone}
-              <div><kbd>E</kbd> / <kbd>G</kbd> your photos</div>
-            {:else}
-              <div><kbd>G</kbd> Immich grid, <kbd>E</kbd> Immich photo</div>
-            {/if}
-            <div><kbd>\</kbd> before/after</div>
-            <div><kbd>J</kbd> clipping</div>
-            <div><kbd>R</kbd> crop</div>
-            <div><kbd>⇧</kbd>+<kbd>T</kbd> guided upright</div>
-            <div><kbd>Q</kbd> spot removal</div>
-            <div><kbd>W</kbd> WB picker</div>
-            <div><kbd>Z</kbd> / double-click: 1:1</div>
-            <div><kbd>Ctrl</kbd>+wheel: zoom</div>
-            <div><kbd>←</kbd><kbd>→</kbd> filmstrip, <kbd>↑</kbd><kbd>↓</kbd> stacks</div>
-            <div><kbd>0</kbd>–<kbd>5</kbd> stars</div>
-            <div><kbd>P</kbd> pick, <kbd>X</kbd> reject, <kbd>U</kbd> neither</div>
-            <div><kbd>Ctrl</kbd>/<kbd>⇧</kbd>+click: select in filmstrip</div>
-            <div><kbd>C</kbd> compare</div>
-            <div><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</div>
-            <div><kbd>Ctrl</kbd>+<kbd>S</kbd> save</div>
-            <div><kbd>Ctrl</kbd>+<kbd>'</kbd> virtual copy</div>
-            <div><kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>C</kbd>/<kbd>V</kbd> copy/paste</div>
-            <div><kbd>Alt</kbd>-drag: clipping</div>
-            <div><kbd>Ctrl</kbd>+<kbd>U</kbd> auto tone</div>
-            <div><kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>U</kbd> auto white balance</div>
-            <div><kbd>⇧</kbd>+<kbd>W</kbd> masking</div>
-            <div><kbd>M</kbd> / <kbd>⇧</kbd>+<kbd>M</kbd> gradients</div>
-            <div><kbd>K</kbd> brush, <kbd>[</kbd> <kbd>]</kbd> size</div>
-            <div><kbd>⇧</kbd>+<kbd>K</kbd> polygon</div>
-          </div>
         {/if}
       {/if}
     </div>
   </aside>
 </div>
 
+{#if shortcutsOpen}
+  <ShortcutsDialog standalone={editor.standalone} onClose={() => (shortcutsOpen = false)} />
+{/if}
 <ConvertDngDialog />
 <MergeHdrDialog />
 <AiDownloadDialog />
@@ -1254,6 +1238,11 @@
   }
   .about:hover {
     color: var(--text-bright);
+  }
+  .keys-button {
+    background: none;
+    border: none;
+    border-radius: 4px;
   }
   .left,
   .side {
@@ -1535,19 +1524,6 @@
   }
   .toast.err {
     border-color: var(--danger);
-  }
-  .keys {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px 8px;
-    padding: 12px;
-    color: var(--text-dim);
-    font-size: 11px;
-  }
-  @media (pointer: coarse) {
-    .keys {
-      display: none;
-    }
   }
   /* Phones: messages span the photo instead of floating in its middle. */
   @media (max-width: 599px) {

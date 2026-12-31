@@ -29,10 +29,7 @@
   });
 </script>
 
-<Section title="Lens Corrections" open={false}>
-  {#snippet actions()}
-    <button class="small" onclick={() => editor.resetLens()} disabled={editor.readOnly} title="Reset lens corrections">Reset</button>
-  {/snippet}
+<Section title="Lens Corrections" open={false} changed={editor.changedFrom(['lens'])} onreset={() => editor.resetLens()} disabled={editor.readOnly}>
 
   <label class="check">
     <input type="checkbox" checked={L.profile} onchange={(e) => editor.setLensFlag('profile', e.currentTarget.checked)} disabled={editor.readOnly} />
@@ -134,9 +131,5 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     margin: 4px 0 2px;
-  }
-  .small {
-    padding: 2px 8px;
-    font-size: 11px;
   }
 </style>

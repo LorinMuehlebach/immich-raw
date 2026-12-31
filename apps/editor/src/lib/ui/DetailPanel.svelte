@@ -56,7 +56,7 @@
   }
 </script>
 
-<Section title="Detail" open={false}>
+<Section title="Detail" open={false} changed={editor.changedFrom(['detail'])}>
   <div class="sub">Sharpening</div>
   {#each sharpening as spec (spec.path)}
     <Slider {...slider(spec)} />

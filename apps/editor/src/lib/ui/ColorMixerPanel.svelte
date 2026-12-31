@@ -48,7 +48,7 @@
   const set = (spec: ParamSpec) => (v: number) => editor.setParam(spec, v);
 </script>
 
-<Section title={mono ? 'B&W' : 'Color Mixer'} open={false}>
+<Section title={mono ? 'B&W' : 'Color Mixer'} open={false} changed={editor.changedFrom(['colorMixer', 'bwMix'])} onreset={reset} disabled={editor.readOnly}>
   {#snippet actions()}
     <button
       class="icon tat"
@@ -60,7 +60,6 @@
     >
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /><path d="M12 1v5M12 18v5M1 12h5M18 12h5" /></svg>
     </button>
-    <button class="small" onclick={reset} disabled={editor.readOnly}>Reset</button>
   {/snippet}
 
   {#if mono}
@@ -131,10 +130,6 @@
     color: var(--text-dim);
     font-size: 11px;
     margin: 8px 0 0;
-  }
-  .small {
-    padding: 2px 8px;
-    font-size: 11px;
   }
   .tat {
     padding: 1px 4px;

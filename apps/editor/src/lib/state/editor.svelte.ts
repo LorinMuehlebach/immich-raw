@@ -119,6 +119,7 @@ import {
   type Recipe,
   type SettingsPatch,
   type Wheel,
+  type WhiteBalance,
 } from '@immich-raw/recipe';
 import { apiUrl, authHeaders, getServerVersionInfo, getSession, initApi, serverVersionWarning, setApiKey } from '../immich/api.ts';
 import { buildDng, LOSSY_QUALITY, type BuiltDng, type DngMode, type Verification } from '../dng/convert.ts';
@@ -2144,6 +2145,17 @@ export class Editor {
   /** The photo's starting settings (Reset goes back to these): what "unedited" means for it. */
   startingRecipe(): Recipe {
     return cloneRecipe(this.defaults.recipe);
+  }
+
+  /**
+   * Whether these parts of the edit differ from the photo's starting settings: a panel's dot and
+   * its Reset (Section). White balance As Shot counts as unchanged, whatever Temp and Tint hold.
+   */
+  changedFrom(keys: readonly string[]): boolean {
+    const now = this.recipe as unknown as Record<string, unknown>;
+    const start = this.defaults.recipe as unknown as Record<string, unknown>;
+    const plain = (k: string, v: unknown) => (k === 'wb' && (v as WhiteBalance | undefined)?.mode === 'asShot' ? 'asShot' : canonicalJson(v ?? null));
+    return keys.some((k) => plain(k, now[k]) !== plain(k, start[k]));
   }
 
   /** Applies a preset / pasted settings / Lightroom import as one history step. */
