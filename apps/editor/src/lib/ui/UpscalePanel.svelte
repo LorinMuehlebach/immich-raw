@@ -16,6 +16,11 @@
   const previewing = $derived(editor.tool === 'upscale');
   const where = $derived(!up.backend ? '' : up.backend.gpu ? 'GPU (WebGPU)' : `CPU, ${up.backend.threads} thread${up.backend.threads === 1 ? '' : 's'}`);
   const STYLES: UpscaleStyle[] = ['sharp', 'natural'];
+  // Starts closed (it's big and seldom needed); opens while its preview is on the photo.
+  let open = $state(false);
+  $effect(() => {
+    if (previewing) open = true;
+  });
   const SCALES: UpscaleScale[] = [2, 4];
 
   onMount(() => {
@@ -30,7 +35,7 @@
   }
 </script>
 
-<Section title="AI Upscale">
+<Section title="AI Upscale" bind:open remember="upscale">
   <div class="seg" role="group" aria-label="Model">
     {#each STYLES as s (s)}
       <button class:active={settings.style === s} onclick={() => up.set({ style: s })} disabled={busy} title={STYLE_LABELS[s].hint}>{STYLE_LABELS[s].name}</button>

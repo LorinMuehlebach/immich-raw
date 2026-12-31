@@ -43,6 +43,9 @@ Tools around the edit: seeing it, going back, reusing it and moving between phot
     state as **Open (saved edit)**. So does an edit changed elsewhere since: its saved state is added
     at the end.
 - **Snapshots** save the current settings under a name (+), stored on the RAW in Immich.
+- History and Snapshots start closed; the number after the title says how many entries each
+  holds. The sections of the left panel open or stay closed as you last left them (in this
+  browser).
 
 ![History and snapshots in the left panel](images/workflow/history-snapshots.jpg)
 
@@ -87,8 +90,9 @@ say, or two crops.
 
 ## Presets
 
-**+** saves the current settings (or a part of them) as a preset; **Import** reads Lightroom
-`.xmp` presets ([Lightroom import](lightroom.md#presets)). Hover over a preset to preview it on the
+**+** saves the current settings (or a part of them) as a preset. At the bottom of the panel,
+**Import…** reads Lightroom `.xmp` presets ([Lightroom import](lightroom.md#presets)) and
+**Export all** downloads every preset as JSON. Hover over a preset to preview it on the
 photo, click to apply it. Presets are kept in the browser.
 
 After a preset is applied, an **Amount** slider for it shows at the top of the panel, as in
@@ -101,8 +105,9 @@ once anything else is changed.
 
 ## Copy and paste
 
-**Copy…** (Ctrl+Shift+C) picks which settings to copy; **Paste** (Ctrl+Shift+V) applies them to
-another photo; **Previous** (Ctrl+Alt+V) applies the settings of the photo you edited before.
+At the bottom of the left panel, always in view: **Copy…** (Ctrl+Shift+C) picks which settings to
+copy; **Paste** (Ctrl+Shift+V) applies them to another photo; **Previous** (Ctrl+Alt+V) applies
+the settings of the photo you edited before.
 
 ![Copy settings: choose what to copy](images/workflow/copy-settings.jpg)
 

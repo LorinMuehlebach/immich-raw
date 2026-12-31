@@ -9,7 +9,7 @@
   const busy = $derived(!!editor.saving);
 </script>
 
-<Section title="Export">
+<Section title="Export" remember="export">
   {#snippet actions()}
     <button class="small gear" onclick={() => (editor.exportDialog = 'settings')} title="Export settings: file type, size, quality, sharpening, watermark, metadata and file name of Low, Medium and High" aria-label="Export settings">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" /></svg>
@@ -42,7 +42,8 @@
     {/if}
   {/if}
 
-  <div class="quick" title="The edit's settings, not the photo">
+  <div class="sub">Settings</div>
+  <div class="quick settings" title="The edit's settings, not the photo">
     <button onclick={() => editor.downloadSettings('xmp')} disabled={busy} title="Download the settings as a Lightroom XMP sidecar, named like the photo: Lightroom, Camera Raw and darktable read its global settings and crop (not masks or spot removal)">XMP sidecar</button>
     <button onclick={() => editor.downloadSettings('json')} disabled={busy} title="Download the whole edit as JSON, as the editor stores it: masks, spot removal and every other setting">Edit as JSON</button>
   </div>
@@ -122,9 +123,15 @@
     color: var(--text-dim);
     font-size: 11px;
   }
-  .small {
-    padding: 2px 8px;
+  .sub {
+    color: var(--text-dim);
     font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin: 10px 0 0;
+  }
+  .quick.settings {
+    margin-top: 4px;
   }
   .gear {
     padding: 2px 5px;

@@ -1,7 +1,7 @@
 # AI Upscale
 
 AI Upscale makes your edit, saved or not, 2× or 4× larger with an AI model that runs in the
-browser: for big prints or tight crops. It is in the left panel, under **AI Upscale**. To remove
+browser: for big prints or tight crops. It is in the left panel, under **AI Upscale**: click the title to open it (it starts closed). To remove
 noise, use [AI Denoise](editing.md#ai-denoise) in the Detail panel: it is part of the edit, so the
 upscale gets it too.
 

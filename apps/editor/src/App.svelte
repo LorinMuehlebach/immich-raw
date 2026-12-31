@@ -39,8 +39,6 @@
   import Navigator from './lib/ui/Navigator.svelte';
   import CropPanel from './lib/ui/CropPanel.svelte';
   import DetailPanel from './lib/ui/DetailPanel.svelte';
-  import DngPanel from './lib/ui/DngPanel.svelte';
-  import HdrPanel from './lib/ui/HdrPanel.svelte';
   import Filmstrip from './lib/ui/Filmstrip.svelte';
   import OpenProgress from './lib/ui/OpenProgress.svelte';
   import Scopes from './lib/ui/Scopes.svelte';
@@ -57,6 +55,7 @@
   import MaskOverlay from './lib/ui/MaskOverlay.svelte';
   import MaskPanel from './lib/ui/MaskPanel.svelte';
   import PresetsPanel from './lib/ui/PresetsPanel.svelte';
+  import RawFilePanel from './lib/ui/RawFilePanel.svelte';
   import SnapshotsPanel from './lib/ui/SnapshotsPanel.svelte';
   import ToneCurvePanel from './lib/ui/ToneCurvePanel.svelte';
 
@@ -788,22 +787,30 @@
       disabled={editor.readOnly}
     />
     <HistoryPanel steps={editor.historySteps} index={editor.historyIndex} onJump={(i) => editor.jumpToHistory(i)} />
-    <div class="copy">
+    <!-- The settings above, what leaves the editor below. -->
+    <div class="divider" aria-hidden="true"></div>
+    <ExportPanel />
+    <UpscalePanel />
+    {#if editor.isRaw && !editor.standalone}
+      <RawFilePanel />
+    {/if}
+  {/snippet}
+
+  <!-- Pinned under the column, like Lightroom's Copy and Paste. -->
+  {#snippet copyBar()}
+    <div class="copy" role="group" aria-label="Copy and paste settings">
       <button onclick={() => (copyOpen = true)} title="Copy settings (Ctrl+Shift+C)">Copy…</button>
       <button onclick={() => editor.pasteSettings()} disabled={!editor.hasClipboard || editor.readOnly} title="Paste settings (Ctrl+Shift+V)">Paste</button>
       <button onclick={() => editor.pastePrevious()} disabled={!editor.hasPrevious || editor.readOnly} title="Paste settings of the last saved photo (Ctrl+Alt+V)">Previous</button>
     </div>
-    <ExportPanel />
-    <UpscalePanel />
-    {#if editor.isRaw && !editor.standalone}
-      <HdrPanel />
-      <DngPanel />
-    {/if}
   {/snippet}
 
   {#if layout === 'desktop'}
     <aside class="left">
-      {#if editor.status === 'ready'}{@render library()}{/if}
+      {#if editor.status === 'ready'}
+        <div class="library">{@render library()}</div>
+        {@render copyBar()}
+      {/if}
     </aside>
   {/if}
 
@@ -1058,6 +1065,7 @@
         {/if}
       {/if}
     </div>
+    {#if compact && tab === 'presets' && editor.status === 'ready'}{@render copyBar()}{/if}
   </aside>
 </div>
 
@@ -1250,8 +1258,21 @@
     min-height: 0;
   }
   .left {
-    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
     border-right: 1px solid #111;
+  }
+  .library {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* Between the settings (Presets, Snapshots, History) and what leaves the editor (Export, ...). */
+  .divider {
+    height: 10px;
+    background: var(--bg);
+    border-bottom: 1px solid #111;
   }
   .side {
     display: flex;
@@ -1303,9 +1324,15 @@
     padding: 7px 10px;
   }
   .copy {
+    flex: none;
     display: flex;
     gap: 6px;
-    padding: 10px;
+    padding: 8px 10px;
+    border-top: 1px solid #111;
+    background: var(--panel-2);
+  }
+  .app.stacked.folded .copy {
+    display: none;
   }
   .copy button {
     flex: 1;

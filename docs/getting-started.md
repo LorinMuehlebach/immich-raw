@@ -23,8 +23,9 @@ is Immich's preview, and when opening takes more than a second the editor lists 
 (downloading the original, decoding it, rendering) and how long that should take. A photo opened
 before comes from the browser's cache and skips most of it. The panels follow Lightroom's Develop module: Basic, Tone Curve, Color Mixer, Color
 Grading, Detail, Lens Corrections, Transform, Effects and Calibration
-([Editing](editing.md)). On the left are presets, snapshots, history, export, AI Upscale and Convert
-to DNG; below the photo is the filmstrip.
+([Editing](editing.md)). On the left are presets, snapshots and history, then export, AI Upscale, and Merge to HDR and
+Convert to DNG under **RAW file**; Copy and Paste stay at the bottom. Below the photo is the
+filmstrip.
 
 ![The editor with Auto tone and a few sliders applied](images/getting-started/editor.jpg)
 

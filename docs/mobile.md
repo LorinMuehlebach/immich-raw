@@ -2,7 +2,7 @@
 
 The editor has a touch layout for phones and tablets:
 - the panels are in tabs: **Edit**, **Crop**, **Heal**, **Masks** and **Presets** (presets,
-  snapshots, history, copy and paste, export, AI Upscale and DNG);
+  snapshots, history, export, AI Upscale and RAW file, with copy and paste at the bottom);
 - below the photo when the device is upright, beside it when sideways;
 - pinch to zoom and pan, double-tap a slider to reset it; crop, mask and spot handles are
   finger-sized;
