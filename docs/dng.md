@@ -1,6 +1,6 @@
 # Convert to DNG
 
-**Convert to DNG…** at the bottom of the left panel replaces the RAW in Immich with a DNG, to save
+**Convert to DNG…**, under **RAW file** at the bottom of the left panel, replaces the RAW in Immich with a DNG, to save
 space:
 - **lossless:** the exact sensor data;
 - **lossy:** Adobe's lossy DNG, typically 7 to 15 times smaller.

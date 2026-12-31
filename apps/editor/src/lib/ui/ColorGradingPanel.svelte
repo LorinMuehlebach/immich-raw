@@ -62,10 +62,7 @@
   </div>
 {/snippet}
 
-<Section title="Color Grading" open={false}>
-  {#snippet actions()}
-    <button class="small" onclick={resetAll} disabled={editor.readOnly}>Reset</button>
-  {/snippet}
+<Section title="Color Grading" open={false} changed={editor.changedFrom(['colorGrading'])} onreset={resetAll} disabled={editor.readOnly}>
 
   <div class="tabs">
     <button class:active={view === '3way'} onclick={() => (view = '3way')} title="Shadows, midtones and highlights">3-Way</button>
@@ -182,9 +179,5 @@
     color: var(--text-dim);
     font-size: 11px;
     margin: 8px 0 0;
-  }
-  .small {
-    padding: 2px 8px;
-    font-size: 11px;
   }
 </style>

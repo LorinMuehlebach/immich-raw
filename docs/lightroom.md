@@ -3,7 +3,7 @@
 Edits made in Lightroom come along in two ways:
 - **Sidecars:** when you open a RAW, the editor reads the Lightroom settings in its XMP sidecar and
   offers to apply them.
-- **Presets:** **Import** in the Presets panel reads Lightroom `.xmp` presets
+- **Presets:** **Import…** in the Presets panel reads Lightroom `.xmp` presets
   ([Workflow → Presets](workflow.md#presets)).
 
 The editor never changes the RAW or its sidecar.
@@ -194,13 +194,13 @@ are, and you don't upload anything:
 Uploading a photo again doesn't add its sidecar: Immich sees the same file and keeps the one it
 has. For those photos, one at a time:
 1. Open the RAW in the editor.
-2. Choose **Presets → Import**, and pick its `.xmp`.
+2. Choose **Import…** at the bottom of the Presets panel, and pick its `.xmp`.
 3. Click the new preset in the **Lightroom Presets** folder. It applies the same settings the banner
    would have, crop and masks included.
 
 ## Presets
 
-**Import** in the Presets panel reads Lightroom `.xmp` presets, several at once, into the
+**Import…** in the Presets panel reads Lightroom `.xmp` presets, several at once, into the
 **Lightroom Presets** folder.
 - Presets with AI masks (Adaptive presets) find their masks again in each photo they're applied to.
 - Presets are kept in the browser ([Workflow → Presets](workflow.md#presets)).

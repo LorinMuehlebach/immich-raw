@@ -94,7 +94,7 @@ try {
   await open();
   const third = await history();
   check('three visits later, every step is there', third.labels.length === 4 && third.labels[0] === 'Open' && third.index === 3, third);
-  await page.locator('button.toggle', { hasText: /^\W*History\s*$/ }).click();
+  await page.locator('button.toggle', { hasText: /^\W*History\s*\d*$/ }).click();
   await page.locator('.step', { hasText: /^\s*Open\s*$/ }).click();
   await page.waitForTimeout(500);
   const back = await history();

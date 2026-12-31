@@ -64,9 +64,9 @@
   };
 </script>
 
-<Section title="Snapshots" open={false}>
+<Section title="Snapshots" open={false} remember="snapshots" count={snapshots.length}>
   {#snippet actions()}
-    <button class="small" title="Create a snapshot of the current settings" aria-label="New snapshot" {disabled} onclick={startAdd}>+</button>
+    <button class="small add" title="Create a snapshot of the current settings" aria-label="New snapshot" {disabled} onclick={startAdd}>+</button>
   {/snippet}
 
   {#if adding}
@@ -103,10 +103,6 @@
 </Section>
 
 <style>
-  .small {
-    padding: 2px 8px;
-    font-size: 11px;
-  }
   .empty {
     color: var(--text-dim);
     font-size: 11px;

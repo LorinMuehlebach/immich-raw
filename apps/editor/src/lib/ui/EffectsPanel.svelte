@@ -38,10 +38,7 @@
   }
 </script>
 
-<Section title="Effects" open={false}>
-  {#snippet actions()}
-    <button class="small" onclick={() => editor.applyPatch(pickGroups(defaultRecipe(), ['effects']), 'Reset Effects')} disabled={editor.readOnly}>Reset</button>
-  {/snippet}
+<Section title="Effects" open={false} changed={editor.changedFrom(['effects', 'lensBlur'])} onreset={() => editor.applyPatch(pickGroups(defaultRecipe(), ['effects']), 'Reset Effects')} disabled={editor.readOnly}>
   <div class="sub">Post-Crop Vignetting</div>
   <div class="line">
     <span class="lbl">Style</span>

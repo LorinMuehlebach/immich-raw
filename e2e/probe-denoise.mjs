@@ -44,7 +44,10 @@ try {
   const setAmount = (v) => page.evaluate((v) => globalThis.__editor.setParam({ path: 'detail.aiDenoise', label: 'AI Denoise', min: 0, max: 100, default: 0, step: 1, decimals: 0 }, v, true), v);
 
   const before = await render();
-  check('AI Upscale no longer offers Denoise', (await page.getByRole('button', { name: 'Denoise', exact: true }).count()) === 0);
+  // AI Upscale starts closed: open it to look.
+  const upscaleToggle = page.locator('aside button.toggle', { hasText: /^\W*AI Upscale$/ });
+  if ((await upscaleToggle.getAttribute('aria-expanded')) !== 'true') await upscaleToggle.click();
+  check('AI Upscale no longer offers Denoise', (await page.getByRole('button', { name: 'Preview a detail' }).count()) === 1 && (await page.getByRole('button', { name: 'Denoise', exact: true }).count()) === 0);
 
   // Detail panel: AI Denoise on. Nothing is computed until asked.
   // The Detail panel (its toggle's name includes the triangle in front of the title).

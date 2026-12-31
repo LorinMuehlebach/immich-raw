@@ -38,7 +38,7 @@ What is different:
   (P) and reject (X) work, and its filters too.
 - Not there, as they need Immich: **Cull…**, **Auto-stack…**, **Merge to HDR…**, **Convert to
   DNG…**, **Export album…**, AI Upscale's **Save to Immich**, and a Lightroom sidecar found next to
-  the RAW. To use Lightroom settings, import the `.xmp` as a preset (**Import** under Presets).
+  the RAW. To use Lightroom settings, import the `.xmp` as a preset (**Import…** under Presets).
 
 ## Take your edits with you
 

@@ -1,6 +1,6 @@
 # HDR
 
-**Merge to HDR…** (in the left panel; on phones in the More menu) makes one photo with the range
+**Merge to HDR…** (under **RAW file** in the left panel; on phones in the More menu) makes one photo with the range
 of a whole exposure bracket. Without a bracket, it brings out the range of the open RAW alone.
 
 ## Merging a bracket

@@ -3,6 +3,9 @@
 The right-hand panels follow Lightroom's Develop module. Click a panel's name to open or close
 it; double-click a slider's name to reset it.
 
+A panel whose settings differ from the photo's starting ones has a dot after its name, and a
+**Reset** that puts them back. **Reset all** on Basic resets the whole edit.
+
 ## Basic
 
 Profile, white balance (as shot, presets, custom, or the picker: W, then click something neutral

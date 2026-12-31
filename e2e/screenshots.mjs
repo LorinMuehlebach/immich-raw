@@ -438,9 +438,11 @@ async function workflow() {
   await settle();
   await shot('workflow', 'filmstrip');
 
-  const keys = page.locator('aside.side .keys');
-  await keys.scrollIntoViewIfNeeded();
+  await page.keyboard.press('?');
+  const keys = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await keys.waitFor();
   await shot('workflow', 'shortcuts', keys);
+  await page.keyboard.press('Escape');
 }
 
 async function exporting() {
@@ -981,7 +983,8 @@ async function drag(from, to) {
   await page.waitForTimeout(300);
 }
 
-const toggleName = (name) => new RegExp(`^\\W*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+// The title, after the triangle; a list section (Snapshots, History) has its count after it.
+const toggleName = (name) => new RegExp(`^\\W*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d*$`);
 
 /** Opens one right-hand panel and closes the others; returns the panel. */
 async function openPanel(name) {
@@ -1033,6 +1036,7 @@ async function aiDone(timeout = 600000) {
  * of the photo; waits until the loupe shows the result.
  */
 async function upscalePreview(fx, fy) {
+  await openLeft('AI Upscale');
   await page.getByRole('button', { name: 'Preview a detail' }).click();
   const square = page.locator('.overlay .square');
   await square.waitFor({ timeout: 30000 });

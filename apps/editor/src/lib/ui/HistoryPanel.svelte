@@ -24,7 +24,7 @@
   };
 </script>
 
-<Section title="History" open={false}>
+<Section title="History" open={false} remember="history" count={steps.length}>
   {#snippet actions()}
     {#if onClear}
       <button class="small" title="Clear the history" disabled={steps.length < 2} onclick={onClear}>Clear</button>
@@ -47,10 +47,6 @@
 </Section>
 
 <style>
-  .small {
-    padding: 2px 8px;
-    font-size: 11px;
-  }
   .empty {
     color: var(--text-dim);
     font-size: 11px;

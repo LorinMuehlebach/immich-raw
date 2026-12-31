@@ -120,11 +120,9 @@
   }
 </script>
 
-<Section title="Presets">
+<Section title="Presets" remember="presets">
   {#snippet actions()}
-    <button class="small" title="Create a preset from the current settings" aria-label="New preset" disabled={disabled} onclick={() => (creating = true)}>+</button>
-    <button class="small" title="Import Lightroom .xmp or .json presets" onclick={() => fileInput?.click()}>Import</button>
-    <button class="small" title="Download all presets as JSON" disabled={!presets.length} onclick={exportAll}>Export</button>
+    <button class="small add" title="Create a preset from the current settings" aria-label="New preset" disabled={disabled} onclick={() => (creating = true)}>+</button>
   {/snippet}
 
   <input bind:this={fileInput} type="file" accept=".xmp,.json,application/json" multiple hidden onchange={onFiles} />
@@ -208,6 +206,11 @@
       </div>
     {/if}
   {/each}
+
+  <div class="files">
+    <button title="Import Lightroom .xmp or .json presets" onclick={() => fileInput?.click()}>Import…</button>
+    <button title="Download all presets as JSON" disabled={!presets.length} onclick={exportAll}>Export all</button>
+  </div>
 </Section>
 
 {#if creating}
@@ -234,9 +237,21 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .small {
-    padding: 2px 8px;
+  .files {
+    display: flex;
+    gap: 2px;
+    margin: 6px 0 0 -6px;
+  }
+  .files button {
+    padding: 2px 6px;
     font-size: 11px;
+    color: var(--text-dim);
+    background: none;
+    border-color: transparent;
+  }
+  .files button:hover:not(:disabled) {
+    color: var(--text-bright);
+    border-color: var(--line);
   }
   .empty {
     color: var(--text-dim);

@@ -33,10 +33,7 @@
   ];
 </script>
 
-<Section title="Calibration" open={false}>
-  {#snippet actions()}
-    <button class="small" onclick={() => editor.resetParams(Object.values(C), 'Reset Calibration')} disabled={editor.readOnly}>Reset</button>
-  {/snippet}
+<Section title="Calibration" open={false} changed={editor.changedFrom(['calibration'])} onreset={() => editor.resetParams(Object.values(C), 'Reset Calibration')} disabled={editor.readOnly}>
   {#each groups as g (g.title)}
     <div class="sub">{g.title}</div>
     {#each g.rows as r (r.spec.path)}
@@ -60,9 +57,5 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     margin: 6px 0 2px;
-  }
-  .small {
-    padding: 2px 8px;
-    font-size: 11px;
   }
 </style>

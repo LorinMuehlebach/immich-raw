@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { EDITABLE_KEYS } from '../state/history.ts';
   import { AUTO_PARAM_SPECS, FUJI_LOOKS_SOURCE, sliderToTemp, tempToSlider } from '@immich-raw/pipeline';
   import { LUT_AMOUNT, PARAMS, PROFILE_GROUPS, PROFILES, profileInfo, type ParamSpec, type ProfileId } from '@immich-raw/recipe';
   import { fujiLooks } from '../fuji-looks.svelte.ts';
@@ -7,6 +8,8 @@
   import Section from './Section.svelte';
   import Slider from './Slider.svelte';
 
+  /** What this panel sets (its dot); its Reset resets the whole edit (Reset all). */
+  const BASIC_KEYS = ['profile', 'profileAmount', 'lut', 'wb', 'basic'];
   const TEMP_TRACK = 'linear-gradient(90deg, #3d6fd6, #d8d8d8 45%, #e0b43a)';
   const TINT_TRACK = 'linear-gradient(90deg, #3fae49, #d8d8d8 50%, #c44fc4)';
 
@@ -60,10 +63,15 @@
   }
 </script>
 
-<Section title="Basic">
-  {#snippet actions()}
-    <button class="small" onclick={() => editor.resetAll()} disabled={editor.readOnly} title="Reset all settings">Reset</button>
-  {/snippet}
+<Section
+  title="Basic"
+  changed={editor.changedFrom(BASIC_KEYS)}
+  onreset={() => editor.resetAll()}
+  resetShown={editor.changedFrom(EDITABLE_KEYS)}
+  resetLabel="Reset all"
+  resetTitle="Reset every setting of this photo to how it started"
+  disabled={editor.readOnly}
+>
 
   <div class="line">
     <span class="lbl">Profile</span>
@@ -182,7 +190,7 @@
 
   <div class="group">
     <div class="sub tone">
-      Tone
+      <span title="Alt-drag a slider to see what clips">Tone</span>
       <button
         class="small auto"
         onclick={() => editor.autoTone()}
@@ -199,7 +207,6 @@
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" /></svg>
       </button>
-      <span class="hint">Alt-drag shows clipping</span>
     </div>
     {#if autoOpen}
       <div class="auto-settings">
@@ -256,6 +263,7 @@
   }
   .line select {
     flex: 1;
+    min-width: 0;
   }
   .group {
     margin-top: 10px;
@@ -266,12 +274,6 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     margin: 4px 0 2px;
-  }
-  .hint {
-    text-transform: none;
-    letter-spacing: 0;
-    margin-left: auto;
-    opacity: 0.7;
   }
   .sub.tone {
     display: flex;

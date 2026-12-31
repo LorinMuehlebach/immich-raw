@@ -20,7 +20,7 @@ Below them:
 
 ## The edit's settings
 
-Also below the presets, for the edit itself rather than a picture of it:
+Under **Settings**, below the presets, for the edit itself rather than a picture of it:
 - **XMP sidecar** downloads the settings as a Lightroom sidecar named like the photo
   (`DSC01234.xmp`, `DSC01234-copy-2.xmp` for a virtual copy). Put it next to the RAW: Lightroom,
   Camera Raw and darktable read its global settings and the crop. Masks and spot removal aren't in
