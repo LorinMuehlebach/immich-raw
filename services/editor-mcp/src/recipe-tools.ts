@@ -4,6 +4,7 @@
 import {
   ALL_PARAMS,
   ASPECTS,
+  MAX_CUSTOM_RATIO,
   GROUPS,
   PROFILES,
   RECIPE_VERSION,
@@ -99,6 +100,7 @@ export function paramTable() {
     groups: GROUPS.map((g) => ({ id: g.id, label: g.label, paths: g.paths })),
     profiles: PROFILES.map((p) => ({ id: p.id, label: p.label, group: p.group })),
     aspects: ASPECTS,
+    customAspect: `crop.aspect also takes a ratio "W:H" (e.g. "65:24", "2.39:1"), the long side at most ${MAX_CUSTOM_RATIO} times the short; crop.portrait turns it.`,
     defaultRecipe: (() => {
       const r = defaultRecipe() as unknown as Record<string, unknown>;
       for (const k of BOOKKEEPING) delete r[k];

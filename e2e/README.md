@@ -151,6 +151,9 @@ node e2e/cull.mjs <out-dir>     # end-to-end test on RAW (DNG) and JPEG bursts, 
   Refine Saturation in the standalone editor on a synthetic DNG of strong colours, without Immich:
   Lightroom's points, less colour at Refine Saturation 0 with the same brightness, no setting at
   100 (renders as before), both in the XMP sidecar, Custom after a change by hand.
+- Crop ratio: `node e2e/probe-crop-ratio.mjs [screenshot.png]` types a crop ratio (Crop › Aspect ›
+  Enter a ratio…) in the standalone editor on a synthetic DNG, without Immich: the box keeps it, X
+  turns it, a ratio past 20:1 is refused, Escape closes the fields, and it is saved and remembered.
 - Timeline filmstrip: `node e2e/probe-timeline.mjs <out-dir>` uploads 400 small JPEGs an hour
   apart (in 1990), opens the middle one from the timeline and checks that the strip starts with 150
   photos either side, past the photo's day, loads more when scrolled to either end (keeping its

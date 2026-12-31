@@ -105,6 +105,10 @@ import {
   recipeHash,
   setPath,
   type AspectId,
+  type CropAspect,
+  type CustomAspect,
+  customAspect,
+  customAspectSides,
   type CurveChannel,
   type CurvePoint,
   type GroupId,
@@ -418,6 +422,13 @@ const PREVIOUS_KEY = 'raw-editor.previous';
 const AUTO_PARAMS_KEY = 'raw-editor.autoParams';
 const EXPORT_KEY = 'raw-editor.export';
 const SCOPE_KEY = 'raw-editor.scope';
+/** The last crop ratio typed in (Crop › Aspect › Enter a ratio…), kept in this browser. */
+const CUSTOM_ASPECT_KEY = 'raw-editor.crop.customAspect';
+
+function storedCustomAspect(): CustomAspect | null {
+  const sides = customAspectSides(storageGet<string>(CUSTOM_ASPECT_KEY));
+  return sides ? customAspect(...sides) : null;
+}
 
 /** Snapshots stored under `key` in a metadata listing. */
 /** The undo history stored with an edit (history-store.ts), or null. */
@@ -520,6 +531,8 @@ export class Editor {
   cropAuto = $state(true);
   /** Which Color Mixer sliders the targeted adjustment tool drives. */
   tatTarget = $state<TatTarget>('saturation');
+  /** The crop ratio typed in last (in any photo), offered in the Aspect list. */
+  lastCustomAspect = $state<CustomAspect | null>(storedCustomAspect());
   /** How Auto behaves (the user's taste, kept in this browser). */
   autoParams = $state<AutoParams>(normalizeAutoParams(storageGet(AUTO_PARAMS_KEY)));
   /** Export presets and the one Save uses for the Immich copy (kept in this browser). */
@@ -2556,7 +2569,17 @@ export class Editor {
     return aspectRatioFor(this.recipe.crop, w, h);
   }
 
-  setAspect(aspect: AspectId): void {
+  /** Keeps the crop to a ratio typed in, W:H; false when it isn't one (see customAspect). */
+  setCustomAspect(width: number, height: number): boolean {
+    const aspect = customAspect(width, height);
+    if (!aspect) return false;
+    this.lastCustomAspect = aspect;
+    storageSet(CUSTOM_ASPECT_KEY, aspect);
+    this.setAspect(aspect);
+    return true;
+  }
+
+  setAspect(aspect: CropAspect): void {
     if (this.readOnlyGuard()) return;
     const { w, h } = this.uprightProxySize();
     this.recipe.crop.aspect = aspect;
