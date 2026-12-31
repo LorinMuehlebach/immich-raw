@@ -48,6 +48,7 @@
   import CopyMenu from './lib/ui/CopyMenu.svelte';
   import ShortcutsDialog from './lib/ui/ShortcutsDialog.svelte';
   import UpscaleOverlay from './lib/ui/UpscaleOverlay.svelte';
+  import DenoiseOverlay from './lib/ui/DenoiseOverlay.svelte';
   import UprightOverlay from './lib/ui/UprightOverlay.svelte';
   import HealOverlay from './lib/ui/HealOverlay.svelte';
   import HealPanel from './lib/ui/HealPanel.svelte';
@@ -849,6 +850,9 @@
         {/if}
         {#if editor.tool === 'upscale' && editor.status === 'ready' && !editor.before}
           <UpscaleOverlay width={display.w} height={display.h} />
+        {/if}
+        {#if editor.tool === 'denoise' && editor.status === 'ready' && !editor.before}
+          <DenoiseOverlay width={display.w} height={display.h} />
         {/if}
         {#if editor.tool === 'upright' && editor.status === 'ready'}
           <UprightOverlay width={display.w} height={display.h} />

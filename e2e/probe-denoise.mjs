@@ -54,18 +54,73 @@ try {
   await page.locator('section', { has: page.locator('button.toggle', { hasText: /^\W*Detail$/ }) }).locator('button.toggle').click();
   await setAmount(100);
   await page.waitForFunction(() => globalThis.__editor.denoise.status.state === 'missing', null, { timeout: 120000 });
-  check('says it is not computed yet, and shows the photo without it', await page.getByText('Not computed in this browser yet').isVisible());
-  await page.getByRole('button', { name: 'Compute', exact: true }).click();
+  check('says it is not computed yet, and shows the photo without it', await page.getByText('Not computed for the whole photo').isVisible());
+
+  // Preview a detail: the model on the square only, before computing the whole photo.
+  await page.locator('aside.side').getByRole('button', { name: 'Preview a detail' }).click();
+  // The square starts in the middle of the view; up into the sky.
+  await page.locator('.loupe').waitFor({ timeout: 10000 });
+  await page.evaluate(() => (globalThis.__editor.denoise.patch = [0.5, 0.1]));
   const ask = page.getByRole('alertdialog').getByRole('button', { name: 'Download' });
   if (await ask.waitFor({ timeout: 20000 }).then(() => true, () => false)) {
     check('asks before downloading the AI Denoise model', true);
     await ask.click();
   }
+  /** The preview once it shows `amount`: before and after as plain arrays. */
+  const preview = (amount) =>
+    page
+      .waitForFunction(
+        (amount) => {
+          const d = globalThis.__editor.denoise;
+          return (d.preview?.amount === amount && !d.previewStatus) || d.previewError;
+        },
+        amount,
+        { timeout: 300000 },
+      )
+      .then(() =>
+        page.evaluate(() => {
+          const d = globalThis.__editor.denoise;
+          if (!d.preview) return { error: d.previewError };
+          const plain = (im) => ({ w: im.width, h: im.height, data: Array.from(im.data) });
+          return { before: plain(d.preview.before), after: plain(d.preview.after), patch: [...d.patch] };
+        }),
+      );
+  const p100 = await preview(100);
+  check('the preview shows a detail', !p100.error && p100.after.w === 160 && p100.after.h === 160 && (await page.locator('.loupe canvas').first().isVisible()), p100.error ?? '');
+  const [pb, pa] = [skyNoise({ ...p100.before, h: p100.before.h * 5 }), skyNoise({ ...p100.after, h: p100.after.h * 5 })];
+  check('the preview removes most of the noise', pa < pb * 0.6, JSON.stringify({ before: pb, after: pa }));
+  check('the preview leaves the whole photo alone', (await status()).state === 'missing' && (await page.evaluate(() => globalThis.__editor.shownSource === globalThis.__editor.session.half)));
+  await page.evaluate(() => (globalThis.__crop = globalThis.__editor.denoise.previewCrop));
+  await setAmount(50);
+  const p50 = await preview(50);
+  const ph = skyNoise({ ...p50.after, h: p50.after.h * 5 });
+  const sameRun = await page.evaluate(() => globalThis.__crop === globalThis.__editor.denoise.previewCrop);
+  check('the preview follows the amount (no new model run)', sameRun && ph > pa && ph < pb, JSON.stringify({ half: ph, sameRun }));
+  await setAmount(100);
+
+  await page.getByRole('button', { name: 'Compute', exact: true }).click();
+  check('Compute closes the preview', (await page.evaluate(() => globalThis.__editor.tool)) === 'edit');
   await page.waitForFunction(() => ['ready', 'failed'].includes(globalThis.__editor.denoise.status.state), null, { timeout: 600000 });
   const done = await status();
   check('computes AI Denoise', done.state === 'ready', JSON.stringify(done));
   check('says edits never make it out of date', await page.getByText('changing the edit never makes it out of date').isVisible());
   check('the preview shows it', await page.evaluate(() => globalThis.__editor.shownSource !== globalThis.__editor.session.half));
+  // The detail from the whole photo's result, against the preview's (same square, amount 100).
+  const same = await page.evaluate(async (patch) => {
+    const ed = globalThis.__editor;
+    const recipe = JSON.parse(JSON.stringify(ed.recipe));
+    const full = await ed.session.full();
+    const src = (await ed.denoise.forExport(100, full)).full;
+    const { width: W, height: H } = ed.renderer.exportSize(recipe);
+    const x = Math.round(Math.max(0, Math.min(W - 160, patch[0] * W - 80)));
+    const y = Math.round(Math.max(0, Math.min(H - 160, patch[1] * H - 80)));
+    const im = await ed.renderer.exportRegion(recipe, src, { x, y, w: 160, h: 160 });
+    return Array.from(im.data);
+  }, p100.patch);
+  let diff = 0;
+  for (let i = 0; i < same.length; i++) if (i % 4 !== 3) diff += Math.abs(same[i] - p100.after.data[i]);
+  diff /= (same.length / 4) * 3;
+  check('the preview matches the whole photo there', diff < 1.5, `mean difference ${diff.toFixed(2)} of 255`);
 
   const after = await render();
   const [nb, na] = [skyNoise(before), skyNoise(after)];

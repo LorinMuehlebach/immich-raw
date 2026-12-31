@@ -52,6 +52,7 @@ import {
   viewToCrop,
   withAspect,
   asImageData,
+  cameraToRec2020,
   SRGB8,
   TONE_WINDOWS,
   type Affine,
@@ -169,7 +170,8 @@ import { useDecoderFiles } from '../decoder-files.ts';
 import { APP_NAME, STANDALONE, libraryUrl, localEditorUrl } from '../standalone/mode.ts';
 import { saveEditLocally } from '../standalone/save-local.ts';
 import { clampZoom, panBy, viewScale, visibleRect, zoomAnchored, zoomTo, type Frame, type ZoomState } from './zoom.ts';
-import { AiDenoise } from './ai-denoise.svelte.ts';
+import { AiDenoise, type DenoisedCrop, type PreviewCrop } from './ai-denoise.svelte.ts';
+import { DENOISE_PATCH, DENOISE_PATCH_MARGIN, blendDenoise, cropRgb16, previewCropRect } from '../ai-denoise.ts';
 import { AiMasks } from './ai-masks.svelte.ts';
 import { SpotFills } from './spot-fills.svelte.ts';
 import { MaskEditor, READ_ONLY_NOTICE, initialMaskUi, type MaskUi } from './mask-editor.ts';
@@ -208,7 +210,7 @@ export type Status = 'loading' | 'auth' | 'error' | 'ready';
  * 'mask': the Masking panel with its on-image handles.
  * 'upright': Guided Upright, guides drawn on the whole (uncropped) photo.
  */
-export type Tool = 'edit' | 'crop' | 'wb' | 'tat' | 'mask' | 'upscale' | 'upright' | 'heal';
+export type Tool = 'edit' | 'crop' | 'wb' | 'tat' | 'mask' | 'upscale' | 'denoise' | 'upright' | 'heal';
 
 const BRUSH_KEY = 'raw-editor.brush';
 
@@ -905,6 +907,7 @@ export class Editor {
     this.decodedKept = Promise.resolve();
     this.viewKept = '';
     this.previewRun++;
+    this.denoisePreviewRun++;
     this.upscale.preview = null;
     this.upscale.previewStatus = null;
     this.upscale.previewError = null;
@@ -2407,8 +2410,8 @@ export class Editor {
   // ---------------------------------------------------------------- view
 
   setTool(tool: Tool): void {
-    // The upscale preview changes nothing, so it works on photos that are only shared with you.
-    if (tool !== 'edit' && tool !== 'upscale' && this.readOnly) return;
+    // The upscale and denoise previews change nothing, so they work on photos only shared with you.
+    if (tool !== 'edit' && tool !== 'upscale' && tool !== 'denoise' && this.readOnly) return;
     this.endTargeted();
     this.masking.toolChanged(tool === 'mask');
     this.tool = tool;
@@ -3542,6 +3545,94 @@ export class Editor {
     } finally {
       this.previewsRunning--;
     }
+  }
+
+  private denoisePreviewRun = 0;
+
+  /**
+   * AI Denoise's preview of a detail: the square of the denoise tool rendered without AI Denoise
+   * and with the slider's amount of it (all of it while the slider is at 0). The model runs on the
+   * part of the decode under the square only, and that result is kept while the square stays, so
+   * a change of the edit or the amount renders again without the model. The latest call wins.
+   */
+  async denoisePreview(): Promise<void> {
+    const session = this.session;
+    const renderer = this.renderer;
+    if (!session || !renderer || this.status !== 'ready' || this.tool !== 'denoise') return;
+    const run = ++this.denoisePreviewRun;
+    const dn = this.denoise;
+    const stale = () => run !== this.denoisePreviewRun || this.tool !== 'denoise';
+    dn.previewError = null;
+    let entry: PreviewCrop | null = null;
+    try {
+      dn.previewStatus = this.fullImage ? 'Rendering…' : 'Loading full resolution…';
+      this.startFullDecode();
+      const full = await session.full();
+      if (stale()) return;
+      const recipe = cloneRecipe($state.snapshot(this.recipe) as Recipe);
+      await this.ai.ready(recipe);
+      await this.fills.ready(recipe);
+      if (stale()) return;
+      const { width: W, height: H } = renderer.exportSize(recipe);
+      const p = Math.min(DENOISE_PATCH, W, H);
+      const x = Math.round(Math.max(0, Math.min(W - p, dn.patch[0] * W - p / 2)));
+      const y = Math.round(Math.max(0, Math.min(H - p, dn.patch[1] * H - p / 2)));
+      const rect = { x, y, w: p, h: p };
+      const want = previewCropRect(renderer.regionSource(recipe, full, rect, DENOISE_PATCH_MARGIN), full.width, full.height);
+      const key = `${want.x},${want.y},${want.w},${want.h}`;
+      if (dn.previewCrop?.key !== key || dn.previewCrop.full !== full) {
+        dn.previewCrop?.cancel();
+        dn.previewCrop = this.denoiseCrop(full, want, key, session.meta.rgbCam, (status) => {
+          if (!stale()) dn.previewStatus = status;
+        });
+      }
+      entry = dn.previewCrop!;
+      const crop = await entry.result;
+      if (stale()) return;
+      const amount = recipe.detail.aiDenoise > 0 ? recipe.detail.aiDenoise : 100;
+      const before = await renderer.exportRegion(recipe, full, rect);
+      if (stale()) return;
+      const after = await renderer.exportRegion(recipe, full, rect, { x: crop.x, y: crop.y, w: crop.w, h: crop.h, data: blendDenoise(crop.orig, crop.den, amount) });
+      if (stale()) return;
+      dn.preview = { before, after, amount };
+      dn.previewStatus = null;
+    } catch (e) {
+      // A failed run isn't kept: Retry runs the model again.
+      if (entry && dn.previewCrop === entry) dn.previewCrop = null;
+      if (stale()) return;
+      dn.previewStatus = null;
+      dn.previewError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** Runs the model on the part `rect` of the decode, for the preview (after asking about the download). */
+  private denoiseCrop(full: LinearImage, rect: { x: number; y: number; w: number; h: number }, key: string, rgbCam: readonly (readonly number[])[], status: (s: string) => void): PreviewCrop {
+    let cancelled = false;
+    let cancelTask: (() => void) | null = null;
+    const result = (async (): Promise<DenoisedCrop> => {
+      await aiConsent.permitModels(['denoise']);
+      if (cancelled) throw new Error(CANCELLED);
+      status('Denoising this detail…');
+      const orig = cropRgb16(full, rect);
+      const task = aiClient.denoise({ width: rect.w, height: rect.h, data: orig }, cameraToRec2020(rgbCam), (pr) => {
+        if (pr.kind === 'download') status(`Downloading the ${pr.label}: ${Math.round(pr.loaded / 1e6)} of ${Math.round(pr.total / 1e6)} MB`);
+      });
+      cancelTask = task.cancel;
+      const den = await task.promise;
+      status('Rendering…');
+      return { ...rect, orig, den };
+    })();
+    // Nobody may wait for a run that was replaced: its failure isn't an error.
+    result.catch(() => {});
+    return {
+      key,
+      full,
+      result,
+      cancel: () => {
+        cancelled = true;
+        cancelTask?.();
+      },
+    };
   }
 
   /** Replaces one preset's options (nested groups are replaced whole). */

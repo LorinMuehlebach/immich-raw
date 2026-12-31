@@ -110,23 +110,30 @@ it at 100 % (double-click the photo, or Z).
 **AI Denoise**, the first slider under Noise Reduction, removes noise with an AI model: darktable's
 raw denoiser (RawNIND). It works best on high-ISO photos.
 
-- Move **AI Denoise** above 0 and let go. The first time for a photo, it computes: the panel shows
-  the progress and a **Cancel** button. The photo shows without it until it is done.
-- The slider is the amount: 100 uses the denoised photo, 50 is half way. Changing it is instant.
+- Move **AI Denoise** above 0 and let go. On a photo it isn't computed for yet, a square appears
+  on the photo with a loupe in the corner: the detail under the square without AI Denoise on the
+  left and with it on the right, enlarged 2x. Drag the square to another detail, and drag across
+  the loupe to move the divider. Only that detail is denoised: a few seconds, even without a
+  graphics card. **Hide preview** (or Esc) closes it; **Preview a detail** opens it again.
+- **Compute** denoises the whole photo: the panel shows the progress and a **Cancel** button. The
+  photo shows without it until it is done.
+- The slider is the amount: 100 uses the denoised photo, 50 is half way. Changing it is instant,
+  in the preview too.
 - It works on the photo as decoded, before every other edit. Changing exposure, white balance,
   masks or anything else never makes it out of date, so it never has to be computed again.
 - The result is kept in this browser. Opened again, the photo shows with it after the
   full-resolution decode. Another browser, or a photo whose result was pushed out (the browser keeps
-  about 1 GB of them), shows **Not computed in this browser yet** and a **Compute** button.
+  about 1 GB of them), shows **Not computed for the whole photo yet**, with **Preview a detail**
+  and **Compute**.
 - Exports always include it. If this browser doesn't have it, the export computes it first
   (**AI Denoise** in the progress). Album exports do the same for each photo.
 - With AI Denoise on, turn **Luminance** down: the two add up.
 
 How long it takes: about 20 s for a 24 MP photo with a graphics card the browser can use (WebGPU:
 open the editor over HTTPS or on `localhost`), 7 to 10 minutes on four CPU threads, longer on plain
-HTTP (one thread). The panel says roughly how long before you press **Compute**. The model (31 MB)
-comes with immich-raw: the browser loads it from your server once, after asking. The photo never
-leaves the browser.
+HTTP (one thread). The panel says roughly how long before you press **Compute**; the preview
+shows whether it is worth it first. The model (31 MB) comes with immich-raw: the browser loads it
+from your server once, after asking. The photo never leaves the browser.
 
 ## Lens Corrections
 

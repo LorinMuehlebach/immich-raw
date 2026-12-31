@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SourceImage } from './renderer.ts';
-import { applySpot, applySpots, dirtyRegions, fillFromResult, fillRequest, pickSource, restorePatches, spotsFor, type PixelSpot } from './retouch.ts';
+import { applySpot, applySpots, dirtyRegions, fillFromResult, fillRequest, pickSource, restorePatches, spotsFor, writePatch, type PixelSpot } from './retouch.ts';
 
 const W = 200;
 const H = 120;
@@ -277,5 +277,39 @@ describe('dirtyRegions', () => {
     expect(dirtyRegions([a, c], [c, a], W, H)).toBeNull();
     expect(dirtyRegions([a], [{ ...a, r: 80 }], W, H)).toBeNull();
     expect(dirtyRegions([{ ...a, id: undefined }], [a], W, H)).toBeNull();
+  });
+});
+
+describe('writePatch', () => {
+  const image = (w: number, h: number) => ({ width: w, height: h, data: Uint16Array.from({ length: w * h * 3 }, (_, i) => i) });
+
+  it('writes the patch, and restorePatches puts the pixels back', () => {
+    const img = image(6, 5);
+    const before = img.data.slice();
+    const patch = { x: 1, y: 2, w: 3, h: 2, data: new Uint16Array(3 * 2 * 3).fill(60000) };
+    const covered = writePatch(img, patch)!;
+    expect(covered).toMatchObject({ x: 1, y: 2, w: 3, h: 2 });
+    for (let y = 0; y < 5; y++)
+      for (let x = 0; x < 6; x++) {
+        const inside = x >= 1 && x < 4 && y >= 2 && y < 4;
+        const at = (y * 6 + x) * 3;
+        expect([...img.data.subarray(at, at + 3)]).toEqual(inside ? [60000, 60000, 60000] : [...before.subarray(at, at + 3)]);
+      }
+    restorePatches(img, [covered]);
+    expect(img.data).toEqual(before);
+  });
+
+  it('clips a patch that reaches past the image', () => {
+    const img = image(4, 4);
+    const before = img.data.slice();
+    // 3 x 3, its top left at (-1, 2): covers x 0..1, y 2..3, from the patch's column 1, rows 0..1.
+    const data = Uint16Array.from({ length: 27 }, (_, i) => 1000 + i);
+    const covered = writePatch(img, { x: -1, y: 2, w: 3, h: 3, data })!;
+    expect(covered).toMatchObject({ x: 0, y: 2, w: 2, h: 2 });
+    expect([...img.data.subarray((2 * 4 + 0) * 3, (2 * 4 + 0) * 3 + 3)]).toEqual([1003, 1004, 1005]);
+    expect([...img.data.subarray((3 * 4 + 1) * 3, (3 * 4 + 1) * 3 + 3)]).toEqual([1015, 1016, 1017]);
+    restorePatches(img, [covered]);
+    expect(img.data).toEqual(before);
+    expect(writePatch(img, { x: 4, y: 0, w: 2, h: 2, data: new Uint16Array(12) })).toBeNull();
   });
 });

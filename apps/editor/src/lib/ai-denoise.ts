@@ -2,7 +2,7 @@
 // (packages/ai/src/denoise/rawnind.ts), before any edit. The edit's Amount (detail.aiDenoise) mixes
 // it with the decode. The result is kept in this browser (ai-denoise-run.ts), so a photo opened
 // again or exported later doesn't run the model again. This file: the parts without the worker.
-import { rawnindTiles } from '@immich-raw/ai';
+import { RAWNIND_PAD, rawnindTiles } from '@immich-raw/ai';
 import { halve, type DecoderInfo, type LinearImage } from '@immich-raw/decoder';
 
 /** Bump when the denoising changes (model, tiles, correction): kept results are made again. */
@@ -42,4 +42,38 @@ export function denoisedSources(full: LinearImage, den: Uint16Array, amount: num
   const data = blendDenoise(full.data, den, amount);
   const f: LinearImage = { width: full.width, height: full.height, data, halfSize: false };
   return { full: f, half: halve(f) };
+}
+
+/** Side of AI Denoise's preview square, in pixels of the full-resolution result. */
+export const DENOISE_PATCH = 160;
+/** Pixels of the result around the square that are denoised too (sharpening and the like reach that far). */
+export const DENOISE_PATCH_MARGIN = 16;
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The part of the decode the preview denoises: `source` (what the square is made from) with the
+ * model's context around it, as much as the decode has, so the detail comes out as in the whole
+ * photo (the model sees the same surroundings), in one model run for a square of about
+ * DENOISE_PATCH.
+ */
+export function previewCropRect(source: Box, width: number, height: number): Box {
+  const x = Math.max(0, source.x - RAWNIND_PAD);
+  const y = Math.max(0, source.y - RAWNIND_PAD);
+  return { x, y, w: Math.min(width, source.x + source.w + RAWNIND_PAD) - x, h: Math.min(height, source.y + source.h + RAWNIND_PAD) - y };
+}
+
+/** The pixels of `rect` (inside the image) of an interleaved RGB16 image. */
+export function cropRgb16(image: { width: number; data: Uint16Array }, rect: Box): Uint16Array {
+  const out = new Uint16Array(rect.w * rect.h * 3);
+  for (let j = 0; j < rect.h; j++) {
+    const at = ((rect.y + j) * image.width + rect.x) * 3;
+    out.set(image.data.subarray(at, at + rect.w * 3), j * rect.w * 3);
+  }
+  return out;
 }

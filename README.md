@@ -103,7 +103,8 @@ Each feature has a guide with screenshots.
   in Immich.
 - **[AI Upscale](docs/upscale.md):** 2× or 4× larger in the browser, with a preview of a detail.
 - **[AI Denoise](docs/editing.md#ai-denoise)** in the Detail panel: darktable's raw denoiser,
-  computed once per photo in the browser and kept, part of the edit and of every export.
+  with a preview of a detail first, then computed once per photo in the browser and kept, part of
+  the edit and of every export.
 - **[Cull view](docs/cull.md):** look through photos selected in Immich, or a whole album or day
   from the editor's filmstrip (grid, loupe, compare with zoom, histogram and clipping), pick,
   reject, star, keep and mark them by key. **Auto cull**

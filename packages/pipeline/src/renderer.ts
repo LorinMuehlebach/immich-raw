@@ -15,7 +15,7 @@ import type { ShadingGrid } from '@immich-raw/lens';
 import { NO_LENS, defringeUniforms, lensModel, lensSourcePoint, lensUniforms, type LensData, type LensModel } from './lens.ts';
 import { MaskRefiner } from './mask-refine.ts';
 import { colorFeature, maskFrameScale, maskUniforms, type MaskResources } from './masks.ts';
-import { applySpots, dirtyRegions, fillRequest, pickSource, restorePatches, spotsFor, type FillRequest, type PixelSpot, type SpotFill } from './retouch.ts';
+import { applySpots, dirtyRegions, fillRequest, pickSource, restorePatches, spotsFor, writePatch, type FillRequest, type Patch, type PixelSpot, type SpotFill } from './retouch.ts';
 import { histogramOf, type Histogram, type ScopeImage } from './scopes.ts';
 import { PolygonRasterizer, polygonKey } from './polygon.ts';
 import * as S from './shaders.ts';
@@ -1473,16 +1473,42 @@ export class Renderer {
   }
 
   /**
-   * One rectangle of what exportImage renders (pixels of its result, clipped to it, at most
-   * TILE square): the same pixels, for a preview of a detail.
+   * The part of the decode (of `size`, the full decode's) that the rectangle `rect` of exportImage's
+   * result is made from, with `margin` pixels of the result around it: pixels of the decode,
+   * clipped to it.
    */
-  async exportRegion(recipe: Recipe, full: SourceImage, rect: Rect): Promise<ImageData> {
+  regionSource(recipe: Recipe, size: { width: number; height: number }, rect: Rect, margin = 0): Rect {
+    const { camera } = this.requireSource();
+    const frame = this.frameFor(recipe, 'edit', camera.fullWidth, camera.fullHeight);
+    const W = frame.width;
+    const H = frame.height;
+    const { minX, minY, maxX, maxY } = this.sourceRegion(
+      recipe,
+      frame.tToS,
+      (rect.x - margin) / W,
+      (rect.y - margin) / H,
+      (rect.x + rect.w + margin) / W,
+      (rect.y + rect.h + margin) / H,
+      size.width,
+      size.height,
+    );
+    const x = Math.max(0, Math.floor(minX));
+    const y = Math.max(0, Math.floor(minY));
+    return { x, y, w: Math.max(1, Math.min(size.width, Math.ceil(maxX)) - x), h: Math.max(1, Math.min(size.height, Math.ceil(maxY)) - y) };
+  }
+
+  /**
+   * One rectangle of what exportImage renders (pixels of its result, clipped to it, at most
+   * TILE square): the same pixels, for a preview of a detail. `patch`: pixels of the decode to
+   * use instead of `full`'s own there (AI Denoise's preview); `full` is left as it was.
+   */
+  async exportRegion(recipe: Recipe, full: SourceImage, rect: Rect, patch?: Patch): Promise<ImageData> {
     const { width: W, height: H } = this.exportSize(recipe);
     const x = Math.max(0, Math.min(W - 1, Math.round(rect.x)));
     const y = Math.max(0, Math.min(H - 1, Math.round(rect.y)));
     const r = { x, y, w: Math.max(1, Math.min(TILE, W - x, Math.round(rect.w))), h: Math.max(1, Math.min(TILE, H - y, Math.round(rect.h))) };
     const out = new Uint8ClampedArray(r.w * r.h * 4);
-    await this.renderRects(recipe, full, [r], Math.max(r.w, r.h), 'region', (_, buf) => out.set(buf.subarray(0, out.length)));
+    await this.renderRects(recipe, full, [r], Math.max(r.w, r.h), 'region', (_, buf) => out.set(buf.subarray(0, out.length)), undefined, SRGB8, patch);
     for (let i = 3; i < out.length; i += 4) out[i] = 255;
     return new ImageData(out, r.w, r.h);
   }
@@ -1500,6 +1526,7 @@ export class Renderer {
     sink: (r: Rect, rgba: B) => void,
     onProgress?: ExportProgress,
     out: OutputColor = SRGB8,
+    patch?: Patch,
   ): Promise<void> {
     const gl = this.gl;
     this.syncSpots(recipe);
@@ -1543,7 +1570,13 @@ export class Renderer {
     try {
       for (let i = 0; i < tiles.length; i++) {
         const tl = tiles[i]!;
-        this.withSpots(full, recipe, { x: tl.sx, y: tl.sy, w: tl.sw, h: tl.sh }, () => this.uploadRgb16(full, tl.sx, tl.sy, tl.sw, tl.sh, srcInt));
+        // The patch goes in for the upload only, and out again before anything else can read `full`.
+        const covered = patch ? writePatch(full, patch) : null;
+        try {
+          this.withSpots(full, recipe, { x: tl.sx, y: tl.sy, w: tl.sw, h: tl.sh }, () => this.uploadRgb16(full, tl.sx, tl.sy, tl.sw, tl.sh, srcInt));
+        } finally {
+          if (covered) restorePatches(full, [covered]);
+        }
         this.ctx.draw(this.p.prepare, srcF, { uSrc: srcInt }, { uScale: [1, 1] }, [0, 0, tl.sw, tl.sh]);
         this.chain(
           recipe,

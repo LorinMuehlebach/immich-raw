@@ -88,6 +88,27 @@ export function restorePatches(img: SourceImage, patches: readonly Patch[]): voi
   }
 }
 
+/**
+ * Writes `patch` (w x h interleaved RGB16, its top left at x, y) into `img`, clipped to it, for one
+ * upload (AI Denoise's preview of a detail); returns the pixels it covered, for restorePatches.
+ */
+export function writePatch(img: SourceImage, patch: Patch): Patch | null {
+  const x0 = Math.max(0, patch.x);
+  const y0 = Math.max(0, patch.y);
+  const w = Math.min(img.width, patch.x + patch.w) - x0;
+  const h = Math.min(img.height, patch.y + patch.h) - y0;
+  if (w <= 0 || h <= 0) return null;
+  if (patch.data.length < patch.w * patch.h * 3) throw new Error('writePatch: the patch has the wrong size.');
+  const saved = new Uint16Array(w * h * 3);
+  for (let j = 0; j < h; j++) {
+    const at = ((y0 + j) * img.width + x0) * 3;
+    saved.set(img.data.subarray(at, at + w * 3), j * w * 3);
+    const from = ((y0 - patch.y + j) * patch.w + (x0 - patch.x)) * 3;
+    img.data.set(patch.data.subarray(from, from + w * 3), at);
+  }
+  return { x: x0, y: y0, w, h, data: saved };
+}
+
 /** The value of channel c at (x, y), clamped to the image, bilinear. */
 function sample(img: SourceImage, x: number, y: number, c: number): number {
   const W = img.width;

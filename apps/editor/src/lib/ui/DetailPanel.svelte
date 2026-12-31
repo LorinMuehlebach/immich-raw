@@ -40,16 +40,30 @@
     void editor.upscale.loadBackend();
   });
 
-  /** AI Denoise slider: turning it on (letting go above 0) computes it if it isn't there yet. */
+  const previewing = $derived(editor.tool === 'denoise');
+
+  /**
+   * AI Denoise slider: turning it on (letting go above 0) on a photo it isn't computed for shows a
+   * detail with it first; Compute does the whole photo.
+   */
   const aiSlider = $derived({
     ...slider(PARAMS.aiDenoise),
     oncommit: () => {
       editor.commit();
-      if (editor.recipe.detail.aiDenoise > 0 && editor.denoise.status.state === 'missing') compute();
+      const s = editor.denoise.status.state;
+      if (editor.recipe.detail.aiDenoise > 0 && s !== 'ready' && s !== 'working' && editor.tool !== 'denoise') togglePreview();
     },
   });
 
+  function togglePreview() {
+    if (editor.tool === 'denoise') return editor.setTool('edit');
+    // An earlier "Not now" for the download shouldn't block a preview the user asks for.
+    aiConsent.again();
+    editor.setTool('denoise');
+  }
+
   function compute() {
+    if (editor.tool === 'denoise') editor.setTool('edit');
     // An earlier "Not now" for the download shouldn't block a Compute the user asks for.
     aiConsent.again();
     void editor.denoise.compute();
@@ -63,7 +77,7 @@
   {/each}
   <div class="sub">Noise Reduction</div>
   <Slider {...aiSlider} />
-  {#if amount > 0 || denoise.state === 'working'}
+  {#if amount > 0 || denoise.state === 'working' || previewing}
     <div class="ai" role="status">
       {#if denoise.state === 'working'}
         <span>
@@ -73,14 +87,17 @@
         <button onclick={() => editor.denoise.cancel()}>Cancel</button>
       {:else if denoise.state === 'looking'}
         <span>Looking for AI Denoise in this browser…</span>
-      {:else if denoise.state === 'missing'}
-        <span>Not computed in this browser yet: the photo shows without AI Denoise. {estimate}.</span>
-        <button onclick={compute}>Compute</button>
+      {:else if denoise.state === 'missing' || denoise.state === 'off'}
+        <span>{previewing ? 'Drag the square on the photo to see another detail. ' : ''}Not computed for the whole photo yet: it shows without AI Denoise.{estimate ? ` ${estimate}.` : ''}</span>
+        <button class:active={previewing} aria-pressed={previewing} onclick={togglePreview} title="Before and after of a detail, without computing the whole photo; drag the square on the photo">{previewing ? 'Hide preview' : 'Preview a detail'}</button>
+        <button onclick={compute} title="Denoise the whole photo">Compute</button>
       {:else if denoise.state === 'failed'}
         <span class="error">AI Denoise failed: {denoise.message}</span>
+        <button onclick={togglePreview}>{previewing ? 'Hide preview' : 'Preview a detail'}</button>
         <button onclick={compute}>Try again</button>
       {:else if denoise.state === 'ready'}
         <span>AI Denoise works on the photo as decoded, before every other edit: changing the edit never makes it out of date.</span>
+        {#if previewing}<button class="active" aria-pressed="true" onclick={togglePreview}>Hide preview</button>{/if}
       {/if}
     </div>
   {/if}
@@ -88,7 +105,8 @@
     <Slider {...slider(spec)} />
   {/each}
   <p class="hint">
-    AI Denoise runs darktable's RawNIND model in this browser (the photo isn't uploaded) and keeps the result here. With it on, turn Luminance down.
+    AI Denoise runs darktable's RawNIND model in this browser (the photo isn't uploaded) and keeps the result here. Turned on, it first shows a detail;
+    Compute does the whole photo. With it on, turn Luminance down.
     Sharpening and noise reduction act at full resolution: double-click the photo to see them at 100 %. Alt-drag a sharpening slider to see what it does.
   </p>
 </Section>
