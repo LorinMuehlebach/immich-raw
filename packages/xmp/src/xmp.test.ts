@@ -1,4 +1,4 @@
-import { applyPatch, defaultRecipe, type CropParams, type Recipe } from '@immich-raw/recipe';
+import { CURVE_PRESETS, applyPatch, defaultRecipe, type CropParams, type Recipe } from '@immich-raw/recipe';
 import { describe, expect, it } from 'vitest';
 // Test-only cross-check against the renderer's crop maths.
 import { applyAffine, editFrame } from '../../pipeline/src/geometry.ts';
@@ -471,5 +471,30 @@ describe('profiles', () => {
     expect(recipe.profile).toBe('fuji-eterna');
     expect(recipe.profileAmount).toBe(140);
     expect(result.unmapped).toEqual([]);
+  });
+});
+
+describe('Refine Saturation and named point curves', () => {
+  it('writes and reads CurveRefineSaturation, and names Lightroom’s curves', () => {
+    const r = defaultRecipe();
+    r.toneCurve.refineSaturation = 35;
+    r.toneCurve.point.master = CURVE_PRESETS['Strong Contrast'].map(([x, y]) => [x, y]);
+    const xmp = recipeToXmp(r);
+    expect(xmp).toContain('crs:CurveRefineSaturation="35"');
+    expect(xmp).toContain('crs:ToneCurveName2012="Strong Contrast"');
+    const back = crsToPatch(parseXmp(xmp)!).patch as { toneCurve?: { refineSaturation?: number } };
+    expect(back.toneCurve?.refineSaturation).toBe(35);
+  });
+
+  it('writes 100 for an edit without it, and Custom for a curve of its own', () => {
+    const r = defaultRecipe();
+    r.toneCurve.point.master = [
+      [0, 0],
+      [100, 90],
+      [255, 255],
+    ];
+    const xmp = recipeToXmp(r);
+    expect(xmp).toContain('crs:CurveRefineSaturation="100"');
+    expect(xmp).toContain('crs:ToneCurveName2012="Custom"');
   });
 });

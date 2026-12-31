@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PARAMS } from './params.ts';
 import { FUJI_PROFILE_IDS, PROFILES, isProfileId, profileIdOf, profileInfo } from './profiles.ts';
-import { canonicalJson, defaultRecipe, isDefaultRecipe, normalizeRecipe, recipeHash } from './recipe.ts';
+import { applyPatch, pickGroups } from './groups.ts';
+import { CURVE_PRESETS, canonicalJson, curvePresetName, customAspect, customAspectSides, defaultRecipe, isDefaultRecipe, normalizeRecipe, recipeHash, tidyToneCurve } from './recipe.ts';
 
 describe('defaultRecipe', () => {
   it('uses Lightroom defaults for sharpening and color noise reduction', () => {
@@ -192,5 +193,76 @@ describe('Lens Blur', () => {
     expect('lensBlur' in applyPatch(r, pickGroups(defaultRecipe(), ['effects']))).toBe(false);
     const withBlur = pickGroups({ ...defaultRecipe(), lensBlur: { amount: 80, focus: [10, 30], bokeh: 'hexagon' } }, ['effects']);
     expect(applyPatch(defaultRecipe(), withBlur).lensBlur).toEqual({ amount: 80, focus: [10, 30], bokeh: 'hexagon' });
+  });
+});
+
+describe('Refine Saturation', () => {
+  it('is absent at 100, so edits made before it keep their hash', async () => {
+    const r = defaultRecipe();
+    expect('refineSaturation' in r.toneCurve).toBe(false);
+    const before = await recipeHash(r);
+    const loaded = normalizeRecipe({ ...JSON.parse(JSON.stringify(r)), toneCurve: { ...r.toneCurve, refineSaturation: 100 } });
+    expect('refineSaturation' in loaded.toneCurve).toBe(false);
+    expect(await recipeHash(loaded)).toBe(before);
+  });
+
+  it('keeps another value, whole and clamped', () => {
+    const at = (v: unknown) => normalizeRecipe({ toneCurve: { refineSaturation: v } }).toneCurve.refineSaturation;
+    expect(at(40)).toBe(40);
+    expect(at(-5)).toBe(0);
+    expect(at(140)).toBeUndefined(); // clamped to 100: none
+    expect(at('50')).toBeUndefined();
+  });
+
+  it('comes along with the curve in presets and copy/paste, also at 100', () => {
+    const src = defaultRecipe();
+    const target = defaultRecipe();
+    target.toneCurve.refineSaturation = 30;
+    const patch = pickGroups(src, ['toneCurve']);
+    expect((patch.toneCurve as { refineSaturation?: number }).refineSaturation).toBe(100);
+    const out = applyPatch(target, patch);
+    tidyToneCurve(out.toneCurve);
+    expect(out.toneCurve.refineSaturation).toBeUndefined();
+    // A patch of only part of the curve leaves it alone.
+    const other = defaultRecipe();
+    other.toneCurve.refineSaturation = 30;
+    const partial = applyPatch(other, { toneCurve: { parametric: { shadows: 10 } } });
+    expect(partial.toneCurve.refineSaturation).toBe(30);
+  });
+});
+
+describe('point curve presets', () => {
+  it("names Lightroom's curves, and nothing else", () => {
+    expect(curvePresetName(defaultRecipe().toneCurve.point.master)).toBe('Linear');
+    expect(curvePresetName(CURVE_PRESETS['Medium Contrast'].map(([x, y]) => [x, y]))).toBe('Medium Contrast');
+    expect(curvePresetName([[0, 0], [32, 22], [255, 255]])).toBeNull();
+  });
+});
+
+describe('custom crop ratios', () => {
+  it('keeps a ratio of the user’s, in one spelling', () => {
+    expect(customAspect(65, 24)).toBe('65:24');
+    expect(customAspect(2.39, 1)).toBe('2.39:1');
+    expect(customAspect(1.23456, 1)).toBe('1.235:1');
+    const crop = (aspect: unknown) => normalizeRecipe({ crop: { aspect } }).crop.aspect;
+    expect(crop('65:24')).toBe('65:24');
+    expect(crop(' 65.0 : 24 ')).toBe('65:24');
+    expect(crop('4:5')).toBe('4:5');
+    expect(customAspectSides('65:24')).toEqual([65, 24]);
+    expect(customAspectSides('4:5')).toBeNull(); // a preset
+  });
+
+  it('refuses what is not a ratio, or too long a one', () => {
+    for (const bad of [0, -1, NaN, Infinity]) expect(customAspect(bad, 1)).toBeNull();
+    expect(customAspect(21, 1)).toBeNull();
+    expect(customAspect(20, 1)).toBe('20:1');
+    const crop = (aspect: unknown) => normalizeRecipe({ crop: { aspect } }).crop.aspect;
+    for (const bad of ['0:1', '1:0', '21:1', 'wide', '1:2:3', '-1:2', 42]) expect(crop(bad)).toBe('original');
+  });
+
+  it('leaves the hash of an edit without one as it was', async () => {
+    const r = defaultRecipe();
+    const before = await recipeHash(r);
+    expect(await recipeHash(normalizeRecipe(JSON.parse(JSON.stringify(r))))).toBe(before);
   });
 });

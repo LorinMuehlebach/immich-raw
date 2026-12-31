@@ -1,7 +1,7 @@
 // Setting groups, as in Lightroom's Copy Settings dialog. One table used by copy/paste,
 // presets, the XMP import report and panel resets.
 import { getPath, setPath } from './params.ts';
-import { normalizeCreativeLut, normalizeLensBlur, type Recipe } from './recipe.ts';
+import { normalizeCreativeLut, normalizeLensBlur, tidyToneCurve, type Recipe, type ToneCurveParams } from './recipe.ts';
 
 export type GroupId =
   | 'profile'
@@ -90,6 +90,10 @@ export function pickGroups(recipe: Recipe, groups: readonly GroupId[]): Settings
       else if (OPTIONAL_PATHS.has(path)) setPath(patch, path, null);
     }
   }
+  // The curve comes whole, Refine Saturation too (absent in the recipe at 100), so pasting it
+  // onto a photo at another value sets it back.
+  const curve = patch.toneCurve as ToneCurveParams | undefined;
+  if (curve) curve.refineSaturation ??= 100;
   return patch;
 }
 
@@ -126,6 +130,8 @@ export function applyPatch(recipe: Recipe, patch: SettingsPatch): Recipe {
       else setPath(recipe, path, structuredClone(v));
     }
   }
+  // Refine Saturation 100 (from a preset, a pasted curve or an XMP) is no setting at all.
+  if (isPlainObject(recipe.toneCurve)) tidyToneCurve(recipe.toneCurve);
   return recipe;
 }
 

@@ -99,9 +99,16 @@ import {
   getPath,
   normalizeRecipe,
   pickGroups,
+  tidyToneCurve,
+  CURVE_PRESETS,
+  type CurvePresetName,
   recipeHash,
   setPath,
   type AspectId,
+  type CropAspect,
+  type CustomAspect,
+  customAspect,
+  customAspectSides,
   type CurveChannel,
   type CurvePoint,
   type GroupId,
@@ -416,6 +423,13 @@ const PREVIOUS_KEY = 'raw-editor.previous';
 const AUTO_PARAMS_KEY = 'raw-editor.autoParams';
 const EXPORT_KEY = 'raw-editor.export';
 const SCOPE_KEY = 'raw-editor.scope';
+/** The last crop ratio typed in (Crop › Aspect › Enter a ratio…), kept in this browser. */
+const CUSTOM_ASPECT_KEY = 'raw-editor.crop.customAspect';
+
+function storedCustomAspect(): CustomAspect | null {
+  const sides = customAspectSides(storageGet<string>(CUSTOM_ASPECT_KEY));
+  return sides ? customAspect(...sides) : null;
+}
 
 /** Snapshots stored under `key` in a metadata listing. */
 /** The undo history stored with an edit (history-store.ts), or null. */
@@ -518,6 +532,8 @@ export class Editor {
   cropAuto = $state(true);
   /** Which Color Mixer sliders the targeted adjustment tool drives. */
   tatTarget = $state<TatTarget>('saturation');
+  /** The crop ratio typed in last (in any photo), offered in the Aspect list. */
+  lastCustomAspect = $state<CustomAspect | null>(storedCustomAspect());
   /** How Auto behaves (the user's taste, kept in this browser). */
   autoParams = $state<AutoParams>(normalizeAutoParams(storageGet(AUTO_PARAMS_KEY)));
   /** Export presets and the one Save uses for the Immich copy (kept in this browser). */
@@ -1773,6 +1789,8 @@ export class Editor {
   }
 
   private changed(commit: boolean, label?: string): void {
+    // Refine Saturation 100 (set, pasted or from a preset) is no setting at all: as saved.
+    tidyToneCurve(this.recipe.toneCurve);
     if (label) this.pendingLabel = label;
     if (commit) this.commit();
     this.requestRender();
@@ -1797,7 +1815,8 @@ export class Editor {
     if ((spec === PARAMS.temp || spec === PARAMS.tint) && this.recipe.wb.mode === 'asShot' && this.camera) {
       return spec === PARAMS.temp ? this.camera.asShot.temp : this.camera.asShot.tint;
     }
-    return getPath(this.recipe, spec.path) as number;
+    // An optional setting that isn't there is at its default (Refine Saturation).
+    return (getPath(this.recipe, spec.path) as number | undefined) ?? spec.default;
   }
 
   setParam(spec: ParamSpec, value: number, commit = false): void {
@@ -2099,6 +2118,13 @@ export class Editor {
     if (this.readOnlyGuard()) return;
     this.recipe.toneCurve.point[channel] = points.map((p) => [Math.round(p[0]), Math.round(p[1])] as CurvePoint);
     this.changed(commit, channel === 'master' ? 'Tone Curve' : `Tone Curve: ${channel[0]!.toUpperCase()}${channel.slice(1)}`);
+  }
+
+  /** One of Lightroom's point curves (Linear, Medium Contrast, Strong Contrast) as the master curve. */
+  setCurvePreset(name: CurvePresetName): void {
+    if (this.readOnlyGuard()) return;
+    this.recipe.toneCurve.point.master = CURVE_PRESETS[name].map(([x, y]) => [x, y] as CurvePoint);
+    this.changed(true, `Tone Curve: ${name}`);
   }
 
   resetToneCurve(): void {
@@ -2544,7 +2570,17 @@ export class Editor {
     return aspectRatioFor(this.recipe.crop, w, h);
   }
 
-  setAspect(aspect: AspectId): void {
+  /** Keeps the crop to a ratio typed in, W:H; false when it isn't one (see customAspect). */
+  setCustomAspect(width: number, height: number): boolean {
+    const aspect = customAspect(width, height);
+    if (!aspect) return false;
+    this.lastCustomAspect = aspect;
+    storageSet(CUSTOM_ASPECT_KEY, aspect);
+    this.setAspect(aspect);
+    return true;
+  }
+
+  setAspect(aspect: CropAspect): void {
     if (this.readOnlyGuard()) return;
     const { w, h } = this.uprightProxySize();
     this.recipe.crop.aspect = aspect;

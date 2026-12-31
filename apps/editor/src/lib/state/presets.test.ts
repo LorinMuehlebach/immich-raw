@@ -153,3 +153,11 @@ describe('helpers', () => {
     expect(folders).toEqual([DEFAULT_FOLDER, 'A', 'B']);
   });
 });
+
+describe('sanitizePatch and Refine Saturation', () => {
+  it('keeps an explicit 100, so the preset sets a photo at another value back', () => {
+    const out = sanitizePatch({ toneCurve: { refineSaturation: 100, parametric: { shadows: 5 } } });
+    expect((out.toneCurve as { refineSaturation?: number }).refineSaturation).toBe(100);
+    expect((sanitizePatch({ toneCurve: { refineSaturation: 40 } }).toneCurve as { refineSaturation?: number }).refineSaturation).toBe(40);
+  });
+});

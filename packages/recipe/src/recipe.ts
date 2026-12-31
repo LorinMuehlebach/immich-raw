@@ -3,7 +3,7 @@
 import { normalizeSpots, type Spot } from './spots.ts';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { normalizeMasks, type Mask } from './masks.ts';
-import { ALL_PARAMS, LENS_BLUR_AMOUNT, LUT_AMOUNT, PARAMS, clampParam, getPath, setPath, type Band, type Wheel } from './params.ts';
+import { ALL_PARAMS, CURVE_REFINE_SATURATION, LENS_BLUR_AMOUNT, LUT_AMOUNT, PARAMS, clampParam, getPath, setPath, type Band, type Wheel } from './params.ts';
 import { profileIdOf, type ProfileId } from './profiles.ts';
 
 export const RECIPE_SCHEMA = 1;
@@ -72,6 +72,34 @@ export const HISTORY_KEY = 'raw-editor.history';
 /** Crop aspect presets. 'original' = the photo's own aspect; 'free' = unconstrained. */
 export const ASPECTS = ['original', 'free', '1:1', '4:5', '5:7', '2:3', '3:4', '9:16'] as const;
 export type AspectId = (typeof ASPECTS)[number];
+/** A ratio the user typed, 'W:H' (e.g. '65:24'); like a preset, `portrait` turns it. */
+export type CustomAspect = `${number}:${number}`;
+/** What the crop tool keeps the box to: a preset or a ratio of the user's. */
+export type CropAspect = AspectId | CustomAspect;
+
+/** The longest a custom ratio's long side may be against its short side. */
+export const MAX_CUSTOM_RATIO = 20;
+
+/**
+ * A custom ratio from its two sides, as the recipe keeps it ('65:24', '2.39:1'), or null when
+ * either side isn't a positive number up to 10000 (3 decimals) or the ratio exceeds MAX_CUSTOM_RATIO.
+ */
+export function customAspect(a: number, b: number): CustomAspect | null {
+  const side = (v: number) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : NaN);
+  const [x, y] = [side(a), side(b)];
+  if (!(x > 0 && y > 0 && x <= 10000 && y <= 10000)) return null;
+  if (Math.max(x, y) / Math.min(x, y) > MAX_CUSTOM_RATIO) return null;
+  return `${x}:${y}`;
+}
+
+/** The two sides of a custom ratio, or null when `aspect` is a preset or not a valid ratio. */
+export function customAspectSides(aspect: unknown): [number, number] | null {
+  if (typeof aspect !== 'string' || (ASPECTS as readonly string[]).includes(aspect)) return null;
+  const m = /^\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\s*$/.exec(aspect);
+  if (!m) return null;
+  const canonical = customAspect(Number(m[1]), Number(m[2]));
+  return canonical ? (canonical.split(':').map(Number) as [number, number]) : null;
+}
 
 export interface WhiteBalance {
   /** asShot = camera multipliers; custom = temp/tint below. */
@@ -113,12 +141,56 @@ export interface ToneCurveParams {
     highlightSplit: number;
   };
   point: Record<CurveChannel, CurvePoint[]>;
+  /**
+   * Refine Saturation (Camera Raw's), 0..100: how much of the colour shift the master curve
+   * brings is kept. 100 applies the master curve to each channel, as every edit did before this
+   * setting; lower blends toward the master curve applied to brightness alone, which keeps hue and
+   * saturation. Absent at 100 (tidyToneCurve), so older edits keep their hash.
+   */
+  refineSaturation?: number;
 }
 
 export const LINEAR_CURVE: CurvePoint[] = [
   [0, 0],
   [255, 255],
 ];
+
+/** Lightroom's point curves (ToneCurveName2012): Linear, Medium Contrast, Strong Contrast. */
+export const CURVE_PRESETS = {
+  Linear: LINEAR_CURVE,
+  'Medium Contrast': [
+    [0, 0],
+    [32, 22],
+    [64, 56],
+    [128, 128],
+    [192, 196],
+    [255, 255],
+  ],
+  'Strong Contrast': [
+    [0, 0],
+    [32, 16],
+    [64, 50],
+    [128, 128],
+    [192, 202],
+    [255, 255],
+  ],
+} as const satisfies Record<string, readonly CurvePoint[]>;
+export type CurvePresetName = keyof typeof CURVE_PRESETS;
+
+/** Which of Lightroom's point curves `points` is, or null for a curve of its own. */
+export function curvePresetName(points: readonly CurvePoint[]): CurvePresetName | null {
+  const same = (a: readonly CurvePoint[]) => a.length === points.length && a.every(([x, y], i) => points[i]![0] === x && points[i]![1] === y);
+  return (Object.keys(CURVE_PRESETS) as CurvePresetName[]).find((n) => same(CURVE_PRESETS[n])) ?? null;
+}
+
+/** Refine Saturation as the recipe keeps it: clamped and whole, and absent at 100. */
+export function tidyToneCurve(c: ToneCurveParams): void {
+  if (!('refineSaturation' in c)) return;
+  const v = c.refineSaturation;
+  const r = typeof v === 'number' && Number.isFinite(v) ? clampParam(CURVE_REFINE_SATURATION, v) : 100;
+  if (r === 100) delete c.refineSaturation;
+  else c.refineSaturation = r;
+}
 
 /** Color Mixer (HSL): per hue band, -100..100. */
 export interface ColorMixerParams {
@@ -282,7 +354,7 @@ export interface CropParams {
   angle: number;
   /** Extra clockwise quarter turns on top of the camera orientation. */
   rotate90: 0 | 1 | 2 | 3;
-  aspect: AspectId;
+  aspect: CropAspect;
   /** When the aspect is not 'free' or 'original': true = portrait (swapped). */
   portrait: boolean;
 }
@@ -482,10 +554,14 @@ export function normalizeRecipe(input: unknown): Recipe {
   r.crop.cy = frac(crop.cy, 0.5);
   if (crop.rotate90 === 1 || crop.rotate90 === 2 || crop.rotate90 === 3) r.crop.rotate90 = crop.rotate90;
   if (typeof crop.aspect === 'string' && (ASPECTS as readonly string[]).includes(crop.aspect)) r.crop.aspect = crop.aspect as AspectId;
+  const sides = customAspectSides(crop.aspect);
+  if (sides) r.crop.aspect = customAspect(...sides)!;
   r.crop.portrait = crop.portrait === true;
 
   const point = isObject(src.toneCurve) && isObject(src.toneCurve.point) ? src.toneCurve.point : {};
   for (const ch of CURVE_CHANNELS) r.toneCurve.point[ch] = normalizeCurve(point[ch]);
+  if (isObject(src.toneCurve) && typeof src.toneCurve.refineSaturation === 'number') r.toneCurve.refineSaturation = src.toneCurve.refineSaturation;
+  tidyToneCurve(r.toneCurve);
 
   if (isObject(src.decoder)) {
     const d = src.decoder;
